@@ -45,6 +45,10 @@ const PUNCTUATION_CODES = { '.': 190, '>': 190, ',': 188, '<': 188, '-': 189, '_
   '!': 49, '@': 50, '#': 51, '$': 52, '%': 53, '^': 54, '&': 55, '*': 56, '(': 57, ')': 48 };
 const KEY_CODES = { Enter: 13, Escape: 27, Tab: 9, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Backspace: 8, Delete: 46, Home: 36, End: 35, PageUp: 33, PageDown: 34, ' ': 32, F1: 112 };
 
+// Coverage is kept per file. Chrome reports a Windows drive letter in upper case, while a path built from the
+// current directory may carry it in lower case, so both sides use this key.
+const coverageKey = url => url.split(/[?#]/)[0].replace(/^file:\/\/\/([a-z]):/, (m, drive) => 'file:///' + drive.toUpperCase() + ':');
+
 class Browser {
   // headed: true opens a visible window, to watch a test run.
   static async launch(executable, { headed = false } = {}) {
@@ -60,7 +64,7 @@ class Browser {
     return browser;
   }
   constructor(proc, profile, ws) {
-    Object.assign(this, { proc, profile, ws, id: 0, pending: new Map(), sessions: new Map(), coverage: new Map() });
+    Object.assign(this, { proc, profile, ws, id: 0, pending: new Map(), sessions: new Map(), coverage: new Map(), coverageTakes: 0, coverageEmptyTakes: 0, coverageErrors: [] });
     ws.onmessage = event => {
       const message = JSON.parse(event.data);
       if (message.id && this.pending.has(message.id)) {
@@ -92,7 +96,7 @@ class Browser {
   mergeCoverage(result) {
     for (const script of result) {
       if (!script.url || !/\.(html|js)$/.test(script.url.split(/[?#]/)[0])) continue;
-      const url = script.url.split(/[?#]/)[0], functions = this.coverage.get(url) || new Map();
+      const url = coverageKey(script.url), functions = this.coverage.get(url) || new Map();
       for (const fn of script.functions) {
         const range = fn.ranges[0], key = range.startOffset + ':' + range.endOffset;
         const known = functions.get(key);
@@ -145,7 +149,11 @@ class Page {
       this.listeners.push(listener);
     });
   }
-  async collectCoverage() { try { this.browser.mergeCoverage((await this.send('Profiler.takePreciseCoverage')).result); } catch { /* the page has gone */ } }
+  // A page that has already gone has no coverage to give; any other failure is kept so the runner can report it.
+  async collectCoverage() {
+    try { const { result } = await this.send('Profiler.takePreciseCoverage'); this.browser.mergeCoverage(result); this.browser.coverageTakes++; if (!result.length) this.browser.coverageEmptyTakes++; }
+    catch (error) { if (!/session|target|closed|not found/i.test(error.message)) this.browser.coverageErrors.push(error.message); }
+  }
   // Loads a URL. Only a change of document fires a load event; a hash-only change does not.
   async goto(url) {
     await this.collectCoverage();
@@ -265,4 +273,4 @@ class Page {
   }
 }
 
-module.exports = { Browser, FIXED_TIME };
+module.exports = { Browser, FIXED_TIME, coverageKey };

@@ -38,7 +38,7 @@ Superseded drafts are not kept in the working tree; git history is the archive
 
 ## Reference implementations of the layouts
 
-- [Open the single-file annper Workspace runtime mockup](prototype/annper-web-mockup.html).
+- [Open the annper Workspace runtime mockup](prototype/annper-web-mockup.html).
   It demonstrates the end-user shell, navigation with personal shortcuts,
   tabs, addressable routes, Detach and Reattach, all seven screen families,
   the generic controls and field types, CRUD with conflict and
@@ -46,7 +46,7 @@ Superseded drafts are not kept in the working tree; git history is the archive
   actions, tree/detail, junction editing, charts, the six message types,
   personalization, export jobs, the print document, About and support
   diagnostics, responsive layout, and light/dark themes.
-- [Open the single-file annper Studio administration mockup](prototype/annper-admin-mockup.html).
+- [Open the annper Studio administration mockup](prototype/annper-admin-mockup.html).
   It demonstrates metadata-driven application, navigation, screen, field,
   command, DataClass, connection and provider-catalogue, value-list, report,
   application-role and application-user (each owned by, and published
@@ -55,8 +55,12 @@ Superseded drafts are not kept in the working tree; git history is the archive
   publication, rollback, retirement, and audit configuration workflows, plus
   the separate Studio roles and Studio users that govern the tool itself.
 
-Both prototypes run locally without a server or external assets and embed their
-metadata and representative data sources as JSON. They are the reference
+Both prototypes run locally without a server or external assets. Each is one
+HTML file that loads its metadata and representative data from
+`prototype/config/`, one script per file, each assigning a single JSON value:
+`workspace-sample.js` for the Workspace, and `studio-metadata.js` and
+`studio-fixtures.js` for Studio. Keep the `config` folder beside the pages;
+change the configuration there, not in the HTML. They are the reference
 implementations of the target layouts and of the authoring workflow. The
 sample application inside the runtime mockup (Operations Hub and Risk &
 Controls) is the proposed first application, pending Gate B confirmation. They are
@@ -89,6 +93,7 @@ The reference source is never built, run, or modified.
 pwsh tools/Build-ControlledArtifacts.ps1   # regenerate baseline (if reachable) and the traceability matrix
 pwsh tools/Test-Documentation.ps1          # validate the controlled document set
 node tools/Test-Mockups.cjs                # contract regressions for both prototypes, and that they agree
+node tools/Test-MockupsBrowser.cjs         # both prototypes in Chrome against tools/mockup-baseline.json; needs ANNPER_BROWSER
 ```
 
 ## Current status

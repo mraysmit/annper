@@ -17,17 +17,32 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const runtime = fs.readFileSync(path.join(root, 'prototype/annper-web-mockup.html'), 'utf8');
 const admin = fs.readFileSync(path.join(root, 'prototype/annper-admin-mockup.html'), 'utf8');
+// Each prototype loads its configuration from prototype/config/<file>.js: one assignment of a pure JSON value to a
+// global, so the file stays plain configuration and can later be fetched as JSON unchanged.
+const configFiles = {
+  'mock-datasources': ['workspace-sample.js', 'ANNPER_WORKSPACE_SAMPLE'],
+  'admin-metadata': ['studio-metadata.js', 'ANNPER_STUDIO_METADATA'],
+  'admin-fixtures': ['studio-fixtures.js', 'ANNPER_STUDIO_FIXTURES'],
+};
 function json(html, id) {
-  const match = html.match(new RegExp('<script id="' + id + '" type="application/json">([\\s\\S]*?)</script>'));
-  assert.ok(match, id + ' exists');
+  const [file, global] = configFiles[id];
+  assert.ok(html.includes('<script src="config/' + file + '"></script>'), 'the page loads config/' + file);
+  const text = fs.readFileSync(path.join(root, 'prototype/config', file), 'utf8');
+  const match = text.match(new RegExp('^window\\.' + global + ' = ([\\s\\S]*);\\r?\\n?$'));
+  assert.ok(match, 'config/' + file + ' is one assignment to window.' + global);
   return JSON.parse(match[1]);
 }
 for (const [name, html] of [['runtime', runtime], ['Studio', admin]]) {
-  for (const match of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
-    if (match[1].includes('application/json')) JSON.parse(match[2]);
+  const scripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)];
+  const logic = scripts.findIndex(m => m[2].includes("'use strict'"));
+  for (const [index, match] of scripts.entries()) {
+    assert.ok(!match[1].includes('application/json'), name + ' embeds no configuration');
+    const src = match[1].match(/src="(config\/[^"]+)"/);
+    if (src) assert.ok(index < logic && fs.existsSync(path.join(root, 'prototype', src[1])), name + ' loads ' + src[1] + ' before its logic');
     else new vm.Script(match[2], { filename: name });
   }
 }
+for (const [id] of Object.entries(configFiles)) json(id.startsWith('mock') ? runtime : admin, id);
 function implementation(html, name) {
   const lines = html.split('\n');
   const start = lines.findIndex(line => new RegExp('^    (?:async )?function ' + name + '\\(').test(line));
@@ -82,7 +97,7 @@ function test(name, fn) {
   catch (error) { failed.push(name); console.log('FAIL ' + name + '\n  ' + String((error && error.message) || error).split('\n').join('\n  ')); }
 }
 function summary() {
-  if (failed.length === 0) { console.log(`${passed} contract regressions passed; both HTML scripts and JSON parse.`); return; }
+  if (failed.length === 0) { console.log(`${passed} contract regressions passed; both HTML scripts and the three configuration files parse.`); return; }
   console.log(`${passed} contract regressions passed; ${failed.length} failed:`);
   for (const name of failed) console.log('  FAIL ' + name);
   process.exitCode = 1;

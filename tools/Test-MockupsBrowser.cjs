@@ -11,7 +11,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { Browser } = require('./MockupBrowser.cjs');
+const { Browser, coverageKey } = require('./MockupBrowser.cjs');
 
 const root = path.resolve(__dirname, '..');
 const baselineFile = path.join(__dirname, 'mockup-baseline.json');
@@ -85,7 +85,7 @@ function context(browser, pages) {
 function coverageSummary(browser) {
   const summary = {};
   for (const [which, file] of Object.entries(prototypes)) {
-    const url = pathToFileURL(file).href, functions = [...(browser.coverage.get(url) || new Map()).values()];
+    const url = coverageKey(pathToFileURL(file).href), functions = [...(browser.coverage.get(url) || new Map()).values()];
     const unrun = functions.filter(f => !f.run && f.name).map(f => f.name);
     summary[which] = { functions: functions.length, run: functions.filter(f => f.run).length, unrunNamed: [...new Set(unrun)].sort() };
   }
@@ -117,15 +117,23 @@ function coverageSummary(browser) {
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(workers, ran)) }, worker));
   const coverage = coverageSummary(browser);
+  // Coverage that could not be collected is a harness fault, not a fall in coverage: say so instead of comparing zeros.
+  const coverageFault = browser.coverageTakes === 0 ? 'no page gave its coverage' : browser.coverageErrors.length ? browser.coverageErrors.length + ' coverage takes failed' : '';
+  if (Object.values(coverage).some(c => !c.functions)) console.log(`Coverage diagnostic: ${browser.coverageTakes} takes, ${browser.coverageEmptyTakes} empty; looked for ${Object.values(prototypes).map(f => coverageKey(pathToFileURL(f).href)).join(', ')}; scripts seen: ${[...browser.coverage.entries()].map(([u, m]) => u + ' (' + m.size + ')').join(', ') || 'none'}`);
+  if (coverageFault) { failed++; console.log(`FAIL coverage could not be collected: ${coverageFault}${browser.coverageErrors.length ? ' (first: ' + browser.coverageErrors[0] + ')' : ''}`); }
   await browser.close();
   for (const [which, c] of Object.entries(coverage)) {
     console.log(`Coverage ${which}: ${c.run} of ${c.functions} functions run (${c.functions ? (100 * c.run / c.functions).toFixed(1) : 0}%); ${c.unrunNamed.length} named functions never run`);
   }
   if (!only) {
     if (record) recorded.coverage = coverage;
-    else for (const [which, c] of Object.entries(coverage)) {
+    else if (!coverageFault) for (const [which, c] of Object.entries(coverage)) {
       const before = baseline.coverage[which];
-      if (before && c.run < before.run) { failed++; console.log(`FAIL coverage ${which}: ${c.run} functions run, fewer than the baseline's ${before.run}`); }
+      // Anonymous callbacks run or not depending on timing, so the total moves by one or two between runs. The gate is
+      // on named functions: each one the baseline saw run must still run.
+      const lost = before ? c.unrunNamed.filter(name => !before.unrunNamed.includes(name)) : [];
+      if (lost.length) { failed++; console.log(`FAIL coverage ${which}: no longer run: ${lost.join(', ')}`); }
+      else if (before) console.log(`Coverage ${which}: every named function the baseline ran still runs (${c.run - before.run >= 0 ? '+' : ''}${c.run - before.run} functions in total against the baseline)`);
     }
   }
   if (record) {
