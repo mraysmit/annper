@@ -1419,7 +1419,7 @@
       if(state.compiling)return 'Validating';
       if(!state.validated)return 'Draft';
       const serialized=canonical(configuration());
-      return REVIEW_ROLES.every(role=>state.approvals[role]?.serialized===serialized)&&!blockingWarnings().length?'Approved':'Validating';
+      return approvalsComplete(serialized)&&!blockingWarnings().length?'Approved':'Validating';
     }
     function draftStatusNote(){
       const status=draftStatus(),missing=REVIEW_ROLES.filter(role=>!state.approvals[role]);
@@ -1638,8 +1638,8 @@
     }
 
     // ---- version lifecycle (design 11.2) ------------------------------------------------------
-    function startNextDraft(config,basedOn){
-      releaseSequence++;model.draft={id:model.draft.id.replace(/\d+$/,String(releaseSequence)),label:model.draft.label.replace(/\d+$/,String(releaseSequence)),basedOn,owner:state.actor||'Jordan Lee',created:new Date().toISOString(),contributors:[]};
+    function startNextDraft(config,basedOn,owner=state.actor){
+      releaseSequence++;model.draft={id:model.draft.id.replace(/\d+$/,String(releaseSequence)),label:model.draft.label.replace(/\d+$/,String(releaseSequence)),basedOn,owner:owner||'Jordan Lee',created:new Date().toISOString(),contributors:[]};
       draftConfig=structuredClone(config);state.dirty=0;state.history=[];state.future=[];state.schedule=null;invalidate();state.publicationNote='';
     }
     function selectVersion(id){
@@ -1665,6 +1665,8 @@
       if(blockingWarnings().length)return refuse('Accept or resolve every warning before approval.');
       if(!actor||actor.name===model.draft.owner||model.draft.contributors.includes(actor.name))return refuse('The author or a contributor cannot approve this candidate; an independent checker is required.');
       if(!can(`approve-${role}`))return refuse(`${actor.name} does not hold the approver-${String(role).toLowerCase()} role.`);
+      const other=approvedOtherRole(actor.name,role,serialized);
+      if(other)return refuse(`${actor.name} has already given the ${other} approval. Each of the three approvals needs a different person.`);
       if(!String(reason).trim())return refuse('An approval reason is required.');
       state.approvals[role]={actor:actor.name,role,digest:digest(),serialized,reason:String(reason).trim(),time:new Date().toISOString()};
       appendAudit('Approved candidate',model.draft.id,`${role} review bound to digest ${digest()}`,{reason:String(reason).trim(),after:digest()});render();toast(`${role} approval recorded`);return true;
@@ -1674,27 +1676,35 @@
       if(!state.validated||state.validation?.serialized!==serialized||issues.some(i=>i.severity==='error'))return ['Publication blocked: validate this exact candidate and resolve errors.'];
       if(blockingWarnings(issues).length)return ['Publication blocked: every warning must be accepted under an approved rule.'];
       if(!REVIEW_ROLES.every(role=>state.approvals[role]?.serialized===serialized))return ['Publication blocked: all three digest-bound checker approvals are required.'];
+      if(!approvalsComplete(serialized))return ['Publication blocked: the three approvals must come from three different people.'];
       if(!state.publicationNote.trim())return ['Publication blocked: a publication reason is required.'];
       return [];
     }
+    // A scheduled publication acts for the person who scheduled it, not for whoever is signed in when it falls due,
+    // and only if that person still holds the release capability then.
     function performPublish(scheduled=false){
       if(readOnly())return false;
-      if(!scheduled&&!can('release'))return refuseCapability('release','Publishing',model.draft.id);
+      const publisher=scheduled?state.schedule?.by:state.actor;
+      if(!can('release',administration.administrators.find(a=>a.name===publisher))){
+        if(!scheduled)return refuseCapability('release','Publishing',model.draft.id);
+        appendAudit('Cancelled scheduled publication',model.draft.id,`${publisher||'Its scheduler'} no longer holds the configurator role, so the publication did not go ahead.`,{actor:publisher||'Studio scheduler',outcome:'Denied'});
+        state.schedule=null;return false;
+      }
       if(publicationBlockers().length)return false;
       const config=freeze(configuration()),active=activeRelease(),candidate=digest(config),reason=state.publicationNote.trim();
       const majors=freeze(Object.fromEntries(compatibility(active?.snapshot,config,active?.majors).map(c=>[c.screenId,c.to])));
-      const release={id:model.draft.id,label:model.draft.label.replace(/^Draft /,''),status:'Published',author:model.draft.owner,date:new Date().toISOString(),digest:candidate,snapshot:config,approvals:freeze(structuredClone(state.approvals)),acceptedWarnings:freeze(Object.keys(state.acceptedWarnings)),summary:reason,majors,scheduledFor:state.schedule?.when||''};
+      const release={id:model.draft.id,label:model.draft.label.replace(/^Draft /,''),status:'Published',author:model.draft.owner,publishedBy:publisher,date:new Date().toISOString(),digest:candidate,snapshot:config,approvals:freeze(structuredClone(state.approvals)),acceptedWarnings:freeze(Object.keys(state.acceptedWarnings)),summary:reason,majors,scheduledFor:state.schedule?.when||''};
       releases.filter(v=>v.status==='Published').forEach(v=>v.status='Superseded');
       releases.unshift(release);state.publicationRevision++;state.schedule=null;
-      appendAudit('Published version',release.id,`Publication-state revision ${state.publicationRevision}; approved by ${REVIEW_ROLES.map(r=>state.approvals[r].actor).join(', ')}`,{reason,before:active?.digest||'',after:candidate,version:release.id});
-      startNextDraft(config,release.id);state.viewVersion=release.id;restore(release.snapshot);return true;
+      appendAudit('Published version',release.id,`Publication-state revision ${state.publicationRevision}; approved by ${REVIEW_ROLES.map(r=>state.approvals[r].actor).join(', ')}${scheduled?'; scheduled publication':''}`,{actor:publisher,reason,before:active?.digest||'',after:candidate,version:release.id});
+      startNextDraft(config,release.id,publisher);state.viewVersion=release.id;restore(release.snapshot);return true;
     }
     function schedulePublication(when){
       const blockers=publicationBlockers(),at=Date.parse(when);
       if(!can('release'))return refuseCapability('release','Scheduling publication',model.draft.id);
       if(readOnly()||blockers.length){toast(blockers[0]||'Select the draft to schedule publication.','warn');return false;}
       if(Number.isNaN(at)||at<=Date.now()){toast('Choose a publication time in the future.','warn');return false;}
-      state.schedule={when:new Date(at).toISOString(),serialized:canonical(configuration())};
+      state.schedule={when:new Date(at).toISOString(),serialized:canonical(configuration()),by:state.actor};
       appendAudit('Scheduled publication',model.draft.id,`Activation at ${state.schedule.when}`,{reason:state.publicationNote.trim(),after:digest()});render();return true;
     }
     function cancelSchedule(reason){
@@ -1704,17 +1714,20 @@
     }
     // Every application's schedule is its own: a due publication activates that application and no other.
     function tickSchedule(now=Date.now()){
-      let activated=false;
+      let activated=false,refused=false;
       for(const appId of Object.keys(lines)){
         const due=appId===state.appId?state.schedule:lines[appId].schedule;
         if(!due||Date.parse(due.when)>now)continue;
         activated=withLine(appId,()=>{
           if(readOnly())return false;
           if(state.schedule.serialized!==canonical(configuration())||publicationBlockers().length){state.schedule=null;return false;}
-          return performPublish(true);
+          const done=performPublish(true);
+          if(!done&&!state.schedule)refused=true;
+          return done;
         })||activated;
       }
       if(activated){render();toast('Scheduled publication activated.');}
+      else if(refused){render();toast('A scheduled publication was cancelled: the person who scheduled it no longer holds the configurator role.','warn');}
       return activated;
     }
     function performRollback(id,reason){
@@ -1795,12 +1808,22 @@
       return `<div class="notice" role="note"><strong>Read-only.</strong> ${esc(what)} You are signed in as ${esc(state.actor)} (${esc(mine)}).${module==='versions'&&approvals.length?` You can record the ${esc(approvals.join(' and '))} approval below.`:''}</div>`;
     }
     // Who may record a review: a holder of the approver role who is neither the author nor a contributor of this draft.
-    function eligibleCheckers(role){return capabilityHolders(`approve-${role}`).filter(name=>name!==model.draft.owner&&!model.draft.contributors.includes(name));}
+    // The three review approvals come from three different people: the review role this person already approved
+    // this exact candidate under, or null.
+    function approvedOtherRole(name,role,serialized){return REVIEW_ROLES.find(r=>r!==role&&state.approvals[r]?.serialized===serialized&&state.approvals[r].actor===name)||null;}
+    function approvalsComplete(serialized){
+      const given=REVIEW_ROLES.map(role=>state.approvals[role]).filter(a=>a?.serialized===serialized);
+      return given.length===REVIEW_ROLES.length&&new Set(given.map(a=>a.actor)).size===given.length;
+    }
+    function eligibleCheckers(role){const serialized=canonical(configuration());return capabilityHolders(`approve-${role}`).filter(name=>name!==model.draft.owner&&!model.draft.contributors.includes(name)&&!approvedOtherRole(name,role,serialized));}
     function approverNote(role){
-      const who=eligibleCheckers(role),holders=capabilityHolders(`approve-${role}`),needed=`approver-${String(role).toLowerCase()}`,barred=holders.filter(name=>!who.includes(name));
-      if(who.length)return `Can be recorded by ${who.join(' or ')}.${barred.length?` ${barred.join(' and ')} ${barred.length===1?'is':'are'} the author or a contributor of this draft and cannot approve it.`:''}`;
+      const serialized=canonical(configuration()),who=eligibleCheckers(role),holders=capabilityHolders(`approve-${role}`),needed=`approver-${String(role).toLowerCase()}`;
+      const already=holders.filter(name=>approvedOtherRole(name,role,serialized)),barred=holders.filter(name=>!who.includes(name)&&!already.includes(name));
+      const gave=already.map(name=>` ${name} has already given the ${approvedOtherRole(name,role,serialized)} approval and cannot give a second.`).join('');
+      if(who.length)return `Can be recorded by ${who.join(' or ')}.${barred.length?` ${barred.join(' and ')} ${barred.length===1?'is':'are'} the author or a contributor of this draft and cannot approve it.`:''}${gave}`;
       if(!holders.length)return `Nobody holds ${needed} yet. It is granted under Studio users.`;
-      return `Nobody can record it yet: ${holders.join(' and ')} ${holders.length===1?'holds':'hold'} ${needed} but ${holders.length===1?'is':'are'} the author or a contributor of this draft. A different Studio user must be granted the role under Studio users.`;
+      if(!barred.length)return `Nobody can record it yet.${gave} A different Studio user must be granted ${needed} under Studio users.`;
+      return `Nobody can record it yet: ${barred.join(' and ')} ${barred.length===1?'holds':'hold'} ${needed} but ${barred.length===1?'is':'are'} the author or a contributor of this draft.${gave} A different Studio user must be granted the role under Studio users.`;
     }
     function platformAdministrators(){return administration.administrators.filter(a=>holdsRole(a,'platform-administrator'));}
     function pendingGrants(){return administration.administrators.flatMap(admin=>admin.grants.filter(grant=>grant.state==='pending').map(grant=>({admin,grant})));}
@@ -2266,11 +2289,11 @@
       const options=selected=>[['draft',model.draft.label],...releases.map(v=>[v.id,`${v.status} ${v.label}`])].map(([id,text])=>`<option value="${esc(id)}"${id===selected?' selected':''}>${esc(text)}</option>`).join('');
       const actionsFor=v=>`<button class="button small" data-action="selectVersion" data-id="${esc(v.id)}">View</button> <button class="button small" data-action="cloneVersion" data-id="${esc(v.id)}">Clone into draft</button>${v.status==='Superseded'&&active?` <button class="button small danger" data-action="rollback" data-id="${esc(v.id)}">Roll back to this version</button>`:''}${retirable(v)?` <button class="button small danger" data-action="retire" data-id="${esc(v.id)}">Retire</button>`:''}`;
       const approvals=a=>REVIEW_ROLES.map(r=>a?.[r]?`<li>${esc(r)}: ${esc(a[r].actor)} — ${esc(a[r].reason)} <span class="muted">${esc(formatTime(a[r].time))}</span></li>`:'').join('');
-      const side=current?`<p>${chip(current.status)} Read-only version. Digest <code>${esc(current.digest)}</code>.</p><p>${current.status==='Withdrawn'?'A withdrawn version admits no new execution. To use its content again, clone it into a new draft and pass validation and approval.':current.status==='Retired'?'A retired version admits no execution and cannot be reactivated.':current.status==='Superseded'?'A superseded version can be reactivated by rollback, or retired when its retention expires.':'This is the active version: every new execution is admitted under it.'}</p><div class="detail-kv"><span>Published by</span><span>${esc(current.author)} · ${esc(formatTime(current.date))}</span></div><div class="detail-kv"><span>Reason</span><span>${esc(current.summary)}</span></div>${approvals(current.approvals)?`<div class="section-title">Approvals</div><ul class="ref-list">${approvals(current.approvals)}</ul>`:''}`
+      const side=current?`<p>${chip(current.status)} Read-only version. Digest <code>${esc(current.digest)}</code>.</p><p>${current.status==='Withdrawn'?'A withdrawn version admits no new execution. To use its content again, clone it into a new draft and pass validation and approval.':current.status==='Retired'?'A retired version admits no execution and cannot be reactivated.':current.status==='Superseded'?'A superseded version can be reactivated by rollback, or retired when its retention expires.':'This is the active version: every new execution is admitted under it.'}</p><div class="detail-kv"><span>Published by</span><span>${esc(current.publishedBy||current.author)} ·${esc(formatTime(current.date))}</span></div><div class="detail-kv"><span>Reason</span><span>${esc(current.summary)}</span></div>${approvals(current.approvals)?`<div class="section-title">Approvals</div><ul class="ref-list">${approvals(current.approvals)}</ul>`:''}`
         :`<p>${chip(status)} ${esc(draftStatusNote())}</p><ul class="check-list">${steps.map(x=>`<li class="${x.done?'done':''}"><span aria-hidden="true">${x.done?'✓':'○'}</span> ${esc(x.label)} <span class="muted">${esc(x.detail)}</span></li>`).join('')}</ul>
           ${warnings.length?`<div class="section-title">Warnings</div>${[...new Set(warnings.map(w=>w.code))].map(code=>{const rule=warningRule(code);return rule?`<label class="check"><input type="checkbox" data-change="acceptWarning" data-code="${esc(code)}" data-mutates data-needs="release"${state.acceptedWarnings[code]?' checked':''}${state.validated?'':' disabled'}> Accept ${esc(code)} under ${esc(rule.id)}</label>`:`<p class="notice bad">${esc(code)} has no approved rule and blocks publication.</p>`;}).join('')}`:''}
           <div class="section-title">Independent approvals</div><p class="muted">A checker is not the author (${esc(model.draft.owner)}) or a contributor, holds the named review role, and approves this exact digest. Any edit clears every approval.</p>
-          ${REVIEW_ROLES.map(role=>{const a=state.approvals[role];return `<div class="relation-box" style="margin-bottom:8px"><strong>${role} approval</strong>${a?`<p>${esc(a.actor)} · ${esc(a.digest)} · ${esc(formatTime(a.time))}<br><span class="muted">${esc(a.reason)}</span></p>`:`<p class="muted">${esc(approverNote(role))}</p><div class="field"><label for="approvalReason-${role}">Reason for ${role.toLowerCase()} approval</label><input id="approvalReason-${role}" placeholder="What was reviewed"></div><button class="button small" data-action="approve" data-role="${role}" data-mutates data-needs="approve-${role}"${state.validated?'':' disabled'}>Record ${role.toLowerCase()} approval</button>`}</div>`;}).join('')}
+          ${REVIEW_ROLES.map(role=>{const a=state.approvals[role];return `<div class="relation-box" style="margin-bottom:8px"><strong>${role} approval</strong>${a?`<p>${esc(a.actor)} · ${esc(a.digest)} · ${esc(formatTime(a.time))}<br><span class="muted">${esc(a.reason)}</span></p>`:`<p class="muted">${esc(approverNote(role))}</p><div class="field"><label for="approvalReason-${role}">Reason for ${role.toLowerCase()} approval</label><input id="approvalReason-${role}" placeholder="What was reviewed"></div><button class="button small" data-action="approve" data-role="${role}" data-mutates data-needs="approve-${role}"${state.validated&&!approvedOtherRole(signedIn()?.name,role,canonical(configuration()))?'':' disabled'}>Record ${role.toLowerCase()} approval</button>`}</div>`;}).join('')}
           <div class="field"><label for="publishNote">Publication reason</label><textarea id="publishNote" placeholder="Business purpose of this version">${esc(state.publicationNote)}</textarea></div>
           ${state.schedule?`<div class="notice"><strong>Scheduled for ${esc(formatTime(state.schedule.when))}</strong><br>The approved candidate activates at that time. An edit cancels the schedule.<div class="field-actions"><button class="button small" data-action="cancelSchedule" data-mutates data-needs="release">Cancel schedule</button></div></div>`:`<div class="field"><label for="scheduleAt">Schedule publication (optional)</label><input id="scheduleAt" type="datetime-local"></div>`}
           <div class="field-actions"><button class="button primary" data-action="publish" data-mutates data-needs="release">Publish now</button>${state.schedule?'':'<button class="button" data-action="schedule" data-mutates data-needs="release">Schedule</button>'}</div>`;

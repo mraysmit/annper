@@ -483,6 +483,30 @@ test('Studio 11.4: scheduled publication activates the approved candidate at its
   const t=studio();validCandidate(t);
   t.run(`for(const [role,actor] of [['Product','Priya Raman'],['Security','Alex Morgan'],['Test','Dana Whitlock']]){state.actor=actor;recordApproval(role,'Reviewed');}state.actor='Jordan Lee';state.publicationNote='Night release';schedulePublication(new Date(Date.now()+3600000).toISOString());state.actor='Jordan Lee';setProp('screens.orders','caption','Orders','')`);
   assert.equal(t.run('state.schedule'),null);assert.equal(t.run("audit.some(a=>a.action==='Cancelled scheduled publication')"),true);
+  const u=studio();validCandidate(u);
+  u.run(`for(const [role,actor] of [['Product','Priya Raman'],['Security','Alex Morgan'],['Test','Dana Whitlock']]){state.actor=actor;recordApproval(role,'Reviewed');}state.actor='Jordan Lee';state.publicationNote='Night release';schedulePublication(new Date(Date.now()+3600000).toISOString());state.actor='Priya Raman'`);
+  assert.equal(u.run('tickSchedule(Date.now()+7200000)'),true,'it falls due while someone else is signed in');
+  assert.equal(u.run("audit.find(a=>a.action==='Published version').actor"),'Jordan Lee','the scheduler publishes, not the person signed in');
+  assert.equal(u.run('releases[0].publishedBy+"|"+model.draft.owner'),'Jordan Lee|Jordan Lee');
+  const v=studio();validCandidate(v);
+  v.run(`for(const [role,actor] of [['Product','Priya Raman'],['Security','Alex Morgan'],['Test','Dana Whitlock']]){state.actor=actor;recordApproval(role,'Reviewed');}state.actor='Jordan Lee';state.publicationNote='Night release';schedulePublication(new Date(Date.now()+3600000).toISOString());administration.administrators.find(a=>a.name==='Jordan Lee').grants.forEach(g=>g.state='revoked')`);
+  assert.equal(v.run('tickSchedule(Date.now()+7200000)'),false,'a scheduler who lost the configurator role publishes nothing');
+  assert.equal(v.run('releases.length+"|"+state.schedule'),'2|null');
+  assert.equal(v.run("audit[0].action+'|'+audit[0].outcome"),'Cancelled scheduled publication|Denied');
+});
+
+test('Studio 11.2: the three approvals come from three different people', () => {
+  const s=studio();validCandidate(s);
+  s.run(`const priya=administration.administrators.find(a=>a.name==='Priya Raman');for(const role of ['approver-security','approver-test'])priya.grants.push({id:'grant-9'+role.length,role,state:'granted',proposedBy:'sam.okafor',proposedAt:'2026-09-01T09:00:00Z',reason:'Test fixture',approvedBy:'elena.ruiz',approvedAt:'2026-09-01T10:00:00Z',approvalReason:'Test fixture'})`);
+  s.run("state.actor='Priya Raman'");assert.equal(s.run("recordApproval('Product','Reviewed')"),true);
+  assert.equal(s.run("recordApproval('Security','Reviewed')"),false,'one person cannot give a second approval');
+  assert.match(s.run('audit[0].detail'),/already given the Product approval/);
+  assert.ok(!s.run("eligibleCheckers('Security')").includes('Priya Raman'));
+  assert.match(s.run("approverNote('Test')"),/Priya Raman has already given the Product approval and cannot give a second\./);
+  s.run("state.approvals.Security={...state.approvals.Product,role:'Security'};state.approvals.Test={...state.approvals.Product,role:'Test'};state.actor='Jordan Lee';state.publicationNote='Release'");
+  assert.equal(s.run('draftStatus()'),'Validating','three approvals by one person do not approve the candidate');
+  assert.match(s.run('publicationBlockers()[0]'),/three different people/);
+  assert.equal(s.run('performPublish()'),false);
 });
 
 test('Studio 11.3: unknown option values, capabilities and permissions are rejected with exact paths', () => {
@@ -1660,10 +1684,11 @@ async function checkRuntimeService() {
   const service = () => {
     const context = vm.createContext({ structuredClone, Date, Error, setTimeout });
     vm.runInContext(`const source=${JSON.stringify(rt)},session=source.session,metadata=source.screenDefinitions,db=structuredClone(source.dataSources),state={sessionEpoch:0,signedOut:false};
-      ${implementation(runtime, 'validate')}\n${implementation(runtime, 'permissionsFor')}\n${apiSource}\napi.wait=()=>Promise.resolve();`, context);
+      ${implementation(runtime, 'validate')}\n${implementation(runtime, 'permissionsFor')}\n${implementation(runtime, 'rowScopeFor')}\n${apiSource}\napi.wait=()=>Promise.resolve();`, context);
     return code => vm.runInContext(code, context);
   };
-  const order = "{customer:'CUS-001',region:'UK',product:'PRD-100',orderDate:'2026-10-01',amount:10,status:'Pending',owner:'Maya Chen'}";
+  // The signed-in sample user is an operations editor scoped to region EU, so these orders are in scope.
+  const order = "{customer:'CUS-001',region:'EU',product:'PRD-100',orderDate:'2026-10-01',amount:10,status:'Pending',owner:'Maya Chen'}";
   const ok = name => { passed++; console.log('PASS ' + name); };
 
   let s = service();
@@ -1674,9 +1699,9 @@ async function checkRuntimeService() {
   ok('RT-09: the service allocates keys, versions and audit stamps');
 
   s = service();
-  r = await s("api.save('orders',{id:'ORD-1042',version:2,owner:'Jay Patel'})");
+  r = await s("api.save('orders',{id:'ORD-1036',version:2,owner:'Maya Chen'})");
   assert.equal(r.outcome, 'conflict'); assert.equal(r.results[0].reason, 'version'); assert.equal(r.results[0].current.version, 3);
-  assert.equal(s("db.orders.find(o=>o.id==='ORD-1042').owner"), 'Maya Chen');
+  assert.equal(s("db.orders.find(o=>o.id==='ORD-1036').owner"), 'Jay Patel');
   r = await s("api.save('orders',{id:'ORD-9999',version:1,owner:'Jay Patel'})");
   assert.equal(r.outcome, 'conflict'); assert.equal(r.results[0].reason, 'missing');
   assert.equal((await s("api.remove('orders','ORD-9999')")).outcome, 'conflict');
@@ -1721,9 +1746,23 @@ async function checkRuntimeService() {
   assert.equal(r.result.verdict, 'Breach');
   s("sim.next='connection-lost'");
   await assert.rejects(s("api.query('orders')"), e => e.kind === 'unreachable');
-  assert.equal((await s("api.query('orders')")).rows.length, 8, 'a simulated condition applies once');
+  assert.equal((await s("api.query('orders')")).rows.length, 2, 'a simulated condition applies once');
   await assert.rejects(s("api.definition('sales','risk')"), e => e.kind === 'configError');
   ok('RT-14: actions are evaluated by the service; request failures are typed and carry a correlation ID');
+
+  s = service();
+  assert.deepEqual((await s("api.query('orders')")).rows.map(o => o.id), ['ORD-1041', 'ORD-1036']);
+  assert.equal((await s("api.query('customers')")).rows.length, 7, 'an unscoped DataClass is not filtered');
+  r = await s("api.save('orders',{id:'ORD-1042',version:3,owner:'Jay Patel'})");
+  assert.equal(r.outcome, 'conflict'); assert.equal(r.results[0].reason, 'missing'); assert.equal(s("db.orders.find(o=>o.id==='ORD-1042').owner"), 'Maya Chen');
+  assert.equal((await s("api.remove('orders','ORD-1040',{version:4})")).outcome, 'conflict'); assert.equal(s('db.orders.length'), 8);
+  r = await s("api.save('orders',{id:'ORD-1041',version:1,region:'UK'})");
+  assert.equal(r.outcome, 'rejected'); assert.deepEqual(r.results[0].problems.map(p => [p.field, p.code]), [['region', 'OUT_OF_SCOPE']]);
+  r = await s(`api.save('orders',{...${order},region:'NA'})`);
+  assert.equal(r.outcome, 'rejected'); assert.equal(r.results[0].problems[0].code, 'OUT_OF_SCOPE'); assert.equal(s('db.orders.length'), 8);
+  s("source.applications[0].roles.find(r=>r.id==='operations-editor').rowScopes[0].operator='near'");
+  assert.equal((await s("api.query('orders')")).rows.length, 0, 'an unknown scope operator fails closed');
+  ok('RT-15: row scope is applied by the service; rows outside it can be neither read nor changed, and a change cannot leave it');
 }
 
 async function checkSessionBoundary() {

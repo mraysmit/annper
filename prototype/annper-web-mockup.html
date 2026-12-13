@@ -516,7 +516,7 @@
       *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
     }
     @media print {
-      body > *:not(.print-view) { display: none !important; }
+      body > *:not(#printLayer), #printLayer > *:not(.print-view):not(style) { display: none !important; }
       html, body { height: auto; overflow: visible; background: #fff; }
       .print-view { position: static; overflow: visible; background: #fff; }
       .print-bar { display: none !important; }
@@ -1058,6 +1058,8 @@
         const ctx = await this.begin(options.refresh ? 'refresh' : 'load', options.ms ?? 260, 'the query');
         if (!Array.isArray(db[name])) { ctx.record.outcome = 'dataError'; throw requestError('dataError', 'The data source is not available.', ctx.correlationId); }
         let rows = structuredClone(db[name]);
+        const scope = rowScopeFor(name);
+        if (scope) rows = rows.filter(scope.test);
         if (options.parameter) rows = rows.filter(r => r[options.parameter.field] === options.parameter.value);
         ctx.record.rows = rows.length;
         return { rows, total: rows.length, correlationId: ctx.correlationId, version: currentVersion() };
@@ -1216,12 +1218,13 @@
       const fields = def.fields || def.detailFields || [];
       const stampField = source.serverStandIn.auditStamp[name];
       const same = (row, key) => keys.every(k => row[k] === (key !== null && typeof key === 'object' ? key[k] : key));
+      const scope = rowScopeFor(name), label = id => (fields.find(f => f.id === id) || { label: id }).label;
       const work = [];
       let outcome = 'committed';
       if (!Array.isArray(rows)) { op.outcome = 'failed'; return; }
       op.results = op.changes.map((c, i) => {
         const result = { token: c.token, op: c.op, key: c.key, problems: [] };
-        const index = c.op === 'insert' ? -1 : rows.findIndex(r => same(r, c.key));
+        const index = c.op === 'insert' ? -1 : rows.findIndex(r => same(r, c.key) && (!scope || scope.test(r)));   // a row outside the scope is not there for this user
         if (c.op !== 'insert' && index < 0) { result.reason = 'missing'; outcome = 'conflict'; return result; }   // zero affected rows is never success
         if (c.op !== 'insert' && mode === 'conflict' && i === 0) result.changedField = otherUserChange(rows[index], fields, c.values, stampField);
         if (c.op !== 'insert' && c.version !== undefined && rows[index].version !== undefined && rows[index].version !== c.version) {
@@ -1231,6 +1234,8 @@
         const merged = c.op === 'insert' ? { ...c.values } : { ...rows[index], ...c.values };
         if (mode === 'validation' && i === 0) result.problems.push(simulatedRule(fields, c.values));
         if (!op.skipRules) result.problems.push(...serverRules(name, fields, merged, c, rows, same, keys));
+        if (scope && !scope.test(merged)) scope.scopes.filter(sc => !result.problems.some(p => p.field === sc.field)).forEach(sc =>   // a change cannot move a row out of scope
+          result.problems.push({ field: sc.field, code: 'OUT_OF_SCOPE', message: `You can only add or change ${def.entity || 'row'}s where ${label(sc.field)} is ${scope.context(sc.context)}.` }));
         if (result.problems.length) { if (outcome !== 'conflict') outcome = 'rejected'; return result; }
         if (!op.commit) work.push(() => {
           const next = { ...merged, version: (c.op === 'insert' ? 0 : rows[index].version || 0) + 1 };
@@ -1358,6 +1363,22 @@
       return merged;
     }
     function canOpen(def) { const p = permissionsFor(def.id); return p.read || p.execute; }
+    // Row scope, evaluated on the service side against trusted session context (design section 15.2). A role with
+    // no scope on a DataClass sees all of its rows; otherwise a row must pass every scope of at least one held role.
+    // Returns null when nothing limits the rows, or { test(row), scopes } when something does.
+    function rowScopeFor(dataClass) {
+      const screenId = source.serverStandIn.screenBySource[dataClass];
+      const def = (source.screenDefinitions || {})[screenId];
+      const application = def ? (source.applications || []).find(a => a.id === def.app) : null;
+      const entry = application ? (application.users || []).find(u => u.subject === session.subject) : null;
+      if (!entry) return null;
+      const held = (application.roles || []).filter(r => r.active !== false && (entry.roles || []).includes(r.id) && (r.permissions || {})[screenId]);
+      const lists = held.map(r => (r.rowScopes || []).filter(sc => sc.dataClassId === dataClass));
+      if (!lists.length || lists.some(list => !list.length)) return null;
+      const context = name => { const key = String(name).replace(/^session\./, ''); return session[key] ?? entry[key]; };
+      const pass = (row, sc) => sc.operator === 'equals' ? row[sc.field] === context(sc.context) : false;   // an unknown operator fails closed
+      return { test: row => lists.some(list => list.every(sc => pass(row, sc))), scopes: lists.flat(), context };
+    }
     // A capability hint is true only when the published screen capability and the subject's role permission both allow it.
     function may(def, what) {
       const c = def.capabilities || {}, p = permissionsFor(def.id);
@@ -1454,7 +1475,7 @@
       render();
       region.scrollTop = top;
       region.querySelectorAll('[data-scroll]').forEach(n => { const at = scrolls[n.dataset.scroll]; if (at) { n.scrollTop = at[0]; n.scrollLeft = at[1]; } });
-      if (!inside) return;
+      if (!inside || document.activeElement === active) return;   // still focused: refocusing would reset a date field's segment
       const next = selector ? region.querySelector(selector) : null;
       if (next && !next.disabled) {
         next.focus({ preventScroll: true });
@@ -2109,6 +2130,33 @@
         hostEl.innerHTML = screenHtml(tab, metadata[tab.screenId] || null, screenState(tab.key));
       });
     }
+    // Re-renders the screen around one live node, the filter form being typed in, without removing it. Removing a
+    // focused control blurs it, loses a date field's segment, and fires change in the middle of the render.
+    function renderScreenAround(keep) {
+      const tab = activeTabObj();
+      if (state.signedOut || !tab || !keep || !hostEl.contains(keep)) { renderScreen(); return; }
+      const fresh = document.createElement('div');
+      fresh.innerHTML = screenHtml(tab, metadata[tab.screenId] || null, screenState(tab.key));
+      const path = [];
+      for (let n = keep; n !== hostEl; n = n.parentNode) path.unshift([...n.parentNode.childNodes].indexOf(n));
+      let live = hostEl, next = fresh;
+      for (const i of path) {   // fall back to a full render if the new screen is not laid out the same way
+        if (live.childNodes.length !== next.childNodes.length || live.childNodes[i].nodeName !== next.childNodes[i].nodeName) { renderScreen(); return; }
+        live = live.childNodes[i]; next = next.childNodes[i];
+      }
+      keepFocus(hostEl, () => {
+        let liveAt = hostEl, nextAt = fresh;
+        for (const i of path) {
+          const liveKids = [...liveAt.childNodes], nextKids = [...nextAt.childNodes];
+          liveKids.forEach((k, j) => { if (j !== i) k.replaceWith(nextKids[j]); });
+          liveAt = liveKids[i]; nextAt = nextKids[i];
+          if (liveAt !== keep && liveAt.nodeType === 1) {
+            [...liveAt.attributes].forEach(a => { if (!nextAt.hasAttribute(a.name)) liveAt.removeAttribute(a.name); });
+            [...nextAt.attributes].forEach(a => liveAt.setAttribute(a.name, a.value));
+          }
+        }
+      });
+    }
     function welcomeHtml() {
       const a = app();
       if (!a) return '';
@@ -2238,9 +2286,21 @@
           return false;
       }
     }
+    // A lost connection or a withdrawn definition pauses the screen behind the edit dialog, where its Retry and
+    // Check buttons cannot be reached. The dialog closes, the typed draft is kept, and it reopens when saving can resume.
+    function parkRowEdit(key) {
+      const s = state.screens[key], e = s && s.edit;
+      if (!e || !e.dialog) return;
+      const dlg = e.dialog; e.dialog = null; closeDialog(dlg, 'paused');
+    }
+    function resumeRowEdit(key) {
+      const s = state.screens[key];
+      if (s && s.edit && !s.edit.dialog && !saveBlockedReason(key)) openRowDialog(key, null, s.edit);
+    }
     function writeFailed(key, error) {
       const s = state.screens[key];
       if (/Session ended/.test(error.message || '')) return false;
+      if (error.kind === 'unreachable' || error.kind === 'withdrawn') parkRowEdit(key);
       if (error.kind === 'unreachable') connectionLost(null);   // the draft stays in memory; nothing is queued for later
       else if (error.kind === 'withdrawn') { if (s) s.withdrawn = { correlationId: error.correlationId }; }
       else if (error.kind === 'forbidden') toast('You are no longer allowed to make this change, so nothing was saved. Support reference: ' + error.correlationId + '.', 'error');
@@ -2441,6 +2501,12 @@
       const def = metadata[tab.screenId], e = s.edit, fields = editableFields(def);
       const form = e.dialog ? e.dialog.body.querySelector('#rowForm') : null;
       if (form) e.values = { ...e.values, ...collectForm(form) };
+      const blocked = saveBlockedReason(key);
+      if (blocked) {   // the screen changed state while the dialog was open
+        if (s.withdrawn || state.connection !== 'online') { parkRowEdit(key); refreshChrome(); const retry = document.getElementById('retryConnection'); if (retry && dialogStack.length === 0) retry.focus({ preventScroll: true }); }
+        else toast(blocked, 'error');
+        return false;
+      }
       e.problems = validate(fields, e.values);
       if (e.problems.length) { paintRowDialog(key); focusFirstProblem(); return false; }
       const changed = Object.fromEntries(fields.map(f => [f.id, e.values[f.id]]));
@@ -3368,14 +3434,14 @@
       announce(`${label}, ${next + 1} of ${s.rows.length}`);
     }
     register('New', 'Add', async ctx => {
-      if (ctx.def.type === 'grid') { openRowDialog(ctx.key, null); return; }
+      if (ctx.def.type === 'grid') { if (ctx.s.edit && !ctx.s.edit.dialog) openRowDialog(ctx.key, null, ctx.s.edit); else openRowDialog(ctx.key, null); return; }   // a kept draft reopens rather than being replaced
       if (!(await resolveUnsaved([ctx.key], 'starting a new record'))) return;
       Object.assign(ctx.s, { isNew: true, drafts: {}, problems: [], conflict: null, subkey: '', requestKey: null });
       renderScreen(); syncRoute(true);
       const first = hostEl.querySelector('#recordForm input:not([type="hidden"]):not(:disabled), #recordForm select:not(:disabled)');
       if (first) first.focus();
     }, { toolbar: true, execution: 'change', shortcut: 'Alt+N' });
-    register('Edit', 'Edit', ctx => { const id = [...ctx.s.selected][0], row = ctx.s.rows.find(r => r[ctx.def.keyField] === id); if (row) openRowDialog(ctx.key, row); }, { toolbar: true, execution: 'change' });
+    register('Edit', 'Edit', ctx => { if (ctx.s.edit && !ctx.s.edit.dialog) { openRowDialog(ctx.key, null, ctx.s.edit); return; } const id = [...ctx.s.selected][0], row = ctx.s.rows.find(r => r[ctx.def.keyField] === id); if (row) openRowDialog(ctx.key, row); }, { toolbar: true, execution: 'change' });
     register('Save', 'Save', ctx => saveScreen(ctx.key), { toolbar: true, execution: 'change', concurrency: 'single-flight', shortcut: 'Control+S' });
     register('Delete', 'Delete', ctx => deleteRecords(ctx.key, ctx.def.type === 'grid' ? [...ctx.s.selected] : [currentRecord(ctx.def, ctx.s)[ctx.def.keyField]]), { toolbar: true, execution: 'change', confirmation: 'confirm' });
     register('Refresh', 'Refresh', ctx => refreshScreen(ctx.key), { toolbar: true, execution: 'query', shortcut: 'Alt+R' });
@@ -3413,6 +3479,7 @@
       const retries = [...state.retries.values()]; state.retries.clear();
       renderConnection(); refreshChrome(); setStatus('Connected again'); toast('Connected again. Your unsaved changes are still here.', 'info');
       hostEl.focus({ preventScroll: true });
+      if (state.activeTab) resumeRowEdit(state.activeTab);
       retries.forEach(run => run());   // only reads are resumed; a change is sent again only when the user chooses Save
     }, { scope: 'shell' });
     register('UserMenu', 'User menu', ctx => {
@@ -3554,7 +3621,7 @@
     register('Revalidate', 'Check against the current version', async ctx => {
       try { await api.definition(ctx.tab.screenId, ctx.tab.appId); } catch (error) { writeFailed(ctx.key, error); return; }
       ctx.s.withdrawn = null;
-      if (ctx.s.dirty) { renderScreen(); toast('This screen now uses the current version. Your unsaved changes are still valid and can be saved.', 'info'); }
+      if (ctx.s.dirty) { renderScreen(); toast('This screen now uses the current version. Your unsaved changes are still valid and can be saved.', 'info'); resumeRowEdit(ctx.key); }
       else await loadScreen(ctx.key, { refresh: true });
     });
     register('DiscardAndReload', 'Discard changes and reload', ctx => { ctx.s.withdrawn = null; discardDraft(ctx.key); closeDialogsFor(ctx.key); return loadScreen(ctx.key); });
@@ -3743,7 +3810,7 @@
           break;
         }
         case 'action': s.values = collectForm(form); break;
-        case 'criteria': s.criteria = collectForm(form); s.savedFilter = null; s.page = 0; if (def.type === 'grid') pruneSelection(tab, def, s); renderScreen(); break;
+        case 'criteria': s.criteria = collectForm(form); s.savedFilter = null; s.page = 0; if (def.type === 'grid') pruneSelection(tab, def, s); renderScreenAround(form); break;
         default: break;
       }
     }
@@ -3769,7 +3836,10 @@
       const t = e.target;
       if (t.id === 'appSelect') { dispatch('SelectGDApplication', { arg: t.value, scope: 'shell' }); return; }
       if (t.dataset && t.dataset.change) { dispatch(t.dataset.change, { arg: t.dataset.arg, el: t }); return; }
-      if (t.dataset && !t.dataset.input && t.dataset.stock === undefined) captureFormInput(t);
+      // Typing is captured on input. A real change from a text control only repeats it, and fires as the pointer
+      // goes down on a button, so re-rendering then would replace the button before its click lands.
+      const typed = e.isTrusted && t.type !== 'checkbox' && t.type !== 'hidden' && t.tagName !== 'SELECT';
+      if (t.dataset && !t.dataset.input && t.dataset.stock === undefined && !typed) captureFormInput(t);
     });
     document.addEventListener('input', e => {
       const t = e.target;
