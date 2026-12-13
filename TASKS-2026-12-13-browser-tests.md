@@ -1,0 +1,154 @@
+# Tasks: Replace the Prototype Browser Tests — 13 December 2026
+
+**Date:** 2026-12-13\
+**Author:** Mark Ray-Smith — Cityline Ltd\
+**Status:** Draft for approval\
+**Scope:** Correcting the browser test suite for the two prototypes: its design, its harness and its tests
+
+This note is not a controlled document. Where it differs from the controlled
+set listed in [document control](docs/annper-document-control.md), the
+controlled documents govern.
+
+## 1. Why
+
+The browser suite in `tools/browser-tests/` showed that moving the
+configuration out of the HTML changed nothing, but it is not a sound test
+suite:
+
+| Defect | Effect |
+|---|---|
+| Written to raise function coverage, not from how annper is used | Tests follow the code's structure, not user tasks or the functional specification |
+| A fresh browser context for every test | Every test is a first-time user with empty storage. Errors from state carried across a session, reloads, sign-out, Detach windows or a configuration change are never seen. Headed runs open a window per test |
+| Assertions on implementation detail (`classList`, element IDs, `location.hash`, `disabled` flags) | Tests break on refactoring and pass when the user-visible behaviour is wrong |
+| Locators on internal hooks (`#sideNav button[data-action="go"]`) | Nothing checks what a user or assistive technology can find |
+| Whole-region text snapshots | Any wording change fails them; they do not say what matters |
+| Waits on a guess that the page is idle | Timing-sensitive; not tied to what the user waits for |
+| Clock only half controlled: `Date` is fixed, intervals run in real time | Real-time waits (a 15 s test) and a masked countdown in a snapshot |
+| Several scenarios bundled in one test | A failure does not say which behaviour broke |
+| States reached through the Prototype tools menu when a user could reach them | The path a user takes is not tested |
+| Four modules from three authors, each with its own helpers, 46–61 KB each | Inconsistent and too large to review |
+| Harness defects found only by accident (punctuation keys, drive-letter case in coverage, a gate on a fluctuating total) | The harness itself has no tests |
+
+## 2. What stays
+
+- `tools/Test-Mockups.cjs`, the 107 contract tests, and its checks that each
+  configuration file is one assignment of pure JSON.
+- The configuration digests, the proof the move kept the data identical.
+- The current browser suite and `tools/mockup-baseline.json`, only until the
+  replacement passes (task D2).
+
+## 3. Rules for the replacement
+
+1. Tests come from the functional specification: the acceptance scenarios in
+   section 33 (FR-ACC-001 to FR-ACC-019) and the actors in section 5.
+2. A test is a user journey in one long-lived session. State carries forward
+   through the journey; a clean start is chosen explicitly, never the default.
+3. Elements are found by role, accessible name, label or visible text, as a
+   user or screen reader finds them.
+4. Assertions check what the user sees and can do, never internal state.
+5. Each step checks one behaviour, and a failure names the step.
+6. Waits are for a specific visible condition, with a timeout.
+7. Time is fully controlled. Nothing waits on a real clock.
+8. The Prototype tools menu is used only for events outside the user's
+   control: a lost connection, another user's change, a withdrawn definition.
+9. Coverage is a report that points at untested areas, not a target.
+
+## 4. Tasks
+
+Each stage is reviewed before the next starts.
+
+### A. Design (a document; no code)
+
+Drafted in [the test design](TEST-DESIGN-2026-12-13-browser-tests.md),
+sections 3 to 6, for review in A5.
+
+- [x] **A1. Map the acceptance scenarios to the prototypes.** For each of
+  FR-ACC-001 to FR-ACC-019, record what the Workspace or Studio prototype can
+  demonstrate, what it cannot, and why.
+  *Done when:* every scenario has a row and a disposition.
+- [x] **A2. Write the journeys.** One per actor and task: for example an
+  operations editor working orders across a day, a risk viewer, a Studio
+  configurator, reviewer and publisher. Each journey lists its steps, what
+  the user sees at each, and the FR-ACC IDs it covers.
+  *Done when:* every in-scope scenario from A1 is covered by a journey step.
+- [x] **A3. Define the session model.** Long-lived journeys; a returning-user
+  pass that reruns the journeys against the profile the first pass left;
+  configuration-change runs; Workspace and Studio open together in one
+  session; which tests need a clean start, and why.
+- [x] **A4. Define the configuration-change cases.** For example: a saved
+  filter on a field that is removed, a shortcut to a screen that is removed,
+  a value list entry that is renamed, a role that loses a permission. The
+  expected behaviour comes from the specification; where it is silent, record
+  the question instead of inventing an answer.
+- [x] **A5. Review and approve the design.** Open questions decided 13
+  December (test design §9).
+
+### B. Harness
+
+Built in `tools/ui/`: `browser.cjs` (sessions, windows, the test clock,
+pop-ups, downloads, print, coverage), `locate.cjs` (locators, actions and
+waits), `run.cjs` (journeys, passes, change runs) and `harness/` (the
+harness tests, 27 steps). Found while building: a pop-up shares its opener's
+renderer, so setting its locale again never returns; a document being
+navigated away cannot be paused at `pagehide`, but can at `beforeunload`,
+which is where a reloading page gives its coverage.
+
+- [x] **B1. One window per worker.** A worker's journey runs in one context
+  and one window; extra pages open as tabs. A journey's profile can be kept
+  for the returning-user pass.
+  *Spike, 13 December:* every `file://` page has the origin `file://`, so a
+  copied prototype folder reads the original's stored preferences. The first
+  page of a context opens its window; later pages open as tabs in it. A
+  background tab's accessibility tree is not kept current, so the harness
+  brings a page to the front before working in it, as a user would.
+- [x] **B2. Full clock control.** `Date`, `setTimeout`, `setInterval` and
+  animation frames run on test time; tests advance it. Remove the real-time
+  waits and the countdown mask.
+- [x] **B3. Locators from the accessibility tree.** `byRole(role, name)`,
+  `byLabel(label)`, `byText(text)`. A control a test cannot find by role and
+  name is an accessibility defect in the prototype.
+- [x] **B4. Waits on visible conditions.** `waitFor` a locator to appear,
+  disappear, become enabled or show given text. Remove the generic idle
+  heuristic from the test API.
+- [x] **B5. Shared helpers in the driver.** Typing, keys, pop-ups and Detach
+  windows attached automatically, downloads and print output. No helpers
+  defined in test modules.
+- [x] **B6. Coverage that survives navigation** (a page that reloads or signs
+  in again), reported per prototype, with no pass/fail gate.
+- [x] **B7. Tests for the harness.** Typing punctuation, file paths with
+  either drive-letter case, clock control, pop-up attachment, locators.
+  *Done when:* each harness defect in section 1 has a test.
+
+### C. Tests
+
+- [ ] **C1. Write the journeys from A2,** one module per journey, against the
+  rules in section 3.
+- [ ] **C2. The returning-user pass** over the same journeys.
+- [ ] **C3. The configuration-change runs** from A4.
+- [ ] **C4. Workspace and Studio together** in one session, each working
+  without disturbing the other's stored state. The two prototypes share no
+  data, so agreement between their configurations, including item 8, stays
+  with the contract tests.
+- [ ] **C5. Headed runs** show one window per worker, and a run is watchable
+  with `--workers 1`.
+
+### D. Replace
+
+- [ ] **D1. Compare.** Run the old and new suites against the same
+  prototypes. Every defect the old suite can detect is either detected by the
+  new one or recorded as deliberately dropped, with the reason.
+- [ ] **D2. Remove the old suite:** `tools/browser-tests/` and the snapshot
+  and coverage sections of `tools/mockup-baseline.json`. Keep the
+  configuration digests.
+- [ ] **D3. Update the README, the handover and the configuration plan**
+  (section 5.2 describes the old suite).
+- [ ] **D4. Then remediate item 8** against the new suite.
+
+## 5. Decisions needed
+
+| Decision | Recommendation |
+|---|---|
+| Where the design from stage A lives | A new note at the repository root, next to this one |
+| Coverage as a gate | No. Report only (rule 9) |
+| Keep the old suite after D1 | No. Remove it in D2 once the comparison is recorded |
+| Clock control method | Fake timers injected into the page, as `Date` already is, so the pages are unchanged |

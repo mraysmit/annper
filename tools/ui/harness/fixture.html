@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Harness fixture</title>
+<style>
+  body { font: 15px system-ui, sans-serif; margin: 24px; }
+  section { margin: 12px 0; position: relative; }
+  #overlay { position: absolute; inset: 0; background: rgba(0, 0, 0, .3); }
+  #drawer { transform: translateX(-400px); transition: transform 400ms linear; }
+  #drawer.open { transform: none; }
+</style>
+</head>
+<body>
+<!-- A page built for the harness tests: each control exercises one mechanism of tools/ui. -->
+<h1>Harness fixture</h1>
+<p id="opened"></p>
+<section><label for="typed">Typed text</label> <input id="typed" type="text"></section>
+<section><button type="button" id="saveLater">Save later</button> <span id="saved" role="status"></span></section>
+<section><span id="ticks">Ticks: 0</span></section>
+<section><button type="button" id="openWindow">Open window</button></section>
+<section><button type="button" id="download">Download notes</button> <button type="button" id="print">Print</button> <span id="printed"></span></section>
+<section><button type="button" id="behind">Behind the overlay</button> <span id="behindResult"></span><div id="overlay"></div></section>
+<section><button type="button" id="removeOverlay">Remove the overlay</button></section>
+<section><label for="colour">Colour</label> <select id="colour"><option>Red</option><option>Green</option><option>Blue</option></select> <span id="colourResult"></span></section>
+<section><label><input type="checkbox" id="agree"> Agree</label></section>
+<section><button type="button" id="openDrawer">Open the drawer</button><div id="drawer"><button type="button" id="moving">Moving target</button> <span id="movingResult"></span></div></section>
+<section><button type="button" id="remember">Remember this visit</button> <span id="remembered"></span> <button type="button" id="reload">Reload</button></section>
+<script>
+  const $ = id => document.getElementById(id);
+  const stamp = () => new Date().toISOString().slice(11, 19);
+  $('opened').textContent = (location.hash === '#popup' ? 'Pop-up opened at ' : 'Opened at ') + stamp();
+  $('saveLater').addEventListener('click', () => setTimeout(() => { $('saved').textContent = 'Saved at ' + stamp(); }, 400));
+  let ticks = 0;
+  setInterval(() => { ticks++; $('ticks').textContent = 'Ticks: ' + ticks; }, 1000);
+  $('openWindow').addEventListener('click', () => window.open(location.href.split('#')[0] + '#popup', 'fixturePopup', 'width=600,height=400'));
+  $('download').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['Line one, with punctuation: a.b-c@d\n'], { type: 'text/plain' }));
+    a.download = 'notes.txt'; a.click();
+  });
+  $('print').addEventListener('click', () => { window.print(); $('printed').textContent = 'Print requested'; });
+  $('behind').addEventListener('click', () => { $('behindResult').textContent = 'Clicked behind'; });
+  $('removeOverlay').addEventListener('click', () => $('overlay').remove());
+  $('colour').addEventListener('change', e => { $('colourResult').textContent = 'Chose ' + e.target.value + (e.isTrusted ? ' (trusted)' : ''); });
+  $('openDrawer').addEventListener('click', () => $('drawer').classList.add('open'));
+  $('moving').addEventListener('click', () => { $('movingResult').textContent = 'Hit the moving target'; });
+  function rememberVisit() { localStorage.setItem('fixture-visit', 'visited at ' + stamp()); }
+  $('remember').addEventListener('click', rememberVisit);
+  $('remembered').textContent = localStorage.getItem('fixture-visit') ? 'Remembered: ' + localStorage.getItem('fixture-visit') : 'Nothing remembered';
+  function beforeReload() { location.reload(); }
+  $('reload').addEventListener('click', beforeReload);
+</script>
+</body>
+</html>
