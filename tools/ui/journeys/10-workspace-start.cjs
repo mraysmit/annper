@@ -89,7 +89,10 @@ module.exports = ({ journey, change }) => {
     });
 
     await step(first ? 'the theme changes' : 'the theme chosen last time is kept', async () => {
-      if (first) await $.role('button', 'Theme: switch to dark').click();
+      if (first) {
+        await $.role('button', 'Theme: switch to dark').click();
+        await $.text('Dark theme').is('visible');   // announced to a screen reader
+      }
       await $.role('button', 'Theme: switch to light').is('visible');
       await $.role('button', 'User menu for Alex Smith').click();
       await $.role('menuitem', 'Use light theme').is('visible');

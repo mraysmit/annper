@@ -1,7 +1,7 @@
 'use strict';
 // W5 of the test design (TEST-DESIGN-2026-12-13-browser-tests.md, section 4): an action and a chart.
 // FR-ACC-005, 009, 014, 018. The service's failures are external events, armed through Prototype tools.
-const { simulateNext } = require('../support/workspace.cjs');
+const { simulateNext, settleOutcome } = require('../support/workspace.cjs');
 
 module.exports = ({ journey, change }) => {
   journey('W5 Actions and charts', { passes: ['first', 'return'] }, async ({ open, step, ui, assert, download }) => {
@@ -70,6 +70,30 @@ module.exports = ({ journey, change }) => {
       await simulateNext($, 'Data error');
       await confirmRun();
       await action.shows(/Failed The action did not complete Nothing was changed\. You can run it again\. Support reference corr-\d+-\d+$/);
+    });
+
+    await step('a running action is cancelled, and nothing is changed', async () => {
+      await confirmRun();
+      await action.role('progressbar', 'Progress of the action').is('visible');
+      await action.role('button', 'Cancel').click();
+      await action.shows(/Cancelled/);
+      await action.shows(/Nothing was changed/);
+    });
+
+    await step('a refused action fails, and says the person is no longer allowed (event)', async () => {
+      await simulateNext($, 'Forbidden');
+      await confirmRun();
+      await action.shows(/Failed The action did not complete/);
+      await $.role('region', 'Notifications').text(/no longer allowed/).first().is('visible');
+    });
+
+    await step('an outcome found not committed lets the action be run again (event)', async () => {
+      await simulateNext($, 'Unknown outcome', { resolveUnknownAs: 'not committed' });
+      await confirmRun();
+      await $.role('toolbar', 'Repricing action commands').role('button', 'Run action').is('disabled');
+      await settleOutcome(action);
+      await $.text(/^Confirmed: nothing was saved\./).first().is('visible');
+      await $.role('toolbar', 'Repricing action commands').role('button', 'Run action').is('enabled');
     });
 
     const sales = $.role('region', 'Sales performance');

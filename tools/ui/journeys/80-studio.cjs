@@ -1,39 +1,19 @@
 'use strict';
 // S1 to S4 of the test design (TEST-DESIGN-2026-12-13-browser-tests.md, section 4): annper Studio. Studio keeps its
-// drafts in the page, so each pass starts from the sample configuration; only the theme is stored.
+// drafts in the page and stores only the theme, so a returning pass would repeat the first exactly: each journey runs
+// once, and the theme's return is checked by 'Workspace and Studio together'.
 // System design §11.2, §11.4, §15.6, §15.7.
 
-const studio = $ => ({
-  go: name => $.role('navigation', 'Studio pages').role('button', new RegExp('^' + name.replace(/[&]/g, '\\$&'))).click(),
-  // By the person's name; the option also lists their Studio roles.
-  signIn: name => chooseMatching($.label('Signed in as'), name instanceof RegExp ? name : new RegExp('^' + name + ' —')),
-  version: pattern => chooseMatching($.label('Version'), pattern),
-  inspector: $.role('region', 'Inspector'),
-  main: $.role('main'),
-});
-// Chooses the first option of a select whose text matches the pattern.
-async function chooseMatching(select, pattern) {
-  const text = (await select.options()).find(t => pattern.test(t));
-  if (text === undefined) throw new Error(`${select}: no option matches ${pattern}`);
-  return select.choose(text);
-}
-// A time as a person in London types it into a date-time field, and as the field then holds it.
-function london(ms) {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms));
-  const p = type => parts.find(x => x.type === type).value;
-  return { date: p('day') + p('month') + p('year'), time: p('hour') + p('minute'), value: `${p('year')}-${p('month')}-${p('day')}T${p('hour')}:${p('minute')}` };
-}
-// Studio commits a field's change when the field is left.
-const commit = async (field, text) => { await field.fill(text); await field.press('Tab'); };
+const { studio, london, commit, publication, chooseMatching } = require('../support/studio.cjs');
 
 module.exports = ({ journey, change }) => {
-  journey('S1 Configuring a change', { passes: ['first', 'return'] }, async ({ open, step, ui }) => {
+  journey('S1 Configuring a change', { passes: ['first'] }, async ({ open, step, ui }) => {
     const page = await open('studio'), $ = ui(page), s = studio($);
 
     await step('the configurator opens the Operations Hub draft', async () => {
       await $.label('Application').role('option', 'Operations Hub').is('selected');
       await $.label('Signed in as').role('option', /^Jordan Lee/).is('selected');
-      await $.label('Version').role('option', /^Draft 2026\.09\.2/).is('selected');
+      await $.label('Version').role('option', /^Draft 2026\.09\.3/).is('selected');
     });
 
     await step('a screen\'s caption and one of its fields are changed', async () => {
@@ -53,6 +33,10 @@ module.exports = ({ journey, change }) => {
       await $.role('region', 'Screens, fields and commands').role('button', /^Owner text/).is('visible');
       await $.role('button', 'Redo configuration change').click();
       await $.role('region', 'Screens, fields and commands').role('button', /^Account owner \(O'Neil team\) text/).is('visible');
+      await s.go('Audit history');
+      await s.main.role('row', undefined, { text: /Undid configuration change/ }).first().is('visible');
+      await s.main.role('row', undefined, { text: /Reapplied configuration change/ }).first().is('visible');
+      await s.go('Screen designer');
     });
 
     await step('a command is added to the screen', async () => {
@@ -94,8 +78,8 @@ module.exports = ({ journey, change }) => {
 
     await step('impact analysis lists what the change affects', async () => {
       await s.go('Impact analysis');
-      await s.main.shows('Impact of Draft 2026.09.2 on Published 2026.09.1');
-      await s.main.shows('CHANGED DIRECTLY DataClass · Orders Report · Order register export Screen · Order register (Q3) Application user · Sara Evans Value list · Order status');
+      await s.main.shows('Impact of Draft 2026.09.3 on Published 2026.09.2');
+      await s.main.shows('CHANGED DIRECTLY DataClass · Orders Report · Order register export Screen · Order register (Q3) Value list · Order status');
       await s.main.shows('AT-ORD-001 Order register: grid, edit and export');
       await s.main.role('button', 'Value list · Order status').first().click();
       await s.main.role('heading', 'Order status').is('visible');
@@ -109,30 +93,18 @@ module.exports = ({ journey, change }) => {
       await row(/^caption\s+Order register\s+Order register \(Q3\)\s+changed$/).is('visible');
       await row(/^fields\.owner\.caption\s+Owner\s+Account owner \(O'Neil team\)\s+changed$/).is('visible');
       await row(/^values\.OnHold\.label\s+absent\s+On hold\s+added$/).is('visible');
+      // Against 2026.09.1, Sara Evans's overrides went from none to one: an empty list that gained an entry is
+      // reported as added, not as removed (fixed 14 December).
+      await chooseMatching(s.main.label('Base'), /2026\.09\.1/);
       await row(/^overrides\.#0\.screenId\s+absent\s+customers\s+added$/).is('visible');
-      await row(/^overrides\s/).is('gone');   // an empty list that gained an entry is not reported as removed (fixed 14 December)
+      await row(/^overrides\s/).is('gone');
     });
   });
 
-  journey('S2 Review and publication', { passes: ['first', 'return'] }, async ({ open, step, ui, clock }) => {
+  journey('S2 Review and publication', { passes: ['first'] }, async ({ open, step, ui, clock }) => {
     const page = await open('studio'), $ = ui(page), s = studio($);
-    const note = text => $.text(text).first();
+    const { note, changeCaption, approve, validate, approvedCandidate } = publication($, s);
     const versions = $.label('Version');
-    const changeCaption = async caption => {
-      await s.go('Screen designer');
-      await $.role('region', 'Screens, fields and commands').role('button', /^Order register/).first().click();
-      await commit(s.inspector.label('Caption'), caption);
-    };
-    const approve = async (who, kind, reason = kind + ' review complete') => {
-      await s.signIn(who);
-      await s.go('Versions');
-      await commit(s.main.label(`Reason for ${kind.toLowerCase()} approval`), reason);
-      await s.main.role('button', `Record ${kind.toLowerCase()} approval`).click();
-    };
-    const validate = async () => {
-      await $.role('button', 'Validate configuration').click();
-      await note(/Candidate passed validation/).is('visible');
-    };
 
     await step('two platform administrators give Priya Raman the security review role as well', async () => {
       await s.signIn(/^Sam Okafor/);
@@ -203,27 +175,12 @@ module.exports = ({ journey, change }) => {
       await confirm.role('checkbox').first().check();
       await confirm.role('button', 'Publish').click();
       await confirm.is('gone');
-      await versions.role('option', /^Published 2026\.09\.2/).is('visible');
-      await versions.role('option', /^Superseded 2026\.09\.1/).is('visible');
-      await versions.role('option', /^Draft 2026\.09\.3/).is('visible');
+      await versions.role('option', /^Published 2026\.09\.3/).is('visible');
+      await versions.role('option', /^Superseded 2026\.09\.2/).is('visible');
+      await versions.role('option', /^Draft 2026\.09\.4/).is('visible');
       await s.go('Audit history');
       await s.main.role('row', undefined, { text: /Published version.*Jordan Lee|Jordan Lee.*Published version/ }).first().shows('Caption change for the release');
     });
-
-    const approvedCandidate = async caption => {
-      await s.signIn('Jordan Lee');
-      await s.version(/^Draft /);
-      await changeCaption(caption);
-      await validate();
-      await s.go('Versions');
-      await s.main.label('Accept USER_CANNOT_START under WR-05').check();
-      for (const [who, kind] of [['Priya Raman', 'Product'], ['Alex Morgan', 'Security'], ['Dana Whitlock', 'Test']]) {
-        await approve(who, kind);
-        await note(new RegExp(kind + ' approval recorded')).is('visible');
-      }
-      await s.signIn('Jordan Lee');
-      await s.go('Versions');
-    };
 
     await step('a scheduled publication runs when it falls due, as the person who scheduled it', async () => {
       await approvedCandidate('Order register — night release');
@@ -242,7 +199,7 @@ module.exports = ({ journey, change }) => {
       await s.main.shows(/Scheduled for/);
       await clock.advance(due - clock.now() + 1500);
       await note('Scheduled publication activated.').is('visible');
-      await $.label('Version').role('option', /^Published 2026\.09\.3/).is('visible');
+      await $.label('Version').role('option', /^Published 2026\.09\.4/).is('visible');
       await s.go('Audit history');
       await s.main.role('row', undefined, { text: /Published version/ }).first().shows('Jordan Lee');
     });
@@ -250,7 +207,7 @@ module.exports = ({ journey, change }) => {
     await step('a rollback needs a reason, withdraws the active version, and keeps the draft', async () => {
       await s.signIn('Jordan Lee');
       await s.go('Versions');
-      await s.main.role('button', 'Roll back to 2026.09.2').click();
+      await s.main.role('button', 'Roll back to 2026.09.3').click();
       const rollback = $.dialog(/Roll ?back/i);
       await rollback.role('checkbox').first().check();
       await rollback.role('button', 'Rollback').click();
@@ -258,8 +215,8 @@ module.exports = ({ journey, change }) => {
       await rollback.role('textbox').first().fill('Night release caption was wrong');
       await rollback.role('button', 'Rollback').click();
       await rollback.is('gone');
-      await versions.role('option', /^Withdrawn 2026\.09\.3/).is('visible');
-      await versions.role('option', /^Published 2026\.09\.2/).is('visible');
+      await versions.role('option', /^Withdrawn 2026\.09\.4/).is('visible');
+      await versions.role('option', /^Published 2026\.09\.3/).is('visible');
       await s.version(/^Draft /);
       await s.go('Screen designer');
       await $.role('region', 'Screens, fields and commands').role('button', /^Order register — night release Grid/).is('visible');
@@ -295,11 +252,11 @@ module.exports = ({ journey, change }) => {
       await revoke.is('gone');
       await clock.advance(due - clock.now() + 1500);
       await note('A scheduled publication was cancelled: the person who scheduled it no longer holds the configurator role.').is('visible');
-      await versions.role('option', /^Published 2026\.09\.2/).is('visible');
+      await versions.role('option', /^Published 2026\.09\.3/).is('visible');
     });
   });
 
-  journey('S3 Application roles and users', { passes: ['first', 'return'] }, async ({ open, step, ui }) => {
+  journey('S3 Application roles and users', { passes: ['first'] }, async ({ open, step, ui }) => {
     const page = await open('studio'), $ = ui(page), s = studio($);
     const sections = $.role('tablist', 'Application role sections');
 
@@ -377,7 +334,7 @@ module.exports = ({ journey, change }) => {
       await confirm.role('checkbox').first().check();
       await confirm.role('button', 'Publish').click();
       await confirm.is('gone');
-      await s.version(/^Published 2026\.09\.2/);
+      await s.version(/^Published 2026\.09\.3/);
       await s.go('Application roles');
       await s.main.role('tab', 'Orders auditor').is('visible');
       await s.go('Application users');
@@ -385,7 +342,7 @@ module.exports = ({ journey, change }) => {
     });
   });
 
-  journey('S4 Studio access', { passes: ['first', 'return'] }, async ({ open, step, ui }) => {
+  journey('S4 Studio access', { passes: ['first'] }, async ({ open, step, ui }) => {
     const page = await open('studio'), $ = ui(page), s = studio($);
     const people = s.main.role('table', 'Studio users'), pending = s.main.role('region', 'Pending approvals');
     const note = text => $.text(text).first();

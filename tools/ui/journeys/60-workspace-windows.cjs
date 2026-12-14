@@ -3,7 +3,7 @@
 // FR-ACC-004, 006, 007, 019.
 
 module.exports = ({ journey }) => {
-  journey('W7 Working across windows', { passes: ['first', 'return'] }, async ({ open, step, ui }) => {
+  journey('W7 Working across windows', { passes: ['first', 'return'] }, async ({ open, step, ui, assert }) => {
     const page = await open('workspace', '#/ops/orders'), $ = ui(page);
     const nav = name => $.role('navigation', 'Application navigation').role('button', name).first().click();
     const tabs = $.role('tablist', 'Open screens');
@@ -76,6 +76,32 @@ module.exports = ({ journey }) => {
       await tabs.role('tab', 'Inventory by product').is('selected');
     });
 
+    await step('reattaching from the main window asks first about changes made in the separate one', async () => {
+      const before = page.popups.length;
+      await $.role('toolbar', 'Inventory by product commands').role('button', 'Detach').click();
+      const window = await page.nextPopup(before), w = ui(window);
+      const table = w.role('region', 'Inventory by product').role('table', 'Operations Core');
+      const original = await table.label('Available for London').readValue();
+      await table.label('Available for London').fill('99');
+      await tabs.role('tab', /^Inventory by product.*unsaved changes/).is('visible');
+      await $.role('main').role('button', 'Reattach').click();
+      await w.role('alertdialog', 'Unsaved changes').shows('before reattaching this screen');
+      await w.role('alertdialog', 'Unsaved changes').role('button', 'Discard').click();
+      await $.text('Inventory by product reattached').is('visible');
+      await $.role('region', 'Inventory by product').role('table', 'Operations Core').label('Available for London').hasValue(original);
+    });
+
+    await step('closing the separate window brings its screen back', async () => {
+      const before = page.popups.length;
+      await $.role('toolbar', 'Inventory by product commands').role('button', 'Detach').click();
+      const window = await page.nextPopup(before);
+      await $.text('Inventory by product is open in a separate window').is('visible');
+      await window.close();
+      await $.text('The separate window was closed').is('visible');
+      await $.role('region', 'Inventory by product').role('table', 'Operations Core').is('visible');
+      await $.role('toolbar', 'Inventory by product commands').role('button', 'Detach').is('visible');
+    });
+
     await step('a narrow window moves the navigation behind a button, and loses nothing', async () => {
       await page.resize(700, 900);
       await $.role('button', 'Open navigation').is('visible');
@@ -85,6 +111,18 @@ module.exports = ({ journey }) => {
       const drawer = $.dialog('Navigation');   // a modal drawer: the rest of the page waits behind it
       await drawer.role('button', 'Close navigation').is('visible');
       await tabs.is('gone');
+      assert.equal(await page.eval('document.documentElement.scrollWidth - document.documentElement.clientWidth'), 0, 'nothing scrolls sideways');
+      for (let i = 0; i < 25; i++) { await page.press('Tab'); await drawer.is('focus-within'); }
+      await page.press('Escape');
+      await drawer.is('gone');
+      await $.role('button', 'Open navigation').is('focused');
+      await $.role('button', 'Open navigation').click();
+      await drawer.role('button', 'Close navigation').click();
+      await drawer.is('gone');
+      await $.role('button', 'Open navigation').click();
+      await page.mouseClick(650, 450);   // the dimmed page beside the drawer
+      await drawer.is('gone');
+      await $.role('button', 'Open navigation').click();
       await drawer.role('navigation', 'Application navigation').role('button', 'Order register').first().click();
       await drawer.is('gone');
       await tabs.role('tab', 'Order register').is('selected');

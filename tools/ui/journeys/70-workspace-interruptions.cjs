@@ -1,7 +1,7 @@
 'use strict';
 // W8 of the test design (TEST-DESIGN-2026-12-13-browser-tests.md, section 4): interruptions from outside the
 // person's control, and the end of the session. FR-ACC-004, 012, 016, 018.
-const { simulateNext, otherUserChangesAnOrder, deliverMessage } = require('../support/workspace.cjs');
+const { simulateNext, otherUserChangesAnOrder, deliverMessage, withPrototypeTools } = require('../support/workspace.cjs');
 
 module.exports = ({ journey }) => {
   journey('W8 Interruptions', { passes: ['first', 'return'] }, async ({ open, step, ui, clock }) => {
@@ -14,6 +14,9 @@ module.exports = ({ journey }) => {
     await step('the messages list shows what is unread, and one that needs acknowledging stays until it is', async () => {
       await $.role('toolbar', 'Global commands').role('button', 'Messages, 2 unread').click();
       await messages.shows('Scheduled maintenance');
+      await messages.text('Unread').hasCount(2);
+      await messages.role('button', 'Mark as read').click();
+      await messages.text('Unread').hasCount(1);   // one message read; the one that needs acknowledging stays unread
       await messages.role('button', 'Mark all as read').click();
       await messages.role('button', 'Close').click();
       await messages.is('gone');
@@ -63,6 +66,31 @@ module.exports = ({ journey }) => {
       await $.dialog('About annper Workspace').role('button', 'Close').click();
     });
 
+    await step('a message box from the application has its default button, answers to letter keys, and Escape gives its safe answer (event)', async () => {
+      // [button set, key pressed, result returned, buttons offered]
+      const cases = [
+        ['OK', 'Escape', 'ok', ['OK']], ['OKCancel', 'Escape', 'cancel', ['OK', 'Cancel']], ['OKCancel', 'o', 'ok', ['OK', 'Cancel']],
+        ['YesNo', 'Escape', 'no', ['Yes', 'No']], ['YesNo', 'y', 'yes', ['Yes', 'No']], ['YesNo', 'n', 'no', ['Yes', 'No']],
+        ['YesNoCancel', 'Escape', 'cancel', ['Yes', 'No', 'Cancel']], ['YesNoCancel', 'n', 'no', ['Yes', 'No', 'Cancel']],
+        ['RetryCancel', 'r', 'retry', ['Retry', 'Cancel']], ['RetryCancel', 'Escape', 'cancel', ['Retry', 'Cancel']],
+        ['AbortRetryIgnore', 'Escape', 'ignore', ['Abort', 'Retry', 'Ignore']], ['AbortRetryIgnore', 'i', 'ignore', ['Abort', 'Retry', 'Ignore']], ['AbortRetryIgnore', 'a', 'abort', ['Abort', 'Retry', 'Ignore']],
+      ];
+      await withPrototypeTools($, async tools => {
+        await tools.label('Severity').choose('question');
+        for (const [set, key, result, buttons] of cases) {
+          await tools.label('Button set').choose(set);
+          await tools.role('button', 'Show message dialog').click();
+          const box = $.role('alertdialog', 'Sample message: ' + set);
+          await box.role('button', buttons[0]).is('focused');
+          for (const name of buttons) await box.role('button', name).is('visible');
+          await page.press(key);
+          await box.is('gone');
+          await tools.text('Returned result: ' + result).is('visible');
+          await tools.role('button', 'Show message dialog').is('focused');
+        }
+      });
+    });
+
     await step('the connection is lost while saving an edit: the draft is kept, and Retry lets it be saved (event)', async () => {
       await simulateNext($, 'Connection lost');
       await grid.label('Select order ORD-1041').check();
@@ -105,9 +133,19 @@ module.exports = ({ journey }) => {
       await $.role('tab', 'Order register').is('selected');
       await $.role('toolbar', 'Global commands').role('button', 'Messages, 2 unread').is('visible');
     };
-    await step('signing out ends the session and says what was cleared; signing in starts afresh', async () => {
+    await step('signing out asks first about unsaved changes, ends the session and says what was cleared; signing in starts afresh', async () => {
+      await $.role('navigation', 'Application navigation').role('button', 'Customer records').first().click();
+      await $.role('region', 'Customer records').label('Telephone').fill('+44 20 7946 0004');
       await $.role('button', 'User menu for Alex Smith').click();
       await $.role('menuitem', 'Sign out').click();
+      const ask = $.role('alertdialog', 'Unsaved changes');
+      await ask.shows('Save or discard them before signing out, or cancel to go back.');
+      await ask.role('button', 'Cancel').click();
+      await ask.is('gone');
+      await $.role('region', 'Customer records').label('Telephone').hasValue('+44 20 7946 0004');
+      await $.role('button', 'User menu for Alex Smith').click();
+      await $.role('menuitem', 'Sign out').click();
+      await ask.role('button', 'Discard').click();
       await $.role('heading', 'You have signed out').is('visible');
       await $.text('The session has ended. Everything this window was holding has been cleared, including any unsaved drafts.').is('visible');
       await $.role('tablist', 'Open screens').is('gone');

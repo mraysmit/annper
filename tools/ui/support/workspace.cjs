@@ -36,4 +36,14 @@ const deliverMessage = ($, intent, { dataset, seconds, outcome = 'delivered' } =
   await tools.text(intent + ': ' + outcome).is('visible');
 });
 
-module.exports = { withPrototypeTools, simulateNext, otherUserChangesAnOrder, deliverMessage };
+// Settles an outcome the service could not confirm, as a person does: Check status, and when the first answer is
+// 'still being confirmed', check again. The stand-in service confirms on the second check.
+async function settleOutcome(scope) {
+  await scope.role('button', 'Check status').click();
+  await scope.shows(/Still being confirmed/);
+  await scope.role('button', 'Check status').click();
+  await scope.text(/Still being confirmed/).is('gone');   // the button is replaced while a check runs, so the note marks the answer
+  await scope.role('button', 'Check status').is('gone');
+}
+
+module.exports = { withPrototypeTools, simulateNext, otherUserChangesAnOrder, deliverMessage, settleOutcome };
