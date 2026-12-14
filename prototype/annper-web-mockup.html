@@ -405,6 +405,7 @@
     .kv dd { margin: 0; font-weight: 550; overflow-wrap: anywhere; }
     .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
 
+    body:has(#dialogLayer .modal-backdrop) .notice.before-modal { display: none; }
     .notice-region { position: fixed; z-index: 300; right: 18px; bottom: 44px; display: flex; flex-direction: column; gap: 8px; width: min(400px, calc(100vw - 36px)); }
     .notice { background: var(--toast-bg); color: var(--toast-fg); border-radius: 9px; box-shadow: var(--shadow); padding: 10px 12px; display: flex; align-items: flex-start; gap: 9px; border: 1px solid transparent; }
     .notice .notice-mark { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 2px solid currentColor; display: grid; place-items: center; font-size: 11px; font-weight: 800; }
@@ -1112,7 +1113,7 @@
       const el = document.createElement('div');
       el.className = 'notice ' + (sticky ? 'warning' : type === 'info' ? 'info' : 'success');
       el.setAttribute('role', sticky ? 'alert' : 'status');
-      el.innerHTML = `<span class="notice-mark" aria-hidden="true">${sticky ? '!' : type === 'info' ? 'i' : '✓'}</span><span class="notice-text">${sticky ? '<span class="sr-only">Problem: </span>' : ''}${escapeHtml(text)}</span><button type="button" data-command="DismissNotice" data-scope="shell">Dismiss</button>`;
+      el.innerHTML = `<span class="notice-mark" aria-hidden="true">${sticky ? '!' : type === 'info' ? 'i' : '✓'}</span><span class="notice-text">${sticky ? '<span class="sr-only">Problem: </span>' : ''}${escapeHtml(text)}</span><button type="button" data-command="DismissNotice" data-scope="shell" aria-label="Dismiss message: ${escapeHtml(text)}">Dismiss</button>`;
       region.appendChild(el);
       const passing = [...region.children].filter(n => n.getAttribute('role') === 'status');
       while (region.children.length > 5 && passing.length) passing.shift().remove();
@@ -1162,6 +1163,8 @@
     }
     function openDialog(o) {
       const id = 'dialog' + (++dialogSeq), modeless = !!o.modeless;
+      // Notices about the page beneath wait until a modal dialog closes, rather than cover its buttons.
+      if (!modeless) document.querySelectorAll('#notices .notice').forEach(n => n.classList.add('before-modal'));
       const el = document.createElement('div');
       el.className = modeless ? 'modeless' : 'modal-backdrop' + (o.variant === 'drawer' ? ' drawer' : '');
       const severity = o.severity ? `<span class="severity ${o.severity}" role="img" aria-label="${severityNames[o.severity]}">${severityMarks[o.severity]}</span>` : '';
@@ -2707,7 +2710,7 @@
       const sortRow = i => { const x = s.sort[i] || {}; return `<li><label class="grow inline-control" for="sortField${i}">${['Sort by', 'Then by', 'Then by'][i]}</label><select id="sortField${i}" data-sort-field="${i}"><option value="">(none)</option>${fields.map(f => `<option value="${f.id}"${x.field === f.id ? ' selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}</select><label class="sr-only" for="sortDir${i}">Direction ${i + 1}</label><select id="sortDir${i}" data-sort-dir="${i}"><option value="1"${x.dir !== -1 ? ' selected' : ''}>Ascending</option><option value="-1"${x.dir === -1 ? ' selected' : ''}>Descending</option></select></li>`; };
       const columnsHtml = () => order.map((id, i) => {
         const f = fields.find(x => x.id === id), label = escapeHtml(f.label);
-        return `<li><label class="grow check-row" for="col-${id}"><input type="checkbox" id="col-${id}" data-col-show="${id}"${hidden.has(id) ? '' : ' checked'}> ${label}</label><label class="sr-only" for="colw-${id}">Width of ${label} in pixels</label><input type="number" id="colw-${id}" data-col-width="${id}" min="60" max="480" step="10" value="${widths[id] || f.width || 140}" title="Width in pixels"><button type="button" class="button small" data-col-move="${id}:-1" data-fk="colup:${id}" aria-label="Move ${label} up"${i === 0 ? ' disabled' : ''}>↑</button><button type="button" class="button small" data-col-move="${id}:1" data-fk="coldown:${id}" aria-label="Move ${label} down"${i === order.length - 1 ? ' disabled' : ''}>↓</button></li>`;
+        return `<li><label class="grow check-row" for="col-${id}"><input type="checkbox" id="col-${id}" data-col-show="${id}"${hidden.has(id) ? '' : ' checked'}> ${label}</label><label class="sr-only" for="colw-${id}">Width of ${label} in pixels</label><input type="number" id="colw-${id}" data-col-width="${id}" min="60" max="480" step="1" value="${widths[id] || f.width || 140}" title="Width in pixels"><button type="button" class="button small" data-col-move="${id}:-1" data-fk="colup:${id}" aria-label="Move ${label} up"${i === 0 ? ' disabled' : ''}>↑</button><button type="button" class="button small" data-col-move="${id}:1" data-fk="coldown:${id}" aria-label="Move ${label} down"${i === order.length - 1 ? ' disabled' : ''}>↓</button></li>`;
       }).join('');
       const dlg = openDialog({ title: 'Customise view: ' + def.caption, tabKey: tab.key, defaultButton: 'apply',
         body: `<p>These settings are saved for you on this screen and follow you to any device.</p><div class="form-section"><h3 id="custCols">Columns: show, order and width</h3><ul class="option-list" id="custColumns" aria-labelledby="custCols">${columnsHtml()}</ul></div><div class="form-section"><h3>Grouping</h3><div class="field"><label for="custGroup">Group rows by</label><select id="custGroup"><option value="">(no grouping)</option>${fields.filter(f => isListed(f) || f.type === 'text').map(f => `<option value="${f.id}"${s.group === f.id ? ' selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}</select></div></div><div class="form-section"><h3 id="custSort">Sorting</h3><ul class="option-list" aria-labelledby="custSort">${[0, 1, 2].map(sortRow).join('')}</ul></div>`,
@@ -3314,7 +3317,7 @@
     const simulationModes = [
       ['normal', 'Normal'], ['slow', 'Slow response (next load, refresh or save takes a minute, so loading, refreshing and saving stay on screen)'], ['validation', 'Server validation failure (next save or action)'], ['conflict', 'Conflict (next save)'], ['unknown', 'Unknown outcome (next save or action)'],
       ['connection-lost', 'Connection lost (any next request)'], ['data-error', 'Data error (next load, refresh, export or print; a save fails and rolls back)'],
-      ['forbidden', 'Forbidden (next load, refresh or save)'], ['withdrawn', 'Definition withdrawn (next refresh or save on an open screen)']
+      ['forbidden', 'Forbidden (next load, refresh, save or action)'], ['withdrawn', 'Definition withdrawn (next refresh or save on an open screen)']
     ];
     const messageSamples = {
       notification: { type: 'notification', severity: 'warning', title: 'Month-end close starts at 17:00', text: 'Post outstanding adjustments before then.', requiresAck: true, audience: 'application', application: null },
