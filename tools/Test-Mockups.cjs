@@ -182,10 +182,10 @@ test('UI-04: publish supersedes old release and creates a fresh draft', () => {
   s.run(`for(const [role,actor] of [['Product','Priya Raman'],['Security','Alex Morgan'],['Test','Dana Whitlock']]){state.actor=actor;recordApproval(role,'Reviewed');}state.actor='Jordan Lee';state.publicationNote='September order export release';publish();`);
   assert.equal(s.dialogs.length,1);s.dialogs[0].buttons.find(b=>b.label==='Publish').action();
   assert.equal(s.run('releases[0].status'),'Published');assert.equal(s.run('releases[1].status'),'Superseded');
-  assert.equal(s.run('model.draft.label'),'Draft 2026.09.3');assert.ok(s.run('Object.isFrozen(releases[0].snapshot.screens)'));
+  assert.equal(s.run('model.draft.label'),'Draft 2026.09.4');assert.ok(s.run('Object.isFrozen(releases[0].snapshot.screens)'));
 });
 test('UI-04: rollback reactivates known-good and withdraws failed version', () => {
-  const s=studio();const digest=s.run('releases[1].digest');s.run("rollbackTo('ver-2026-08-4')");
+  const s=studio();const digest=s.run('releases[1].digest');s.run("rollbackTo('ver-2026-09-1')");
   s.dialogs[0].buttons.find(b=>b.label==='Rollback').action();
   assert.equal(s.run('releases[0].status'),'Withdrawn');assert.equal(s.run('releases[1].status'),'Published');
   assert.equal(s.run('digest()'),digest);assert.equal(s.run('audit[0].action'),'Rolled back publication');
@@ -472,7 +472,7 @@ test('Studio 11.2: lifecycle shows Draft, Validating, Approved and publishes wit
   s.run("state.actor='Jordan Lee'");assert.equal(s.run('performPublish()'),true);
   assert.equal(s.run('releases[0].status+releases[1].status'),'PublishedSuperseded');
   assert.equal(s.run("audit.find(a=>a.action==='Published version').reason"),'Order export release');
-  assert.equal(s.run('state.publicationRevision'),8);
+  assert.equal(s.run('state.publicationRevision'),9);
   s.run('renderVersions()');
   for(const stateName of ['Draft','Validating','Approved','Published','Superseded','Withdrawn','Retired'])assert.match(s.run('host.innerHTML'),new RegExp('<li class="[a-z]*"[^>]*>'+stateName+'</li>'));
 });
@@ -490,22 +490,22 @@ test('Studio 11.2: rollback, retire and their reasons follow the allowed transit
   assert.equal(s.run("performRollback('ver-2026-08-4','')"),false,'rollback needs a reason');
   s.run("rollbackTo('ver-2026-08-4')");
   const body=s.dialogs[0].body;
-  for(const text of ['Open screens','Queued work','Admitted transactions','Unknown operations','Generated outputs','Save is unavailable','Blocked before it starts','report their real outcome','read-only status checks','fails closed','revision 7 to 8'])assert.match(body,new RegExp(text));
+  for(const text of ['Open screens','Queued work','Admitted transactions','Unknown operations','Generated outputs','Save is unavailable','Blocked before it starts','report their real outcome','read-only status checks','fails closed','revision 8 to 9'])assert.match(body,new RegExp(text));
   s.dialogs[0].buttons.find(b=>b.label==='Rollback').action();
   assert.equal(s.run('audit[0].reason'),'Export regression in the failed version');
   assert.equal(s.run('releases[0].status'),'Withdrawn');
-  assert.equal(s.run("performRollback('ver-2026-09-1','again')"),false,'a withdrawn version is not a rollback target');
-  assert.equal(s.run("performRetire('ver-2026-09-1','')"),false,'retire needs a reason');
-  assert.equal(s.run("performRetire('ver-2026-09-1','Nothing left to reconcile')"),true);
+  assert.equal(s.run("performRollback('ver-2026-09-2','again')"),false,'a withdrawn version is not a rollback target');
+  assert.equal(s.run("performRetire('ver-2026-09-2','')"),false,'retire needs a reason');
+  assert.equal(s.run("performRetire('ver-2026-09-2','Nothing left to reconcile')"),true);
   assert.equal(s.run('releases[0].status'),'Retired');
   assert.equal(s.run('audit[0].action+\"|\"+audit[0].reason+\"|\"+audit[0].detail.slice(0,20)'),'Retired version|Nothing left to reconcile|Withdrawn to Retired');
-  assert.equal(s.run("performRetire('ver-2026-09-1','twice')"),false,'Retired is terminal');
+  assert.equal(s.run("performRetire('ver-2026-09-2','twice')"),false,'Retired is terminal');
   const t=studio();
   assert.equal(t.run("performRetire('ver-2026-08-4','Retention expired')"),true,'Superseded to Retired');
   t.run("rollbackTo('ver-2026-08-4')");assert.equal(t.dialogs.length,0,'a retired version cannot be reactivated');
-  assert.equal(t.run("performRetire('ver-2026-09-1','Application retired')"),true,'Published to Retired');
+  assert.equal(t.run("performRetire('ver-2026-09-2','Application retired')"),true,'Published to Retired');
   assert.equal(t.run('activeRelease()'),undefined);
-  t.run("performClone('ver-2026-09-1')");assert.equal(t.run('model.draft.basedOn+draftStatus()'),'ver-2026-09-1Draft');
+  t.run("performClone('ver-2026-09-2')");assert.equal(t.run('model.draft.basedOn+draftStatus()'),'ver-2026-09-2Draft');
 });
 
 test('Studio 11.4: scheduled publication activates the approved candidate at its time; an edit cancels it', () => {
@@ -513,9 +513,9 @@ test('Studio 11.4: scheduled publication activates the approved candidate at its
   s.run(`for(const [role,actor] of [['Product','Priya Raman'],['Security','Alex Morgan'],['Test','Dana Whitlock']]){state.actor=actor;recordApproval(role,'Reviewed');}state.actor='Jordan Lee';state.publicationNote='Night release';`);
   assert.equal(s.run("schedulePublication('2000-01-01T00:00')"),false,'a past time is refused');
   assert.equal(s.run("schedulePublication(new Date(Date.now()+3600000).toISOString())"),true);
-  assert.equal(s.run('tickSchedule(Date.now())'),false);assert.equal(s.run('releases[0].status'),'Published');assert.equal(s.run('releases.length'),2);
+  assert.equal(s.run('tickSchedule(Date.now())'),false);assert.equal(s.run('releases[0].status'),'Published');assert.equal(s.run('releases.length'),3);
   assert.equal(s.run('tickSchedule(Date.now()+7200000)'),true);
-  assert.equal(s.run('releases.length+releases[0].summary+releases[1].status'),'3Night releaseSuperseded');
+  assert.equal(s.run('releases.length+releases[0].summary+releases[1].status'),'4Night releaseSuperseded');
   const t=studio();validCandidate(t);
   t.run(`for(const [role,actor] of [['Product','Priya Raman'],['Security','Alex Morgan'],['Test','Dana Whitlock']]){state.actor=actor;recordApproval(role,'Reviewed');}state.actor='Jordan Lee';state.publicationNote='Night release';schedulePublication(new Date(Date.now()+3600000).toISOString());state.actor='Jordan Lee';setProp('screens.orders','caption','Orders','')`);
   assert.equal(t.run('state.schedule'),null);assert.equal(t.run("audit.some(a=>a.action==='Cancelled scheduled publication')"),true);
@@ -527,7 +527,7 @@ test('Studio 11.4: scheduled publication activates the approved candidate at its
   const v=studio();validCandidate(v);
   v.run(`for(const [role,actor] of [['Product','Priya Raman'],['Security','Alex Morgan'],['Test','Dana Whitlock']]){state.actor=actor;recordApproval(role,'Reviewed');}state.actor='Jordan Lee';state.publicationNote='Night release';schedulePublication(new Date(Date.now()+3600000).toISOString());administration.administrators.find(a=>a.name==='Jordan Lee').grants.forEach(g=>g.state='revoked')`);
   assert.equal(v.run('tickSchedule(Date.now()+7200000)'),false,'a scheduler who lost the configurator role publishes nothing');
-  assert.equal(v.run('releases.length+"|"+state.schedule'),'2|null');
+  assert.equal(v.run('releases.length+"|"+state.schedule'),'3|null');
   assert.equal(v.run("audit[0].action+'|'+audit[0].outcome"),'Cancelled scheduled publication|Denied');
 });
 
@@ -647,40 +647,44 @@ test('Studio 11.3: the panel claims only checks that exist and Open navigates to
 
 test('Studio 11.4: impact analysis lists affected applications, screens, DataClasses, roles, reports and tests', () => {
   const s=studio();
-  const seed=JSON.parse(s.run('JSON.stringify(impactAnalysis(activeRelease().snapshot,configuration()))'));
+  // The draft starts as the published version; the seed's changes lie between it and the version before.
+  assert.deepEqual(JSON.parse(s.run('JSON.stringify(impactAnalysis(activeRelease().snapshot,configuration()))')).changed,[],'the draft starts unchanged');
+  const before=id=>`releases.find(v=>v.id==='${id}').snapshot`;
+  const seed=JSON.parse(s.run('JSON.stringify(impactAnalysis('+before('ver-2026-09-1')+',configuration()))'));
   assert.deepEqual(seed.changed,['screens.orders','users.sara%2Eevans']);
   assert.deepEqual(seed.applications,['applications.ops']);assert.deepEqual(seed.screens,['screens.orders']);assert.deepEqual(seed.roles.includes('roles.operations-editor'),true);
   assert.deepEqual(seed.users,['users.sara%2Eevans']);
   assert.deepEqual(seed.tests.map(t=>t.id),['AT-ORD-001','AT-SEC-OPS','AT-NAV-OPS'],'orders is a navigation target and the default screen; no test of another application is listed');
   s.run("model.dataClasses.find(d=>d.id==='products').timeoutSeconds=11");
-  const next=JSON.parse(s.run('JSON.stringify(impactAnalysis(activeRelease().snapshot,configuration()))'));
+  const next=JSON.parse(s.run('JSON.stringify(impactAnalysis('+before('ver-2026-09-1')+',configuration()))'));
   assert.ok(next.dataClasses.includes('dataClasses.products'));assert.ok(next.valueLists.includes('valueLists.products'));
   for(const screen of ['screens.inventory','screens.orders','screens.associations'])assert.ok(next.screens.includes(screen),screen);
   assert.ok(!next.screens.includes('screens.risks'));assert.ok(next.tests.some(t=>t.id==='AT-INV-001'));
-  s.run("state.module='impact';renderImpact()");assert.match(s.run('host.innerHTML'),/Acceptance tests \(\d+\)/);assert.match(s.run('host.innerHTML'),/Application users \(1\)/);
+  s.run("model.users.find(u=>u.subject==='sara.evans').region='EU';state.module='impact';renderImpact()");assert.match(s.run('host.innerHTML'),/Acceptance tests \(\d+\)/);assert.match(s.run('host.innerHTML'),/Application users \(1\)/);
   s.run("switchApplication('risk')");
-  const risk=JSON.parse(s.run('JSON.stringify(impactAnalysis(activeRelease().snapshot,configuration()))'));
+  const risk=JSON.parse(s.run('JSON.stringify(impactAnalysis('+before('ver-2026-08-2')+',configuration()))'));
   assert.deepEqual(risk.changed,['roles.risk-manager']);assert.deepEqual(risk.tests.map(t=>t.id),['AT-SEC-RSK']);
   assert.deepEqual(risk.users,['users.alex%2Esmith'],'the application user who holds the changed application role');
   s.run("model.connections.find(c=>c.id==='risk-db').name='Risk data store'");
-  const third=JSON.parse(s.run('JSON.stringify(impactAnalysis(activeRelease().snapshot,configuration()))'));
+  const third=JSON.parse(s.run('JSON.stringify(impactAnalysis('+before('ver-2026-08-2')+',configuration()))'));
   assert.ok(third.applications.includes('applications.risk'));assert.ok(third.reports.includes('reports.risk-export'));assert.ok(third.screens.includes('screens.limitCheck'));
   assert.ok(!third.screens.includes('screens.orders')&&!third.tests.some(t=>t.application==='ops'),'nothing of Operations Hub is affected');
 });
 
 test('Studio 11.4: comparison is field-level and side by side; dependencies are navigable', () => {
   const s=studio();
-  const rows=JSON.parse(s.run('JSON.stringify(diffEntries(activeRelease().snapshot,configuration()))'));
+  const before=id=>`releases.find(v=>v.id==='${id}').snapshot`;
+  const rows=JSON.parse(s.run('JSON.stringify(diffEntries('+before('ver-2026-09-1')+',configuration()))'));
   assert.deepEqual(rows.find(r=>r.path==='screens.orders.fields.amount.format'),{path:'screens.orders.fields.amount.format',before:'GBP,0',after:'GBP,0.00',change:'changed'});
   assert.ok(rows.some(r=>r.path==='screens.orders.commands.Excel.key'&&r.change==='added'));
   assert.deepEqual(rows.find(r=>r.path==='users.sara%2Eevans.overrides.#0.reason'),{path:'users.sara%2Eevans.overrides.#0.reason',after:'Read-only access during secondment',change:'added'});
   assert.equal(rows.some(r=>r.path.startsWith('roles.risk-')),false,'the comparison holds nothing of another application');
   const other=studio();other.run("switchApplication('risk')");
-  assert.deepEqual(JSON.parse(other.run('JSON.stringify(diffEntries(activeRelease().snapshot,configuration()))')),[{path:'roles.risk-manager.permissions.risks.export',after:'true',change:'added'}]);
-  assert.match(other.run("comparison('ver-2026-08-2','draft')"),/<th scope="col">Published 2026\.08\.2<\/th><th scope="col">Draft 2026\.08\.3<\/th>/);
+  assert.deepEqual(JSON.parse(other.run('JSON.stringify(diffEntries('+before('ver-2026-08-2')+',configuration()))')),[{path:'roles.risk-manager.permissions.risks.export',after:'true',change:'added'}]);
+  assert.match(other.run("comparison('ver-2026-08-2','draft')"),/<th scope="col">Superseded 2026\.08\.2<\/th><th scope="col">Draft 2026\.08\.4<\/th>/);
   assert.match(other.run("comparison('ver-2026-07-1','ver-2026-08-2')"),/cacheSeconds/);
   const html=s.run("comparison('ver-2026-09-1','draft')");
-  assert.match(html,/<th scope="col">Published 2026\.09\.1<\/th><th scope="col">Draft 2026\.09\.2<\/th>/);
+  assert.match(html,/<th scope="col">Superseded 2026\.09\.1<\/th><th scope="col">Draft 2026\.09\.3<\/th>/);
   assert.match(html,/<td class="before">GBP,0<\/td><td class="after">GBP,0\.00<\/td>/);
   assert.match(s.run("comparison('ver-2026-08-4','ver-2026-09-1')"),/autoRefresh/);
   s.run("rowMove('screens.orders.fields',0,1)");
@@ -766,7 +770,7 @@ test('Studio 3.1: navigation reordering works and no move control is nested in a
 test('Studio 3.3/15.5: audit records the real target, outcome, reason and before/after digests', () => {
   const s=studio(),before=s.run('digest()');
   s.run("checkpoint('Created screen',()=>model.screens.push(newScreen('exceptions','Exceptions','grid','orders')),'screens.exceptions')");
-  assert.deepEqual([...s.run('[audit[0].action,audit[0].target,audit[0].application,audit[0].outcome,audit[0].before,audit[0].after===digest(),audit[0].version,audit[0].actor]')],['Created screen','screens.exceptions','ops','Succeeded',before,true,'ver-2026-09-2','Jordan Lee']);
+  assert.deepEqual([...s.run('[audit[0].action,audit[0].target,audit[0].application,audit[0].outcome,audit[0].before,audit[0].after===digest(),audit[0].version,audit[0].actor]')],['Created screen','screens.exceptions','ops','Succeeded',before,true,'ver-2026-09-3','Jordan Lee']);
   assert.match(s.run('audit[0].time'),/^\d{4}-\d\d-\d\dT/);
   const named=s.run("model.connections.find(c=>c.id==='analytics-db').name");
   assert.equal(s.run("setProp('connections.analytics-db','name','Analytics data store','')"),false,'a configurator does not change connections');
@@ -873,7 +877,7 @@ test('Seed: the application users of each application are the agreed sample, and
   const keys=new Set();(function walk(v){if(Array.isArray(v))v.forEach(walk);else if(v&&typeof v==='object')for(const [k,x] of Object.entries(v)){keys.add(k);walk(x);}})(seed.users);
   assert.deepEqual([...keys].filter(k=>/pass|pwd|secret|credential|token|hash|salt|pin$/i.test(k)),[]);
   const s=studio();
-  assert.deepEqual([...s.run("[releases[0].label,releases[0].snapshot.users.length,releases[0].snapshot.users.find(u=>u.subject==='sara.evans').overrides.length,findUser('sara.evans').overrides.length]")],['2026.09.1',6,0,1],'the override is new in the draft');
+  assert.deepEqual([...s.run("[releases[0].label,releases[0].snapshot.users.length,releases[0].snapshot.users.find(u=>u.subject==='sara.evans').overrides.length,releases[1].label,releases[1].snapshot.users.find(u=>u.subject==='sara.evans').overrides.length,findUser('sara.evans').overrides.length]")],['2026.09.2',6,1,'2026.09.1',0,1],'the override came with 2026.09.2, and the draft keeps it');
   assert.ok(s.run('configKeys').includes('users'));
   const before=s.run('digest()');s.run("model.users[0].region='UK'");assert.notEqual(s.run('digest()'),before,'application users are inside the configuration and its digest');
   s.run("model.users[0].password='x'");
@@ -909,21 +913,21 @@ test('Seed: no group mapping, group directory, shared collection or live user li
 
 test('Application versions: each application has its own version line with the agreed labels', () => {
   assert.deepEqual(seedApps.map(id=>[id,initial.configurations[id].draft.label,...initial.configurations[id].releases.map(v=>v.status+' '+v.label)]),
-    [['ops','Draft 2026.09.2','Published 2026.09.1','Superseded 2026.08.4'],['risk','Draft 2026.08.3','Published 2026.08.2','Superseded 2026.07.1']]);
+    [['ops','Draft 2026.09.3','Published 2026.09.2','Superseded 2026.09.1','Superseded 2026.08.4'],['risk','Draft 2026.08.4','Published 2026.08.3','Superseded 2026.08.2','Superseded 2026.07.1']]);
   const s=studio(),facts=JSON.parse(s.run(lineFacts));
   assert.deepEqual(Object.keys(facts),['ops','risk']);
   assert.notEqual(facts.ops[0],facts.risk[0],'each application has its own digest');
-  assert.deepEqual([facts.ops.slice(1,10),facts.risk.slice(1,10)],[['Draft 2026.09.2',0,false,null,'','null',0,0,7],['Draft 2026.08.3',0,false,null,'','null',0,0,4]]);
-  assert.match(facts.ops[10],/^2026\.09\.1:Published:[0-9a-f]{8},2026\.08\.4:Superseded:[0-9a-f]{8}$/);assert.match(facts.risk[10],/^2026\.08\.2:Published:[0-9a-f]{8},2026\.07\.1:Superseded:[0-9a-f]{8}$/);
+  assert.deepEqual([facts.ops.slice(1,10),facts.risk.slice(1,10)],[['Draft 2026.09.3',0,false,null,'','null',0,0,8],['Draft 2026.08.4',0,false,null,'','null',0,0,5]]);
+  assert.match(facts.ops[10],/^2026\.09\.2:Published:[0-9a-f]{8},2026\.09\.1:Superseded:[0-9a-f]{8},2026\.08\.4:Superseded:[0-9a-f]{8}$/);assert.match(facts.risk[10],/^2026\.08\.3:Published:[0-9a-f]{8},2026\.08\.2:Superseded:[0-9a-f]{8},2026\.07\.1:Superseded:[0-9a-f]{8}$/);
   assert.equal(s.run('digest()'),facts.ops[0],'the digest of an application covers exactly its own configuration');
   absent(s.run('canonical(configuration())'),/risk-db|risk-manager|limitCheck|"settings"|"messages"|adm-0/,'nothing of another application, of the platform or of Studio access is in it');
   s.run("switchApplication('risk')");
   assert.deepEqual([...s.run("[state.appId,model.draft.label,model.draft.basedOn,releases.map(v=>v.id).join(),model.applications.map(a=>a.id).join(),model.screens.map(x=>x.id).join(),state.selectedScreen,state.selectedRole,state.selectedUser]")],
-    ['risk','Draft 2026.08.3','ver-2026-08-2','ver-2026-08-2,ver-2026-07-1','risk','risks,limitCheck','risks','risk-reader','alex.smith']);
+    ['risk','Draft 2026.08.4','ver-2026-08-3','ver-2026-08-3,ver-2026-08-2,ver-2026-07-1','risk','risks,limitCheck','risks','risk-reader','alex.smith']);
   assert.equal(s.run('digest()'),facts.risk[0]);
   s.run("selectVersion('ver-2026-08-2')");
-  assert.equal(s.run("roleGrants(model.roles.find(r=>r.id==='risk-manager'),'risks','export')"),false,'the published version of this application, not of the other');
-  s.run("switchApplication('ops')");assert.deepEqual([...s.run('[state.viewVersion,readOnly(),model.draft.label]')],[null,false,'Draft 2026.09.2']);
+  assert.equal(s.run("roleGrants(model.roles.find(r=>r.id==='risk-manager'),'risks','export')"),false,'an earlier version of this application, not of the other');
+  s.run("switchApplication('ops')");assert.deepEqual([...s.run('[state.viewVersion,readOnly(),model.draft.label]')],[null,false,'Draft 2026.09.3']);
   s.run("switchApplication('risk')");assert.deepEqual([...s.run('[state.viewVersion,readOnly()]')],['ver-2026-08-2',true],'each line remembers the version it was showing');
   s.run('renderVersions()');present(s.run('host.innerHTML'),/This is the version line of Risk &amp; Controls alone/);absent(s.run('host.innerHTML'),/2026\.09\./);
 });
@@ -940,15 +944,15 @@ test('Application versions: editing, validating, approving, publishing or rollin
   assert.equal(s.run('performPublish()'),true);
   const published=facts();
   assert.deepEqual(published.risk,risk,'the other application keeps its draft, digest, validation, approvals, schedule, history and releases');
-  assert.equal(published.ops[1],'Draft 2026.09.3');assert.equal(published.ops[9],8);assert.match(published.ops[10],/^2026\.09\.2:Published:[0-9a-f]{8},2026\.09\.1:Superseded:/);
+  assert.equal(published.ops[1],'Draft 2026.09.4');assert.equal(published.ops[9],9);assert.match(published.ops[10],/^2026\.09\.3:Published:[0-9a-f]{8},2026\.09\.2:Superseded:/);
   assert.equal(records('risk'),riskRecords,'no audit record is written for the other application');
   s.run("switchApplication('risk')");
-  assert.deepEqual([...s.run("[state.validated,Object.keys(state.approvals).length,state.publicationRevision,releases.map(v=>v.label+' '+v.status).join()]")],[false,0,4,'2026.08.2 Published,2026.07.1 Superseded']);
+  assert.deepEqual([...s.run("[state.validated,Object.keys(state.approvals).length,state.publicationRevision,releases.map(v=>v.label+' '+v.status).join()]")],[false,0,5,'2026.08.3 Published,2026.08.2 Superseded,2026.07.1 Superseded']);
   const ops=facts().ops,opsRecords=records('ops');
   s.run("state.actor='Chris Doyle';setProp('connections.risk-db','name','Risk data store','');state.actor='Jordan Lee'");
   validCandidate(s);s.run(approveAll+"state.publicationNote='Risk export'");
-  assert.equal(s.run('performPublish()'),true);assert.equal(s.run("performRollback('ver-2026-08-2','Export regression')"),true);assert.equal(s.run("performRetire('ver-2026-07-1','Retention expired')"),true);
-  assert.deepEqual([...s.run("[model.draft.label,state.publicationRevision,releases.map(v=>v.label+' '+v.status).join()]")],['Draft 2026.08.4',7,'2026.08.3 Withdrawn,2026.08.2 Published,2026.07.1 Retired']);
+  assert.equal(s.run('performPublish()'),true);assert.equal(s.run("performRollback('ver-2026-08-3','Export regression')"),true);assert.equal(s.run("performRetire('ver-2026-07-1','Retention expired')"),true);
+  assert.deepEqual([...s.run("[model.draft.label,state.publicationRevision,releases.map(v=>v.label+' '+v.status).join()]")],['Draft 2026.08.5',8,'2026.08.4 Withdrawn,2026.08.3 Published,2026.08.2 Superseded,2026.07.1 Retired']);
   assert.deepEqual(facts().ops,ops);assert.equal(records('ops'),opsRecords);
 });
 
@@ -959,9 +963,9 @@ test('Application versions: a scheduled publication activates its own applicatio
   s.run("switchApplication('risk')");const risk=facts().risk;
   assert.equal(s.run('state.schedule'),null,'the other application has no schedule');
   assert.equal(s.run('tickSchedule(Date.now())'),false);assert.equal(s.run('tickSchedule(Date.now()+7200000)'),true);
-  assert.deepEqual([...s.run('[state.appId,model.draft.label,releases.length,audit[0].action,audit[0].application]')],['risk','Draft 2026.08.3',2,'Published version','ops']);
+  assert.deepEqual([...s.run('[state.appId,model.draft.label,releases.length,audit[0].action,audit[0].application]')],['risk','Draft 2026.08.4',3,'Published version','ops']);
   assert.deepEqual(facts().risk,risk);
-  assert.deepEqual([...s.run("[lines.ops.releases[0].label,lines.ops.releases[0].status,lines.ops.releases[0].summary,lines.ops.draft.label,lines.ops.schedule]")],['2026.09.2','Published','Night release','Draft 2026.09.3',null]);
+  assert.deepEqual([...s.run("[lines.ops.releases[0].label,lines.ops.releases[0].status,lines.ops.releases[0].summary,lines.ops.draft.label,lines.ops.schedule]")],['2026.09.3','Published','Night release','Draft 2026.09.4',null]);
 });
 
 test('Application boundary: a reference to another application\'s screen, DataClass, connection, value list, report or role is an error', () => {
@@ -1010,7 +1014,7 @@ test('Application users: a change is a draft change of its own application and i
   assert.equal(s.run("setMember(userPath('ken.ito'),'roles','operations-reader',true)"),true);
   assert.deepEqual([...s.run('[state.dirty,state.validated,state.validation,Object.keys(state.approvals).length,state.history.length]')],[1,false,null,0,1],'it raises the change count and clears validation and approvals');
   assert.notEqual(s.run('digest()'),digest);assert.deepEqual(facts().risk,before.risk,'only this application\'s digest changes');
-  assert.deepEqual([...s.run('[audit[0].action,audit[0].target,audit[0].application,audit[0].actor,audit[0].version,audit[0].detail]')],['Updated application user','users.ken%2Eito','ops','Alex Morgan','ver-2026-09-2','roles: operations-reader added']);
+  assert.deepEqual([...s.run('[audit[0].action,audit[0].target,audit[0].application,audit[0].actor,audit[0].version,audit[0].detail]')],['Updated application user','users.ken%2Eito','ops','Alex Morgan','ver-2026-09-3','roles: operations-reader added']);
   assert.equal(s.run('administration.policyRevision'),revision,'no live policy revision is involved');
   assert.equal(s.run("JSON.stringify(userStart(findUser('ken.ito')))"),'{"ok":true,"reason":""}','the draft would admit him');
   assert.equal(start('ken.ito'),'{"ok":false,"reason":"No role"}','annper Workspace still applies the published version');
@@ -1128,13 +1132,13 @@ test('Application users: the can-start rule and each refusal reason follow the p
   assert.deepEqual(['daniel.weber','alex.smith','ken.ito'].map(x=>start(x)),[no('Inactive'),yes,no('No role')],'a draft changes nothing that annper Workspace applies');
   assert.deepEqual([...s.run("['daniel.weber','alex.smith','ken.ito'].map(x=>userStart(findUser(x)).reason||'ok')")],['ok','Inactive','ok'],'the selected version shows what publishing would do');
   s.run('renderApplicationUsers()');const html=s.run('host.innerHTML');
-  for(const text of ['<th scope="col">Can start in this version</th><th scope="col">Can start today \\(published\\)</th><th scope="col">Last sign-in</th>','<span class="status bad">No</span> Inactive','<span class="status bad">No</span> No role','<span class="status good">Yes</span>','aria-label="Search application users by name or subject"','Showing Draft 2026\\.09\\.2 · annper Workspace applies Published 2026\\.09\\.1','<caption class="sr-only">Application users of Operations Hub</caption>'])present(html,new RegExp(text));
+  for(const text of ['<th scope="col">Can start in this version</th><th scope="col">Can start today \\(published\\)</th><th scope="col">Last sign-in</th>','<span class="status bad">No</span> Inactive','<span class="status bad">No</span> No role','<span class="status good">Yes</span>','aria-label="Search application users by name or subject"','Showing Draft 2026\\.09\\.3 · annper Workspace applies Published 2026\\.09\\.2','<caption class="sr-only">Application users of Operations Hub</caption>'])present(html,new RegExp(text));
   absent(html,/Risk manager|Risk reader|policy revision/,'only this application\'s roles; no live policy revision');
   s.run("selectVersion('ver-2026-09-1');state.selectedUser='sara.evans';renderApplicationUsers()");
   assert.deepEqual([...s.run("[findUser('sara.evans').overrides.length,userAccess(findUser('sara.evans'),model.screens[1]).source,userStart(findUser('daniel.weber')).reason]")],[0,'application roles','Inactive'],'the page follows the selected version');
-  present(s.run('host.innerHTML'),/Showing Published 2026\.09\.1/);
-  assert.equal(s.run("setProp(userPath('sara.evans'),'region','EU','')"),false,'a published version is read-only, its application users included');
-  s.run("selectVersion('draft');state.actor='Jordan Lee';performRetire('ver-2026-09-1','Application retired')");
+  present(s.run('host.innerHTML'),/Showing Superseded 2026\.09\.1/);
+  assert.equal(s.run("setProp(userPath('sara.evans'),'region','EU','')"),false,'an earlier version is read-only, its application users included');
+  s.run("selectVersion('draft');state.actor='Jordan Lee';performRetire('ver-2026-09-2','Application retired')");
   assert.deepEqual([start('alex.smith'),start('alex.smith','risk')],[no('Not a user of this application'),yes],'nobody can start an application with no published version; the other application is unaffected');
   s.run('renderApplicationUsers()');present(s.run('host.innerHTML'),/annper Workspace applies no version, so nobody can start/);
 });
@@ -1152,7 +1156,7 @@ test('Application users: effective access combines the application roles held, w
   assert.equal(s.run("setUserOverride('sara.evans','orders',{},'Suspended from orders pending review')"),true);assert.deepEqual(access('sara.evans','orders').permissions,[],'an empty override denies the screen');
   s.run("userEffectiveAccess('sara.evans')");const dialog=s.dialogs.at(-1);
   assert.equal(dialog.title,'Effective access: Sara Evans in Operations Hub');
-  for(const text of ['Combined from application roles','Application user override','Read-only access during secondment','Can start\\.','receives in Operations Hub under Draft 2026\\.09\\.2','A draft takes effect only when it is published','orders\\.region equals session\\.region \\(Operations editor\\)'])present(dialog.body,new RegExp(text));
+  for(const text of ['Combined from application roles','Application user override','Read-only access during secondment','Can start\\.','receives in Operations Hub under Draft 2026\\.09\\.3','A draft takes effect only when it is published','orders\\.region equals session\\.region \\(Operations editor\\)'])present(dialog.body,new RegExp(text));
   absent(dialog.body,/Risk register|Limit check|risk-manager/,'only screens and roles of the selected application');
   s.run("state.previewRole='user:sara.evans'");
   assert.equal([...s.run("screenCanvas(model.screens.find(x=>x.id==='customers'),false)").matchAll(/preview-tool">([^<]+)</g)].map(m=>m[1]).join(),'Previous record,Next record,Refresh,Detach');
@@ -1186,11 +1190,11 @@ test('Application roles and application users: the pages are linked to each othe
   present(s.run('host.innerHTML'),/Risk register review cycle/);absent(s.run('host.innerHTML'),/users\.alex\.smith|screens\.orders/,'the audit history shows the selected application only');
   assert.deepEqual([...s.run("[findUser('alex.smith').region,findUser('alex.smith').roles.join(),findUser('alex.smith').default]")],['EU','risk-manager',false],'the entry of the same person in the other application is separate');
   s.run("state.selectedUser='jay.patel';renderApplicationUsers()");
-  for(const text of ['Application users of Risk &amp; Controls','Risk &amp; Controls opens first for this person','Jay Patel also has a separate entry in Operations Hub\\.','Showing Draft 2026\\.08\\.3 · annper Workspace applies Published 2026\\.08\\.2'])present(s.run('host.innerHTML'),new RegExp(text));
+  for(const text of ['Application users of Risk &amp; Controls','Risk &amp; Controls opens first for this person','Jay Patel also has a separate entry in Operations Hub\\.','Showing Draft 2026\\.08\\.4 · annper Workspace applies Published 2026\\.08\\.3'])present(s.run('host.innerHTML'),new RegExp(text));
   absent(s.run('host.innerHTML'),/Maya Chen|Operations editor/);
-  s.run('renderOverview()');present(s.run('host.innerHTML'),/2 application roles · 2 application users, 2 of whom can start under Draft 2026\.08\.3/);present(s.run('host.innerHTML'),/Risk &amp; Controls only: its properties, navigation, screens, DataClasses, connections, value lists, reports, application roles and application users\./);
+  s.run('renderOverview()');present(s.run('host.innerHTML'),/2 application roles · 2 application users, 2 of whom can start under Draft 2026\.08\.4/);present(s.run('host.innerHTML'),/Risk &amp; Controls only: its properties, navigation, screens, DataClasses, connections, value lists, reports, application roles and application users\./);
   s.run("state.actor='Jordan Lee';state.validated=true;state.validation={serialized:canonical(configuration()),digest:digest()};state.acceptedWarnings={COMMAND_NEVER_SHOWN:true};"+approveAll+"state.publicationNote='Risk export';publish()");
-  assert.equal(s.dialogs.at(-1).title,'Publish Risk & Controls Draft 2026.08.3');present(s.dialogs.at(-1).body,/<strong>Scope\.<\/strong> Risk &amp; Controls only: .* application roles and application users\. .* No other application changes\./);
+  assert.equal(s.dialogs.at(-1).title,'Publish Risk & Controls Draft 2026.08.4');present(s.dialogs.at(-1).body,/<strong>Scope\.<\/strong> Risk &amp; Controls only: .* application roles and application users\. .* No other application changes\./);
 });
 
 test('Menu: exactly the three groups and the entry names agreed; only the first follows the selected application', () => {
@@ -1230,7 +1234,7 @@ test('Platform: applications are created and deleted as wholes, each with its ow
   assert.deepEqual([...s.run('[Object.keys(lines).join(),state.appId,audit[0].action,audit[0].target,audit[0].application,audit[0].actor]')],['ops,risk,finance','ops','Created application','applications.finance','','Jordan Lee']);
   assert.deepEqual([facts().ops,facts().risk],[before.ops,before.risk],'creating an application touches no other');
   s.run('renderAllApplications()');
-  for(const text of ['<strong>Finance Hub</strong>','<strong>Operations Hub</strong> <span class="status info">selected</span>','None: nobody can start it','2026\\.08\\.2','Draft 2026\\.09\\.2','aria-label="Delete Risk &amp; Controls"','<h2>Platform audit</h2>','Created application'])present(s.run('host.innerHTML'),new RegExp(text));
+  for(const text of ['<strong>Finance Hub</strong>','<strong>Operations Hub</strong> <span class="status info">selected</span>','None: nobody can start it','2026\\.08\\.3','Draft 2026\\.09\\.3','aria-label="Delete Risk &amp; Controls"','<h2>Platform audit</h2>','Created application'])present(s.run('host.innerHTML'),new RegExp(text));
   absent(s.run('host.innerHTML'),/data-mutates/);
   assert.equal(s.run("deleteApplication('ops','No longer needed')"),false);assert.match(s.messages.at(-1)[0],/Operations Hub has a Published version, so its application users can start it\. Retire that version first\./);
   assert.deepEqual([...s.run('[audit[0].action,audit[0].outcome,audit[0].application]')],['Refused application deletion','Denied','']);
@@ -1238,13 +1242,13 @@ test('Platform: applications are created and deleted as wholes, each with its ow
   assert.equal(as('Sam Okafor',s).run("deleteApplication('finance','x')"),false);as('Jordan Lee',s);
   s.run("switchApplication('finance')");assert.deepEqual([...s.run('[state.appId,model.applications[0].name,model.users.length,validationIssues().filter(i=>i.severity==="error").map(i=>i.code).join()]')],['finance','Finance Hub',0,'INVALID_REFERENCE']);
   assert.equal(s.run("deleteApplication('finance','Created in error')"),true);
-  assert.deepEqual([...s.run('[Object.keys(lines).join(),state.appId,model.draft.label,audit[0].action,audit[0].reason,audit[0].application]')],['ops,risk','ops','Draft 2026.09.2','Deleted application','Created in error','']);
+  assert.deepEqual([...s.run('[Object.keys(lines).join(),state.appId,model.draft.label,audit[0].action,audit[0].reason,audit[0].application]')],['ops,risk','ops','Draft 2026.09.3','Deleted application','Created in error','']);
   assert.deepEqual(facts(),before,'deleting an application touches no other');
-  s.run("switchApplication('risk')");assert.equal(s.run("performRetire('ver-2026-08-2','Application withdrawn')"),true);
+  s.run("switchApplication('risk')");assert.equal(s.run("performRetire('ver-2026-08-3','Application withdrawn')"),true);
   s.run("switchApplication('ops')");assert.equal(s.run("deleteApplication('risk','Application withdrawn')"),true);
   assert.deepEqual([...s.run("[Object.keys(lines).join(),canStart('alex.smith','risk').reason]")],['ops','Not a user of this application']);
   assert.equal(facts().ops[0],before.ops[0]);
-  assert.equal(s.run("performRetire('ver-2026-09-1','Application withdrawn')"),true);assert.equal(s.run("deleteApplication('ops','x')"),false);assert.match(s.messages.at(-1)[0],/The last application cannot be deleted/);
+  assert.equal(s.run("performRetire('ver-2026-09-2','Application withdrawn')"),true);assert.equal(s.run("deleteApplication('ops','x')"),false);assert.match(s.messages.at(-1)[0],/The last application cannot be deleted/);
 });
 
 /* ---- Studio access: Studio users, the fixed Studio roles, two-person grants; not part of any application ---- */
@@ -1415,7 +1419,7 @@ test('Owner flow: the security administrator changes an application user, three 
   // 1. The security administrator changes an application user in the draft of Operations Hub.
   as('Alex Morgan',s);assert.equal(s.run("setMember(userPath('ken.ito'),'roles','operations-reader',true)"),true);
   assert.deepEqual([...s.run('[state.dirty,state.validated,model.draft.contributors.join(),audit[0].action,audit[0].actor,audit[0].application]')],[1,false,'Alex Morgan','Updated application user','Alex Morgan','ops']);
-  assert.deepEqual([start('ken.ito'),published()],['No role','2026.09.1:'],'nothing is live yet');
+  assert.deepEqual([start('ken.ito'),published()],['No role','2026.09.2:'],'nothing is live yet');
   // 2. The configurator validates.
   assert.equal(s.run('completeValidation()'),false,'validation stays with the configurator');
   as('Jordan Lee',s);assert.equal(s.run('completeValidation()'),true);
@@ -1428,20 +1432,20 @@ test('Owner flow: the security administrator changes an application user, three 
   assert.equal(as('Jordan Lee',s).run("recordApproval('Product','Reviewed')"),false,'the author cannot approve either');
   for(const [role,name] of [['Product','Priya Raman'],['Security','Nadia Hassan'],['Test','Dana Whitlock']])assert.equal(as(name,s).run(`recordApproval(${JSON.stringify(role)},'Reviewed the access change')`),true,name);
   assert.deepEqual([...s.run("[draftStatus(),REVIEW_ROLES.map(r=>state.approvals[r].actor).join(),state.approvals.Security.digest===digest()]")],['Approved','Priya Raman,Nadia Hassan,Dana Whitlock',true]);
-  assert.deepEqual([start('ken.ito'),published()],['No role','2026.09.1:'],'approved is still not live');
+  assert.deepEqual([start('ken.ito'),published()],['No role','2026.09.2:'],'approved is still not live');
   // 4. The configurator publishes; an approver cannot.
   assert.equal(s.run("state.publicationNote='Ken Ito joins the operations readers';performPublish()"),false,'an approver does not publish');
   assert.equal(as('Jordan Lee',s).run('performPublish()'),true);
   // 5. Only now does the published version of Operations Hub show the change.
-  assert.deepEqual([start('ken.ito'),published()],['ok','2026.09.2:operations-reader']);
+  assert.deepEqual([start('ken.ito'),published()],['ok','2026.09.3:operations-reader']);
   assert.deepEqual([...s.run("[releases.map(v=>v.label+' '+v.status).join(),releases[1].snapshot.users.find(u=>u.subject==='ken.ito').roles.length,releases[0].approvals.Security.actor,model.draft.label,state.publicationRevision]")],
-    ['2026.09.2 Published,2026.09.1 Superseded,2026.08.4 Superseded',0,'Nadia Hassan','Draft 2026.09.3',8]);
+    ['2026.09.3 Published,2026.09.2 Superseded,2026.09.1 Superseded,2026.08.4 Superseded',0,'Nadia Hassan','Draft 2026.09.4',9]);
   assert.match(s.run("audit.find(a=>a.action==='Published version').detail"),/approved by Priya Raman, Nadia Hassan, Dana Whitlock/);
   s.run("selectVersion('draft');state.selectedUser='ken.ito';renderApplicationUsers()");
-  present(s.run('host.innerHTML'),/annper Workspace applies Published 2026\.09\.2/);present(s.run('host.innerHTML'),/In annper Workspace today \(Published 2026\.09\.2\) Ken Ito can start\./);
+  present(s.run('host.innerHTML'),/annper Workspace applies Published 2026\.09\.3/);present(s.run('host.innerHTML'),/In annper Workspace today \(Published 2026\.09\.3\) Ken Ito can start\./);
   // 6. The other application's version line is untouched, and so is everything it decides.
   assert.deepEqual(facts().risk,before.risk);assert.equal(records('risk'),riskRecords);
-  assert.deepEqual([start('alex.smith','risk'),start('ken.ito','risk'),s.run("lines.risk.releases.map(v=>v.label+' '+v.status).join()")],['ok','Not a user of this application','2026.08.2 Published,2026.07.1 Superseded']);
+  assert.deepEqual([start('alex.smith','risk'),start('ken.ito','risk'),s.run("lines.risk.releases.map(v=>v.label+' '+v.status).join()")],['ok','Not a user of this application','2026.08.3 Published,2026.08.2 Superseded,2026.07.1 Superseded']);
 });
 
 function inventory() {
@@ -1657,14 +1661,17 @@ test('RT-08: message intents are data; unknown, duplicate and expired messages d
 });
 
 // ---- both prototypes embed the same reference application
-// The runtime shows each application as its own Studio draft authors it. Each application configuration is
-// self-contained, so every comparison is made application by application.
+// annper Workspace runs the version of each application that Studio has published (handover, item 8, settled
+// 14 December 2026). The seed draft has not changed since that publication, so its configuration is the published
+// one. Each application configuration is self-contained, so every comparison is made application by application.
 test('Cross-prototype: each application agrees on version, navigation, screens, commands, roles and the signed-in user', () => {
   const granted = o => Object.keys(o || {}).filter(k => o[k]).sort();
   assert.deepEqual(rt.applications.map(a => a.id), seedApps);
   for (const app of rt.applications) {
     const cfg = initial.configurations[app.id], studioApp = cfg.applications[0];
-    assert.equal('Draft ' + app.version, cfg.draft.label, app.id + ' version');
+    const published = cfg.releases.find(v => v.status === 'Published');
+    assert.equal(app.version, published.label, app.id + ' runs the version Studio has published');
+    assert.deepEqual([published.changesFromNext, cfg.draft.basedOn], [[], published.id], app.id + ' draft is unchanged since that publication');
     assert.deepEqual([app.id, app.name, app.description, app.defaultScreen, app.allowPersonalMenus],
       [studioApp.id, studioApp.name, studioApp.description, studioApp.defaultScreen, studioApp.options.allowPersonalMenus]);
     const shape = groups => groups.map(g => [g.id, g.label, g.items.map(i => [i.id, i.label, i.screenId, i.icon])]);

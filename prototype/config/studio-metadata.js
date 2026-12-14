@@ -1,8 +1,8 @@
 window.ANNPER_STUDIO_METADATA = {
   "configurations":{
     "ops":{
-      "draft":{"id":"ver-2026-09-2","label":"Draft 2026.09.2","basedOn":"ver-2026-09-1","owner":"Jordan Lee","created":"2026-09-06T08:12:00Z","contributors":[]},
-      "publicationRevision":7,
+      "draft":{"id":"ver-2026-09-3","label":"Draft 2026.09.3","basedOn":"ver-2026-09-2","owner":"Jordan Lee","created":"2026-09-06T16:45:00Z","contributors":[]},
+      "publicationRevision":8,
       "applications":[
         {"id":"ops","name":"Operations Hub","shortName":"OPS","group":"business-operations","description":"Orders, customers, inventory and operational analytics","active":true,"defaultScreen":"orders","navigationStyle":"Grouped","theme":"Indigo","owner":"Operations Product","options":{"showApplicationCaption":true,"rememberLastScreen":true,"allowPersonalMenus":true}}
       ],
@@ -285,9 +285,18 @@ window.ANNPER_STUDIO_METADATA = {
       ],
       "releases":[
         {
+          "id":"ver-2026-09-2",
+          "label":"2026.09.2",
+          "status":"Published",
+          "author":"Jordan Lee",
+          "date":"2026-09-06T16:30:00Z",
+          "summary":"Order export, amounts in pence and a cover override",
+          "changesFromNext":[]
+        },
+        {
           "id":"ver-2026-09-1",
           "label":"2026.09.1",
-          "status":"Published",
+          "status":"Superseded",
           "author":"Priya Raman",
           "date":"2026-09-05T16:40:00Z",
           "summary":"September application baseline",
@@ -305,8 +314,8 @@ window.ANNPER_STUDIO_METADATA = {
       ]
     },
     "risk":{
-      "draft":{"id":"ver-2026-08-3","label":"Draft 2026.08.3","basedOn":"ver-2026-08-2","owner":"Jordan Lee","created":"2026-08-27T09:30:00Z","contributors":[]},
-      "publicationRevision":4,
+      "draft":{"id":"ver-2026-08-4","label":"Draft 2026.08.4","basedOn":"ver-2026-08-3","owner":"Jordan Lee","created":"2026-08-28T16:15:00Z","contributors":[]},
+      "publicationRevision":5,
       "applications":[
         {"id":"risk","name":"Risk & Controls","shortName":"RISK","group":"risk-and-control","description":"Operational risk register and controlled limit checks","active":true,"defaultScreen":"risks","navigationStyle":"Tree","theme":"Teal","owner":"Risk Product","options":{"showApplicationCaption":true,"rememberLastScreen":false,"allowPersonalMenus":true}}
       ],
@@ -412,9 +421,18 @@ window.ANNPER_STUDIO_METADATA = {
       ],
       "releases":[
         {
+          "id":"ver-2026-08-3",
+          "label":"2026.08.3",
+          "status":"Published",
+          "author":"Jordan Lee",
+          "date":"2026-08-28T16:00:00Z",
+          "summary":"Export for the risk manager",
+          "changesFromNext":[]
+        },
+        {
           "id":"ver-2026-08-2",
           "label":"2026.08.2",
-          "status":"Published",
+          "status":"Superseded",
           "author":"Priya Raman",
           "date":"2026-08-21T15:10:00Z",
           "summary":"Risk register review cycle",
@@ -444,10 +462,14 @@ window.ANNPER_STUDIO_METADATA = {
     ]
   },
   "audit":[
+    {"time":"2026-09-06T16:30:00Z","actor":"Jordan Lee","application":"ops","action":"Published version","target":"ver-2026-09-2","outcome":"Succeeded","reason":"Order export, amounts in pence and a cover override","detail":"Three checker approvals recorded","version":"ver-2026-09-2","correlation":"cfg-9"},
+    {"time":"2026-09-06T15:05:00Z","actor":"Jordan Lee","application":"ops","action":"Validation passed","target":"ver-2026-09-2","outcome":"Succeeded","reason":"","detail":"0 errors, 1 warning","version":"ver-2026-09-2","correlation":"cfg-8"},
     {"time":"2026-09-06T11:22:00Z","actor":"Jordan Lee","application":"ops","action":"Updated field","target":"screens.orders.fields.amount","outcome":"Succeeded","reason":"","detail":"format: GBP,0 to GBP,0.00","version":"ver-2026-09-2","correlation":"cfg-5"},
     {"time":"2026-09-06T09:16:00Z","actor":"Jordan Lee","application":"ops","action":"Added command","target":"screens.orders.commands.Excel","outcome":"Succeeded","reason":"","detail":"Export command added to the order toolbar","version":"ver-2026-09-2","correlation":"cfg-4"},
     {"time":"2026-09-05T16:40:00Z","actor":"Priya Raman","application":"ops","action":"Published version","target":"ver-2026-09-1","outcome":"Succeeded","reason":"September application baseline","detail":"Three checker approvals recorded","version":"ver-2026-09-1","correlation":"cfg-3"},
     {"time":"2026-09-05T14:02:00Z","actor":"Priya Raman","application":"ops","action":"Validation passed","target":"ver-2026-09-1","outcome":"Succeeded","reason":"","detail":"0 errors, 1 warning","version":"ver-2026-09-1","correlation":"cfg-2"},
+    {"time":"2026-08-28T16:00:00Z","actor":"Jordan Lee","application":"risk","action":"Published version","target":"ver-2026-08-3","outcome":"Succeeded","reason":"Export for the risk manager","detail":"Three checker approvals recorded","version":"ver-2026-08-3","correlation":"cfg-7"},
+    {"time":"2026-08-28T15:20:00Z","actor":"Jordan Lee","application":"risk","action":"Validation passed","target":"ver-2026-08-3","outcome":"Succeeded","reason":"","detail":"0 errors, 1 warning","version":"ver-2026-08-3","correlation":"cfg-6"},
     {"time":"2026-08-21T15:10:00Z","actor":"Priya Raman","application":"risk","action":"Published version","target":"ver-2026-08-2","outcome":"Succeeded","reason":"Risk register review cycle","detail":"Three checker approvals recorded","version":"ver-2026-08-2","correlation":"cfg-1"}
   ]
 };

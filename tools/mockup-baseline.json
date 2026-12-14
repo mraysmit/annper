@@ -1,7 +1,7 @@
 {
  "configuration": {
   "mock-datasources": "d695372fccb8140c002c543393daa31da194e03849d81205ef138e31dd0fb8f7",
-  "admin-metadata": "7ce8708f773ea6fefcc30fc715a0c1c2212f5dfb85728377f4d0dba765ef44a7",
+  "admin-metadata": "1727d8dd854e009d5ac1ced8037f54422ed4d87c870ca01c02f87ced12e88e35",
   "admin-fixtures": "76e356dc102a43d7bc7a4cc9fec48e4b59747447df476670cbd81a225fdff53c"
  }
 }
