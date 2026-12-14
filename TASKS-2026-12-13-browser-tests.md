@@ -88,7 +88,7 @@ sections 3 to 6, for review in A5.
 Built in `tools/ui/`: `browser.cjs` (sessions, windows, the test clock,
 pop-ups, downloads, print, coverage), `locate.cjs` (locators, actions and
 waits), `run.cjs` (journeys, passes, change runs) and `harness/` (the
-harness tests, 27 steps). Found while building: a pop-up shares its opener's
+harness tests, 27 steps; 33 from D1). Found while building: a pop-up shares its opener's
 renderer, so setting its locale again never returns; a document being
 navigated away cannot be paused at `pagehide`, but can at `beforeunload`,
 which is where a reloading page gives its coverage.
@@ -123,8 +123,9 @@ which is where a reloading page gives its coverage.
 
 - [x] **C1. Write the journeys from A2,** one module per journey, against the
   rules in section 3. W1 to W9 and S1 to S4 are in `tools/ui/journeys/`.
-- [x] **C2. The returning-user pass** over the same journeys. Every journey
-  runs it.
+- [x] **C2. The returning-user pass** over the same journeys. Every
+  Workspace journey runs it. Studio stores only its theme, so from D1 each
+  Studio journey runs once (test design, section 5).
 - [x] **C3. The configuration-change runs** from A4. There are 23: every
   case in the design's section 6, each protected capability in turn, and a
   missing configuration file for each prototype.
@@ -144,15 +145,36 @@ ten points where the design described something the prototype does not do
 
 ### D. Replace
 
-- [ ] **D1. Compare.** Run the old and new suites against the same
+- [x] **D1. Compare.** Run the old and new suites against the same
   prototypes. Every defect the old suite can detect is either detected by the
   new one or recorded as deliberately dropped, with the reason.
-- [ ] **D2. Remove the old suite:** `tools/browser-tests/` and the snapshot
+  *Done 14 December* (test design, section 11). The journeys first fell well
+  short: the old suite ran 100 Workspace and 247 Studio functions they did
+  not, nearly all of Studio's authoring. Journeys W10 to W12 and S5 to S7, and
+  steps added to W1 and W5 to W8, close the gap; tracing each old test found
+  nine more checks to add. Five old checks are dropped, with reasons. Writing
+  the new journeys found three more prototype defects (test design, section 9,
+  findings 9 to 11), all fixed, and corrected one point of section 10 (W5).
+  The harness gained Back and Forward, typed addresses, the system colour
+  scheme, a pointer drag, a file chooser, decorative text and an element's
+  accessible value; and coverage is no longer lost when a pop-up opens.
+- [x] **D2. Remove the old suite:** `tools/browser-tests/` and the snapshot
   and coverage sections of `tools/mockup-baseline.json`. Keep the
-  configuration digests.
-- [ ] **D3. Update the README, the handover and the configuration plan**
+  configuration digests. *Done:* the old runner and its driver went too. The
+  digests are checked by three contract tests in `tools/Test-Mockups.cjs`;
+  `--record-digests` records them after a deliberate change.
+- [x] **D3. Update the README, the handover and the configuration plan**
   (section 5.2 describes the old suite).
-- [ ] **D4. Then remediate item 8** against the new suite.
+- [x] **D4. Then remediate item 8** against the new suite. *Done 14 December:*
+  Studio's sample data now publishes the versions annper Workspace runs
+  (Operations Hub 2026.09.2, Risk & Controls 2026.08.3), with new drafts
+  2026.09.3 and 2026.08.4, and the audit records each publication. The
+  contract tests and the Studio journeys follow the new version line, and the
+  configuration digests were recorded again for this intended change.
+
+Stage D result, 14 December: 54 journey passes and 423 steps, all passing,
+in about 107 seconds with four workers, in each of three runs; the old suite
+took 104 to 115 seconds. The 110 contract tests pass.
 
 ## 5. Decisions needed
 

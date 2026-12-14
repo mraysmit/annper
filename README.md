@@ -92,8 +92,8 @@ The reference source is never built, run, or modified.
 ```powershell
 pwsh tools/Build-ControlledArtifacts.ps1   # regenerate baseline (if reachable) and the traceability matrix
 pwsh tools/Test-Documentation.ps1          # validate the controlled document set
-node tools/Test-Mockups.cjs                # contract regressions for both prototypes, and that they agree
-node tools/Test-MockupsBrowser.cjs         # both prototypes in Chrome against tools/mockup-baseline.json; needs ANNPER_BROWSER
+node tools/Test-Mockups.cjs                # contract regressions for both prototypes, that they agree, and the configuration digests
+node tools/ui/run.cjs                      # user journeys through both prototypes in Chrome; needs ANNPER_BROWSER
 ```
 
 ## Current status

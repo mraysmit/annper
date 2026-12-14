@@ -127,6 +127,47 @@ session is ended by an administrator. *FR-ACC-004, 012, 016, 018.*
 forbidden: nothing is saved and the message says so. Removing a capability
 from the role is a configuration-change run (section 6). *FR-ACC-008.*
 
+W10 to W12 were added in task D1, to cover what the old suite tested and the
+journeys above did not (section 11).
+
+**W10. Finding the way.** The skip link, and what the status bar shows.
+Opening a screen that is already open brings its tab forward; Home shows the
+welcome page. The navigation by keyboard, with type-ahead; its groups and the
+navigation rail collapsed and resized by keyboard and pointer, and kept after
+a reload. Pinning from a screen's heading; moving a shortcut with Alt+Arrow.
+Addresses, and the browser's Back and Forward. Switching application with
+unsaved changes. The user menu, F1, Alt+R, the system's dark or light setting,
+and the browser asking before a page with unsaved changes is left. Support
+diagnostics, and their refusal to anyone else. *FR-ACC-003, 004, 007, 019.*
+
+**W11. The order register in depth.** Selection drives Edit and Delete;
+paging and page size. The order form's checks, the row scope on a new order,
+and closing a changed form. *(event)* A stale delete; unknown outcomes settled
+either way; a rule broken on the service; a data error; a slow save; a
+definition withdrawn while saving; a refresh cut off by a lost connection; a
+failed and a refused load. A notice waits behind a dialog until dismissed.
+Saved filters deleted; the customer lookup and the browse selector; a second
+sort key with Shift; columns hidden and moved; export cancelled; Export all;
+the printed document alone under print media, and the print address.
+*FR-ACC-005, 007, 010, 011, 012, 014, 018.*
+
+**W12. Records under contention.** Customer records: wrapping, addresses,
+unsaved changes when moving on, a new customer's key, *(event)* conflicts and
+unknown outcomes, and a renamed customer on the order register. Inventory:
+stock checks, unsaved stock, *(event)* conflicts and unknown outcomes.
+Customer products: the junction's rules, filtering, changing customer with
+unsaved items, *(event)* a rejection and an unknown outcome. Regions: Space,
+Home, End, type-ahead, the branch toggle, Refresh and a region's address.
+*FR-ACC-005, 006, 011, 018.*
+
+D1 also added steps to W1 (the theme change is announced), W5 (a running
+action cancelled; *(event)* a refused action; an action found not committed),
+W6 (the risk form's checks, a new risk, the register's filters), W7
+(reattaching from the main window and by closing the separate one; the narrow
+drawer keeps the keyboard and closes three ways) and W8 (one message marked
+read; *(event)* the application's message boxes; sign-out asking about unsaved
+changes).
+
 ### Studio
 
 **S1. Configuring a change.** Change a screen, a field, a command, a
@@ -149,12 +190,39 @@ is published with it. *Design §15.6.*
 nobody administers themselves; a role holder cannot be removed while it
 matters. Studio's own access audit records each step. *Design §15.7.*
 
+S5 to S7 were added in task D1 (section 11).
+
+**S5. Building a screen.** The database owner registers and checks a
+connection; a credential written into it is refused. A DataClass, a value
+list, a screen, a field and a report are created; duplicate IDs are refused,
+and an item something else uses cannot be deleted. The navigation's groups and
+items are added, moved, previewed and deleted. A command's shortcut is checked
+by validation; the preview follows the chosen role; a field is moved and
+deleted. The draft is shown as JSON, downloaded, edited and imported again;
+the audit is exported. A narrow window has a menu. *Design §11.4.*
+
+**S6. Application users and access.** Who may add users and roles. A user's
+subject, uniqueness and email are checked; effective access explains what
+the user may do; an override is saved and removed; role membership changes;
+the user is removed. Someone who changed a candidate cannot approve it. Each
+Studio role is offered only the controls it may use; the audit records
+refusals and filters. *Design §15.6.*
+
+**S7. Applications and versions.** Every page opens under its heading for
+both applications. Each application keeps its own draft; the overview counts
+its changes; a published version opens read-only; versions are compared.
+Applications are created and deleted under their rules. A schedule in the
+past is refused; an edit or a reason cancels a schedule. Only a configurator
+rolls back; a clone replaces the draft; retiring the published version leaves
+none active. A pending Studio role proposal is withdrawn. *Design §11.2,
+§15.7.*
+
 ## 5. Session model (A3)
 
 | Rule | How |
 |---|---|
 | One session per journey | A journey runs in one browser context and one window. Its steps share storage, open tabs and drafts |
-| Returning-user pass | Every Workspace journey runs a second time in the context the first pass left. Each step declares what differs on return (a saved filter is already there; the theme is kept); anything else must be the same |
+| Returning-user pass | Every Workspace journey runs a second time in the context the first pass left. Each step declares what differs on return (a saved filter is already there; the theme is kept); anything else must be the same. Studio stores only its theme, so a Studio journey runs once; the theme's return is checked by "Workspace and Studio together" |
 | Reload and re-entry | W1, W3 and W8 reload, and sign out and in, inside the journey, and check what survives and what is cleared |
 | Workspace and Studio together | One journey opens both in tabs of one window and works in each: neither's stored state disturbs the other |
 | Clean start | Only W1's first step, which checks a first-time start, and only by clearing storage explicitly |
@@ -245,6 +313,20 @@ Found by the Studio journeys, each fixed in the Studio prototype:
 8. The theme button did not say which theme was on. It is now a toggle,
    "Dark theme", that reports whether it is pressed.
 
+Found in the Workspace by the journeys added in D1, each fixed:
+
+9. Customise view showed the Status column's published width, 105 pixels, as
+   invalid: its width field stepped by 10 from 60, so a screen reader
+   announced an untouched default as an invalid entry. The field now takes
+   any whole number from 60 to 480, which the dialog already accepted.
+10. A problem notice already showing covered the buttons of a dialog opened
+    later, as in Studio (finding 6). It is fixed the same way: notices
+    already showing wait while a dialog is open; one raised in the dialog
+    stays on top.
+11. Every Workspace notice's button was named "Dismiss", so several notices
+    gave several identical buttons. Each now names its message, as Studio's
+    do.
+
 Found in the Workspace while writing the change runs, and fixed: a shortcut
 to a removed screen stopped the Workspace starting. That defect came with
 decision 1's first version and never reached a commit.
@@ -268,7 +350,74 @@ of section 4. The journeys test what the prototype does.
 | W4 | Inventory: insert and edit a detail row | Detail rows are edited only; the screen has no insert |
 | W4 | Associations: add and remove members | Alex's role cannot remove a saved assignment; an unsaved one can be removed before saving |
 | W4 | Regions: expand, select, edit | The tree is read-only: expand, collapse, select and read the detail |
-| W5 | A refusal of the action | The simulated refusal applies to loads, refreshes and saves, not actions; W9 covers a refused save |
+| W5 | A refusal of the action | Refuses the action and says the person is no longer allowed. Stage C recorded that a refusal did not apply to actions, from the Prototype tools label "next load, refresh or save"; D1 found the label wrong and changed it to "next load, refresh, save or action" |
 | W5 | — | Removing execute from the role removes the Repricing screen, which grants nothing else |
 | S2 | A scheduled publication does not run if the scheduler has lost the role | It is cancelled when due, with a warning that says why |
 | S4 | Refusals of a self-administered or self-decided grant | The dialog opens; the refusal comes when it is submitted, and the dialog stays open |
+
+## 11. Comparison with the old suite (D1)
+
+On 14 December both suites ran against the same prototypes, with every fix
+above in place. Each old test was then traced to the journey step that now
+tests the same behaviour, and the functions each suite runs were compared.
+
+| | Old suite | Journeys |
+|---|---|---|
+| Size | 115 tests | 54 passes, 423 steps, with the harness tests |
+| Result | 113 passed; the 2 Studio snapshots differ because of findings 4 and 5 | All passed, in each of three runs |
+| Time, four at a time | 104 to 115 s | 107 s |
+| Workspace functions run | 821 | 833 |
+| Studio functions run | 876 | 899 |
+| Functions only this suite runs | Workspace 2, Studio 0 | Workspace 14, Studio 23 |
+
+The comparison first found the journeys well short: the old suite ran 100
+Workspace and 247 Studio functions they did not, nearly all of Studio's
+authoring. W10 to W12 and S5 to S7, and the steps added to W1 and W5 to W8,
+close that gap. Tracing each old test then found nine checks the function
+counts could not show, because the functions ran without the check, such as
+a second sort key with Shift. Each is now a step. Of the two functions only
+the old suite still runs, one is the check behind the browser asking before a
+page with unsaved changes is left: W10 sees the browser ask, but the page has
+gone before its coverage can be taken. The other is the reply a separate window sends when it is reattached;
+W7 runs it when run alone, and which of two paths a reattach takes depends
+on timing.
+
+Dropped deliberately:
+
+| Old test | Why |
+|---|---|
+| Baseline snapshots of the Workspace shell, each Workspace screen and every Studio page | Whole-region text snapshots fail on any wording change and do not say what matters (task list, section 1). The journeys check each screen's content and each Studio page's heading |
+| The current navigation item's mark (`aria-current`) | Chrome's accessibility protocol does not report it, so no locator can read it |
+| The message shown when the browser blocks a separate window | A browser cannot be made to block a window the person opens; the old test replaced `window.open` in the page |
+| A risk title over 120 characters reported on its field | A person cannot type more than 120 characters into the field; W6 checks that it stops there |
+| Message boxes of each severity open over Prototype tools | The severities differ only in their icon; W8 checks every button set |
+
+Moved: the check that each configuration file holds the data recorded for it
+is now a contract test in `tools/Test-Mockups.cjs`.
+
+Where each old test is now:
+
+| Old tests | Now |
+|---|---|
+| Start-up, skip link, status bar | W1, W10 |
+| Navigation: tabs, Home, keyboard, groups, rail, splitter, shortcuts | W1, W10 |
+| Tabs by keyboard; closing with unsaved changes | W7 |
+| Addresses, Back and Forward; switching application with unsaved changes | W10, W12 |
+| Detach and reattach, from either window or by closing | W7 |
+| User menu, Help, F1, About, focus return | W1, W7, W10 |
+| Support diagnostics | W10 |
+| Messages, the six message types, message boxes | W8 |
+| Export jobs, Export all, print view, print media, print address | W3, W11, change runs |
+| Theme: switching, announcing, keeping, following the system | W1, W10 |
+| Narrow layout and drawer | W7 |
+| Lost connection, sign-out, expiry, start-up failures | W2, W8, W11 |
+| Order register: scope, sorting, paging, selection, view, form, conflicts, unknown outcomes, failures, filters, search, lookups | W3, W9, W11 |
+| Customer records, Inventory, Customer products, Regions | W4, W12 |
+| Repricing, limit check, sales chart, risk register | W5, W6 |
+| Studio: pages, drafts per application, versions | S1, S7 |
+| Studio: navigation, screens, fields, commands, DataClasses, connections, value lists, reports | S1, S5 |
+| Studio: application roles and users, overrides, controls per Studio role | S3, S6 |
+| Studio: undo and redo, JSON, preview, About, validation, impact, comparison, audit | S1, S5, S6, S7 |
+| Studio: publication gates, approvals, scheduling, rollback, retirement, cloning | S2, S6, S7 |
+| Studio: Studio roles and users, withdrawn proposals | S4, S7 |
+| Studio: import and export, narrow layout, applications | S5, S7 |

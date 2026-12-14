@@ -83,6 +83,13 @@ After the move, the same digests must come from the `.js` files.
 
 ### 5.2 Browser test suite
 
+*Update, 14 December 2026:* this suite proved the move, and was then replaced
+by the user journeys in `tools/ui/`, which test the prototypes as people use
+them ([task list](TASKS-2026-12-13-browser-tests.md),
+[test design](TEST-DESIGN-2026-12-13-browser-tests.md)). The snapshots of
+section 5.3 and the coverage gate of section 5.4 went with it. The
+configuration digests of section 5.1 remain, checked by `tools/Test-Mockups.cjs`.
+
 Add `tools/Test-MockupsBrowser.cjs`, a dependency-free headless browser
 driver built from the one used in the 13 December review. Every run:
 
@@ -189,7 +196,9 @@ behaviour, and it is investigated rather than re-recorded.
 ## 8. After the move
 
 Item 8 is remediated as a change to the configuration files, with its own
-baseline update recorded as an intended change. The handover's open item
+baseline update recorded as an intended change: the configuration digests are
+recorded again with `node tools/Test-Mockups.cjs --record-digests`. Done 14
+December 2026: Studio now publishes the versions annper Workspace runs. The handover's open item
 links here.
 
 ## 9. Decisions needed
