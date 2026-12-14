@@ -169,15 +169,23 @@ class Session {
   constructor(chrome, contextId, downloadDir, size) {
     Object.assign(this, { chrome, contextId, downloadDir, size, pages: [], active: null, downloads: new Map(), time: START_TIME });
   }
-  // Opens a page: the first in a window of its own, later ones as tabs in that window.
+  // Opens a page as a tab of the session's one window. The window is opened with the session's first page and held
+  // open by a first tab that names the session, so it stays one window between passes: a headed window would
+  // otherwise close with its last page, and Chrome opens no tab where it has no window.
   async open(url, { width = this.size.width, height = this.size.height } = {}) {
-    const first = !this.pages.some(p => !p.closed && !p.popup);
-    const { targetId } = await this.chrome.send('Target.createTarget', { url: 'about:blank', browserContextId: this.contextId, ...(first ? {} : { newWindow: false }) });
+    if (!this.holder) {
+      const title = 'annper UI journeys: this window is one session';
+      const { targetId } = await this.chrome.send('Target.createTarget', { url: 'data:text/html,' + encodeURIComponent(`<!DOCTYPE html><title>${title}</title><p style="font:14px sans-serif">${title}. Its other tabs are the pages under test.`), browserContextId: this.contextId, newWindow: true });
+      const held = await this.chrome.attachment(targetId);
+      await this.chrome.send('Runtime.runIfWaitingForDebugger', {}, held).catch(() => {});
+      this.holder = targetId;
+      // Chrome's own start-up window is closed once a session has a window, so the browser never has none.
+      for (const id of this.chrome.startupTargets.splice(0)) await this.chrome.send('Target.closeTarget', { targetId: id }).catch(() => {});
+    }
+    const { targetId } = await this.chrome.send('Target.createTarget', { url: 'about:blank', browserContextId: this.contextId, newWindow: false });
     const sessionId = await this.chrome.attachment(targetId);
     const page = new Page(this, sessionId, targetId, { popup: false });
     await page.prepare({ width, height, start: await this.now(), waiting: true });
-    // Chrome's own start-up window is closed once a session has a window, so the browser never has none.
-    for (const id of this.chrome.startupTargets.splice(0)) await this.chrome.send('Target.closeTarget', { targetId: id }).catch(() => {});
     await page.goto(url);
     return page;
   }
@@ -279,6 +287,13 @@ class Page {
     await this.takeCoverage();
     const loaded = this.waitForEvent('Page.loadEventFired');
     await this.send('Page.navigate', { url });
+    await loaded;
+  }
+  // The browser's Reload, as a person presses it. The page's beforeunload pause gives its coverage first.
+  async reload() {
+    await this.takeCoverage();
+    const loaded = this.waitForEvent('Page.loadEventFired');
+    await this.send('Page.reload');
     await loaded;
   }
   async front() {

@@ -5,13 +5,14 @@
 //   ui(page).label('Email')                  a form control by its label
 //   ui(page).text('Order register')          the smallest visible element showing that text
 //   ui(page).role('dialog', 'Edit order').role('button', 'Save')     within another match
+//   ui(page).role('row', undefined, { text: /^ORD-1043 / })           an unnamed element by the text it shows
 //
 // A name or text given as a string must match exactly (spaces collapsed); a RegExp is tested. Actions need exactly
 // one match. Every action and check waits: it lets test time pass, timer by timer, up to `within` ms of test time
 // (default 10 s), and up to 1.5 s of real time for page loads and pop-ups. Nothing reads classes, IDs or storage.
 const { sleep } = require('./browser.cjs');
 
-const FORM_ROLES = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton', 'checkbox', 'radio', 'switch', 'slider', 'listbox']);
+const FORM_ROLES = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton', 'checkbox', 'radio', 'switch', 'slider', 'listbox', 'Date', 'DateTime', 'InputTime']);   // Chrome's own roles for date and time inputs
 const norm = s => String(s ?? '').replace(/\s+/g, ' ').trim();
 const matches = (want, got) => want instanceof RegExp ? want.test(norm(got)) : norm(want) === norm(got);
 const show = want => want instanceof RegExp ? String(want) : JSON.stringify(want);
@@ -41,16 +42,18 @@ async function until(page, what, check, { within = 10000, real = 1500 } = {}) {
 }
 
 class Locator {
-  constructor(page, steps = [], index = null) { Object.assign(this, { page, steps, index }); }
+  constructor(page, steps = []) { Object.assign(this, { page, steps }); }
+  get index() { const last = this.steps[this.steps.length - 1]; return last && last.index !== undefined ? last.index : null; }
   role(role, name, options = {}) { return new Locator(this.page, [...this.steps, { kind: 'role', role, name, ...options }]); }
   label(label) { return new Locator(this.page, [...this.steps, { kind: 'label', name: label }]); }
   text(text) { return new Locator(this.page, [...this.steps, { kind: 'text', text }]); }
   dialog(name) { return this.role('dialog', name); }
-  nth(index) { return new Locator(this.page, this.steps, index); }
+  // The index-th match (from 0) of the last step; later steps search within it.
+  nth(index) { return new Locator(this.page, [...this.steps.slice(0, -1), { ...this.steps[this.steps.length - 1], index }]); }
   first() { return this.nth(0); }
   toString() {
-    const one = s => s.kind === 'role' ? `${s.role}${s.name !== undefined ? ' ' + show(s.name) : ''}` : s.kind === 'label' ? `field labelled ${show(s.name)}` : `text ${show(s.text)}`;
-    return this.steps.map(one).join(' › ') + (this.index !== null ? ` [${this.index}]` : '');
+    const one = s => (s.kind === 'role' ? `${s.role}${s.name !== undefined ? ' ' + show(s.name) : ''}${s.text !== undefined ? ' showing ' + show(s.text) : ''}` : s.kind === 'label' ? `field labelled ${show(s.name)}` : `text ${show(s.text)}`) + (s.index !== undefined ? ` [${s.index}]` : '');
+    return this.steps.map(one).join(' › ');
   }
 
   // ---- resolution -------------------------------------------------------------------------------------------
@@ -61,9 +64,13 @@ class Locator {
     if (step.kind === 'role') query.role = step.role;
     if (typeof step.name === 'string') query.accessibleName = norm(step.name);
     const { nodes } = await this.page.send('Accessibility.queryAXTree', query);
-    return nodes.filter(n => !n.ignored && n.backendDOMNodeId && (step.kind !== 'label' || FORM_ROLES.has(n.role.value)) &&
+    const found = nodes.filter(n => !n.ignored && n.backendDOMNodeId && (step.kind !== 'label' || FORM_ROLES.has(n.role.value)) &&
       (step.name === undefined || matches(step.name, n.name?.value)) && (step.hidden || !prop(n, 'hidden')))
       .map(n => ({ id: n.backendDOMNodeId, node: n }));
+    if (step.text === undefined) return found;
+    const kept = [];
+    for (const f of found) if (matches(step.text, await this.call(f.id, 'function () { return this.innerText ?? this.textContent; }'))) kept.push(f);
+    return kept;
   }
   async findText(text, scope) {
     const { object } = await this.page.send('DOM.resolveNode', { backendNodeId: scope });
@@ -80,14 +87,15 @@ class Locator {
     for (const p of list) if (/^\d+$/.test(p.name) && p.value?.objectId) found.push({ id: (await this.page.send('DOM.describeNode', { objectId: p.value.objectId })).node.backendNodeId });
     return found;
   }
-  // All current matches of the whole chain. Each step before the last must match exactly once.
+  // All current matches of the whole chain. Each step before the last must match exactly once, or have an index.
   async all() {
     let scope = await this.root();
     for (const [i, step] of this.steps.entries()) {
       const found = await this.find(step, scope);
       if (i === this.steps.length - 1) return found;
-      if (found.length !== 1) return { scopeProblem: `${new Locator(this.page, this.steps.slice(0, i + 1))} matched ${found.length}` };
-      scope = found[0].id;
+      const chosen = step.index !== undefined ? found[step.index] : found.length === 1 ? found[0] : null;
+      if (!chosen) return { scopeProblem: `${new Locator(this.page, this.steps.slice(0, i + 1))} matched ${found.length}` };
+      scope = chosen.id;
     }
     return [{ id: scope }];
   }
@@ -98,8 +106,8 @@ class Locator {
     try {
       const scope = this.steps.length > 1 ? (await new Locator(this.page, this.steps.slice(0, -1)).one()).id : await this.root();
       const { nodes } = await this.page.send('Accessibility.queryAXTree', { backendNodeId: scope, role: step.role });
-      const names = [...new Set(nodes.filter(n => !n.ignored).map(n => norm(n.name?.value)).filter(Boolean))].slice(0, 20);
-      return names.length ? `; ${step.role} names present: ${names.map(n => JSON.stringify(n)).join(', ')}` : `; no ${step.role} present`;
+      const present = nodes.filter(n => !n.ignored), names = [...new Set(present.map(n => norm(n.name?.value)).filter(Boolean))].slice(0, 20);
+      return names.length ? `; ${step.role} names present: ${names.map(n => JSON.stringify(n)).join(', ')}` : present.length ? `; ${present.length} ${step.role} present, none named` : `; no ${step.role} present`;
     } catch { return ''; }
   }
   async one() {
@@ -197,6 +205,8 @@ class Locator {
       expanded: prop(n, 'expanded'), selected: prop(n, 'selected'), focused: !!prop(n, 'focused'), invalid: prop(n, 'invalid'), required: !!prop(n, 'required'), readonly: !!prop(n, 'readonly'),
       description: norm(n.description?.value) };
   }
+  // The texts of a select's options, as the person sees them listed.
+  async options(within) { const f = await this.resolved(within); return this.call(f.id, 'function () { return [...this.options].map(o => o.text.replace(/\\s+/g, " ").trim()); }'); }
   async count() { const f = await this.all(); return f.scopeProblem ? 0 : f.length; }
 
   // ---- checks that wait -------------------------------------------------------------------------------------
@@ -217,15 +227,19 @@ class Locator {
       return { ok: matches(value, got), detail: `its value is ${JSON.stringify(got)}` };
     }, { within });
   }
-  // Waits for a state: visible, gone, enabled, disabled, checked, unchecked, expanded, collapsed, focused, selected, invalid.
+  // Waits for a state: visible, gone, enabled, disabled, checked, unchecked, pressed, unpressed, expanded, collapsed,
+  // focused, selected, invalid,
+  // or focus-within (the keyboard focus is on the element or anything inside it).
   async is(stateName, { within } = {}) {
     await until(this.page, `${this} is ${stateName}`, async () => {
       if (stateName === 'gone') { const n = await this.count(); return { ok: n === 0, detail: `${n} still present` }; }
       const f = await this.one();
       if (!f.id) return { ok: false, detail: f.problem + await this.nearby() };
       if (stateName === 'visible') return { ok: true };
+      if (stateName === 'focus-within') return { ok: await this.call(f.id, 'function () { return this.contains(document.activeElement) && document.hasFocus(); }'), detail: 'the focus is outside it' };
       const n = await this.node(f.id), checked = prop(n, 'checked');
       const value = { enabled: !prop(n, 'disabled'), disabled: !!prop(n, 'disabled'), checked: checked === true || checked === 'true', unchecked: !(checked === true || checked === 'true'),
+        pressed: prop(n, 'pressed') === true || prop(n, 'pressed') === 'true', unpressed: prop(n, 'pressed') === false || prop(n, 'pressed') === 'false',
         expanded: prop(n, 'expanded') === true, collapsed: prop(n, 'expanded') === false, focused: !!prop(n, 'focused'), selected: !!prop(n, 'selected'),
         invalid: !!prop(n, 'invalid') && prop(n, 'invalid') !== 'false' }[stateName];
       if (value === undefined) throw new Error('Unknown state ' + stateName);

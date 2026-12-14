@@ -126,6 +126,8 @@
     .nav-group-title .chevron { transition: transform .16s ease; }
     .nav-group-title[aria-expanded="false"] .chevron { transform: rotate(-90deg); }
     .nav-row { display: flex; align-items: center; gap: 2px; margin: 2px 0; }
+    .nav-row.unavailable .nav-item { color: var(--muted); font-style: italic; }
+    .nav-row.unavailable .chip { font-style: normal; }
     .nav-item { flex: 1; min-width: 0; border: 1px solid transparent; background: transparent; border-radius: 8px; padding: 8px 9px; display: flex; align-items: center; gap: 10px; color: var(--text); text-align: left; }
     .nav-item:hover { background: var(--surface-2); border-color: var(--line); }
     .nav-item[aria-current="page"] { background: var(--brand-soft); color: var(--brand-dark); font-weight: 650; border-left: 3px solid var(--brand); }
@@ -697,6 +699,8 @@
         const scope = rowScopeFor(name);
         if (scope) rows = rows.filter(scope.test);
         if (options.parameter) rows = rows.filter(r => r[options.parameter.field] === options.parameter.value);
+        const unreadable = ((source.screenDefinitions || {})[source.serverStandIn.screenBySource[name]] || {}).unreadable || [];
+        rows.forEach(r => unreadable.forEach(f => { delete r[f]; }));   // fields the person may not read never leave the service
         ctx.record.rows = rows.length;
         return { rows, total: rows.length, correlationId: ctx.correlationId, version: currentVersion() };
       },
@@ -1014,6 +1018,30 @@
       const context = name => { const key = String(name).replace(/^session\./, ''); return session[key] ?? entry[key]; };
       const pass = (row, sc) => sc.operator === 'equals' ? row[sc.field] === context(sc.context) : false;   // an unknown operator fails closed
       return { test: row => lists.some(list => list.every(sc => pass(row, sc))), scopes: lists.flat(), context };
+    }
+    // Field policies (design section 15.6). A held role with a permission on the screen lets the person read or write a
+    // field unless its own policy for that field says otherwise; the person may if any such role lets them.
+    function fieldAccess(screenId, fieldId) {
+      const def = (source.screenDefinitions || {})[screenId];
+      const application = def ? (source.applications || []).find(a => a.id === def.app) : null;
+      const entry = application ? (application.users || []).find(u => u.subject === session.subject) : null;
+      const held = entry ? (application.roles || []).filter(r => r.active !== false && (entry.roles || []).includes(r.id) && (r.permissions || {})[screenId]) : [];
+      if (!held.length) return { read: true, write: true };
+      const policy = r => (r.fieldPolicies || []).find(x => x.screenId === screenId && x.fieldId === fieldId) || {};
+      return { read: held.some(r => policy(r).read !== false), write: held.some(r => policy(r).write !== false) };
+    }
+    // The definitions this person receives: a field they may not read is not sent, with every criterion and summary
+    // built on it; a field they may not write is sent read-only. Applied once, before anything is shown.
+    function applyFieldPolicies() {
+      Object.values(source.screenDefinitions || {}).forEach(def => {
+        const unreadable = new Set((def.fields || []).filter(f => !f.key && !fieldAccess(def.id, f.id).read).map(f => f.id));
+        (def.fields || []).forEach(f => { if (!f.key && !unreadable.has(f.id) && !fieldAccess(def.id, f.id).write) f.writable = false; });
+        if (!unreadable.size) return;
+        def.fields = def.fields.filter(f => !unreadable.has(f.id));
+        if (def.criteria) def.criteria = def.criteria.filter(c => !unreadable.has(c.field));
+        if (def.summary) def.summary = def.summary.filter(x => !unreadable.has(x.field) && !(x.where && unreadable.has(x.where.field)));
+        def.unreadable = [...unreadable];   // the service leaves these out of every row it returns
+      });
     }
     // A capability hint is true only when the published screen capability and the subject's role permission both allow it.
     function may(def, what) {
@@ -1421,7 +1449,9 @@
       if (!a) return [];
       const permitted = item => metadata[item.screenId] && metadata[item.screenId].app === a.id && canOpen(metadata[item.screenId]);
       const all = a.nav.flatMap(g => g.items).filter(permitted);
-      const pinned = prefs.get(['apps', a.id, 'shortcuts'], []).map(id => all.find(i => i.id === id)).filter(Boolean);
+      // A shortcut whose screen was removed, or can no longer be opened, stays in the list marked unavailable, so the person can see it went and remove it (design section 16).
+      const names = prefs.get(['apps', a.id, 'shortcutNames'], {}), known = a.nav.flatMap(g => g.items);
+      const pinned = prefs.get(['apps', a.id, 'shortcuts'], []).map(id => all.find(i => i.id === id) || { id, label: (known.find(i => i.id === id) || {}).label || names[id] || 'A screen', unavailable: true });
       const groups = a.nav.map(g => ({ id: g.id, label: g.label, items: g.items.filter(permitted) })).filter(g => g.items.length);
       return (a.allowPersonalMenus ? [{ id: 'my', label: 'My shortcuts', personal: true, items: pinned }] : []).concat(groups);
     }
@@ -1440,6 +1470,7 @@
           const tools = g.personal
             ? `<button type="button" class="nav-tool" data-nav-tool data-command="MoveShortcut" data-arg="${item.id}:up" data-fk="up:${fk}" tabindex="-1" aria-label="Move ${label} up" title="Move up"${i === 0 ? ' disabled' : ''}>↑</button><button type="button" class="nav-tool" data-nav-tool data-command="MoveShortcut" data-arg="${item.id}:down" data-fk="down:${fk}" tabindex="-1" aria-label="Move ${label} down" title="Move down"${i === g.items.length - 1 ? ' disabled' : ''}>↓</button><button type="button" class="nav-tool" data-nav-tool data-command="PinShortcut" data-arg="${item.id}" data-fk="pin:${fk}" tabindex="-1" aria-label="Remove ${label} from My shortcuts" title="Remove from My shortcuts">✕</button>`
             : a.allowPersonalMenus ? `<button type="button" class="nav-tool" data-nav-tool data-command="PinShortcut" data-arg="${item.id}" data-fk="pin:${fk}" tabindex="-1" aria-pressed="${pinned.includes(item.id)}" aria-label="${pinned.includes(item.id) ? 'Remove ' + label + ' from' : 'Add ' + label + ' to'} My shortcuts" title="${pinned.includes(item.id) ? 'Remove from' : 'Add to'} My shortcuts">${pinned.includes(item.id) ? iconMap.pin : iconMap.unpin}</button>` : '';
+          if (item.unavailable) return `<li class="nav-row unavailable"><button type="button" class="nav-item" data-nav data-command="OpenNav" data-arg="${item.id}" data-fk="nav:${fk}" tabindex="-1" aria-disabled="true"${name(item.label + ', no longer available')}><span class="nav-icon" aria-hidden="true">${iconMap.warning || '!'}</span><span class="nav-label">${label}</span> <span class="chip">no longer available</span></button>${tools}</li>`;
           return `<li class="nav-row"><button type="button" class="nav-item" data-nav data-command="OpenNav" data-arg="${item.id}" data-fk="nav:${fk}" tabindex="-1"${item.screenId === activeScreen ? ' aria-current="page"' : ''}${name(item.label)}${g.personal ? ' aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"' : ''}><span class="nav-icon" aria-hidden="true">${iconMap[item.icon] || '•'}</span><span class="nav-label">${label}</span></button>${tools}</li>`;
         }).join('') || (g.personal ? `<li class="nav-empty">Nothing pinned yet. Use ${iconMap.unpin} beside a screen to add it here.</li>` : '');
         return `<div class="nav-group"><h3><button type="button" class="nav-group-title" data-nav data-command="ToggleGroup" data-arg="${g.id}" data-fk="group:${g.id}" tabindex="-1" aria-expanded="${open}" aria-controls="navgroup-${g.id}"${name(g.label)}><span class="group-text">${escapeHtml(g.label)}</span><span class="chevron" aria-hidden="true">▾</span></button></h3><ul id="navgroup-${g.id}"${open ? '' : ' hidden'}>${rows}</ul></div>`;
@@ -1604,6 +1635,7 @@
       state.tabs.map(t => t.key).forEach(disposeTab);
       state.activeTab = null; state.navFocus = null;
       state.appId = appId;
+      prefs.set(['lastApp'], { id: wanted.id, name: wanted.name });   // kept at once, so the next start opens it
       renderAll();
       const a = app(), first = target.screenId || a.defaultScreen;
       setStatus(a.name + ' selected');
@@ -1735,6 +1767,7 @@
       if (s.refreshWaiting) parts.push(banner('info', 'i', 'A refresh is waiting', '<p>New data was announced for this screen. It has not been loaded because you have unsaved changes.</p>', '<button type="button" class="button" data-command="Refresh" data-fk="waiting:refresh">Refresh now</button>'));
       else if (s.stale) parts.push(banner('info', 'i', 'Newer data is available', '<p>It loads the next time you open or refresh this screen.</p>', '<button type="button" class="button" data-command="Refresh" data-fk="stale:refresh">Refresh now</button>'));
       if (s.ignoredPrefs) parts.push(banner('info', 'i', 'Some saved view settings were not applied', `<p>${plural(s.ignoredPrefs, 'saved setting')} referred to something this screen no longer has, so ${s.ignoredPrefs === 1 ? 'it was' : 'they were'} ignored.</p>`, '<button type="button" class="button" data-command="DismissIgnored" data-fk="ignored:dismiss">Dismiss</button>'));
+      if (s.ignoredCriteria) parts.push(banner('info', 'i', 'Part of the saved filter was not applied', `<p>${plural(s.ignoredCriteria.count, 'criterion', 'criteria')} in "${escapeHtml(s.ignoredCriteria.name)}" referred to a field this screen no longer has, so ${s.ignoredCriteria.count === 1 ? 'it was' : 'they were'} ignored. The rest of the filter was applied.</p>`, '<button type="button" class="button" data-command="DismissIgnoredCriteria" data-fk="ignoredCriteria:dismiss">Dismiss</button>'));
       return parts.join('');
     }
     function headingHtml(tab, def) {
@@ -1796,7 +1829,7 @@
     function welcomeHtml() {
       const a = app();
       if (!a) return '';
-      const groups = navModel();
+      const groups = navModel().map(g => ({ ...g, items: g.items.filter(i => !i.unavailable) }));   // a shortcut to a removed screen stays in the navigation only
       const card = (item, g) => `<button type="button" class="launch-card" data-command="OpenNav" data-arg="${item.id}" data-fk="card:${g.id}:${item.id}"><span class="nav-icon" aria-hidden="true">${iconMap[item.icon] || '•'}</span><span><strong>${escapeHtml(item.label)}${item.screenId === a.defaultScreen ? ' <span class="chip">Default</span>' : ''}</strong><span class="desc">${escapeHtml(metadata[item.screenId].description || '')}</span></span></button>`;
       return `<section class="welcome" aria-labelledby="welcomeTitle"><div class="welcome-inner"><div class="welcome-mark" aria-hidden="true">a</div><h1 id="welcomeTitle">${escapeHtml(a.name)}</h1><p>${escapeHtml(a.description)}. Choose a screen to begin.</p>${groups.filter(g => g.items.length).map(g => `<h2>${escapeHtml(g.label)}</h2><div class="launch-grid">${g.items.map(item => card(item, g)).join('')}</div>`).join('')}</div></section>`;
     }
@@ -3138,9 +3171,11 @@
     }, { scope: 'shell' });
     register('OpenNav', 'Open screen', ctx => { const item = app().nav.flatMap(g => g.items).find(i => i.id === ctx.arg); if (item) return openScreen(item.screenId, { navItem: item.id }); return undefined; }, { scope: 'shell', execution: 'navigation' });
     register('PinShortcut', 'Add to or remove from My shortcuts', ctx => {
-      const path = ['apps', state.appId, 'shortcuts'], list = prefs.get(path, []), item = app().nav.flatMap(g => g.items).find(i => i.id === ctx.arg);
+      const path = ['apps', state.appId, 'shortcuts'], list = prefs.get(path, []);
+      const item = app().nav.flatMap(g => g.items).find(i => i.id === ctx.arg) || navModel().flatMap(g => g.items).find(i => i.id === ctx.arg && i.unavailable);
       if (!item) return undefined;
       const pinned = list.includes(item.id);
+      if (!pinned) prefs.set(['apps', state.appId, 'shortcutNames', item.id], item.label);   // kept so the shortcut can still be named if its screen is removed
       announce(`${item.label} ${pinned ? 'removed from' : 'added to'} My shortcuts`);
       return savePreference(path, pinned ? list.filter(id => id !== item.id) : list.concat(item.id), () => { keepFocus(navEl, renderNav); renderScreen(); }, 'My shortcuts');   // saved at the moment of change
     }, { scope: 'shell' });
@@ -3179,7 +3214,7 @@
     register('SelectAll', 'Select all rows', ctx => { gridView(ctx.tab, ctx.def, ctx.s).pageRows.forEach(r => { if (ctx.el.checked) ctx.s.selected.add(r[ctx.def.keyField]); else ctx.s.selected.delete(r[ctx.def.keyField]); }); renderScreen(); });
     register('Page', 'Change page', ctx => { ctx.s.page = (ctx.s.page || 0) + Number(ctx.arg); renderScreen(); });
     register('PageSize', 'Rows per page', ctx => { ctx.s.pageSize = Number(ctx.el.value) || 10; ctx.s.page = 0; renderScreen(); });
-    register('ClearCriteria', 'Clear filter', ctx => { ctx.s.criteria = {}; ctx.s.savedFilter = null; ctx.s.page = 0; pruneSelection(ctx.tab, ctx.def, ctx.s); renderScreen(); announce('Filter cleared'); });
+    register('ClearCriteria', 'Clear filter', ctx => { ctx.s.criteria = {}; ctx.s.savedFilter = null; ctx.s.ignoredCriteria = null; ctx.s.page = 0; pruneSelection(ctx.tab, ctx.def, ctx.s); renderScreen(); announce('Filter cleared'); });
     register('SaveFilter', 'Save this filter', async ctx => {
       const dlg = openDialog({ title: 'Save this filter', size: 'small', focus: 'field', defaultButton: 'save', body: '<div class="field"><label for="filterName">Name</label><input type="text" id="filterName" maxlength="40" autocomplete="off" aria-describedby="filterNameHelp"><div class="field-help" id="filterNameHelp">Saved for you on this screen. A filter with the same name is replaced.</div></div>',
         buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'save', label: 'Save filter', primary: true, handler: d => { const name = d.body.querySelector('#filterName').value.trim(); if (!name) { toast('Give the filter a name.', 'warning'); d.body.querySelector('#filterName').focus(); return false; } return { name }; } }] });
@@ -3194,7 +3229,9 @@
       const list = prefs.get(['screens', ctx.tab.appId, ctx.def.id, 'filters'], []), chosen = list[Number(ctx.el.value)];
       if (ctx.el.value === '' || !chosen) { ctx.s.savedFilter = null; renderScreen(); return; }
       const known = new Set((ctx.def.criteria || []).map(c => c.id));
-      ctx.s.criteria = Object.fromEntries(Object.entries(chosen.criteria || {}).filter(([id]) => known.has(id)));   // criteria that no longer exist are ignored
+      const kept = Object.entries(chosen.criteria || {}).filter(([id]) => known.has(id)), dropped = Object.keys(chosen.criteria || {}).length - kept.length;
+      ctx.s.criteria = Object.fromEntries(kept);   // criteria that no longer exist are ignored, and reported (design section 16)
+      ctx.s.ignoredCriteria = dropped ? { name: chosen.name, count: dropped } : null;
       ctx.s.savedFilter = Number(ctx.el.value); ctx.s.page = 0; pruneSelection(ctx.tab, ctx.def, ctx.s); renderScreen(); announce(`Filter ${chosen.name} applied`);
     });
     register('DeleteSavedFilter', 'Delete saved filter', async ctx => {
@@ -3263,6 +3300,7 @@
     register('DiscardAndReload', 'Discard changes and reload', ctx => { ctx.s.withdrawn = null; discardDraft(ctx.key); closeDialogsFor(ctx.key); return loadScreen(ctx.key); });
     register('RetryLoad', 'Retry', ctx => loadScreen(ctx.key));
     register('DismissIgnored', 'Dismiss', ctx => { ctx.s.ignoredPrefs = 0; refreshChrome(); });
+    register('DismissIgnoredCriteria', 'Dismiss', ctx => { ctx.s.ignoredCriteria = null; refreshChrome(); });
     register('AutoRefresh', 'Auto-refresh', ctx => {
       const path = ['screens', ctx.tab.appId, ctx.def.id, 'autoRefresh'], on = prefs.get(path, true) !== false;
       ctx.s.autoLeft = ctx.def.autoRefresh;
@@ -3304,7 +3342,7 @@
           <fieldset><legend>Message dialog</legend><label>Button set <select id="protoButtons">${Object.keys(buttonSets).map(k => `<option>${k}</option>`).join('')}</select></label><label>Severity <select id="protoSeverity">${Object.keys(severityNames).map(k => `<option>${k}</option>`).join('')}</select></label><label><input type="checkbox" id="protoModeless"> Modeless</label><button type="button" class="button" id="protoShowBox">Show message dialog</button> <span id="protoBoxResult" role="status"></span></fieldset>
           <fieldset><legend>Session</legend><label><input type="checkbox" id="protoSupport"${state.support ? ' checked' : ''}> Show the support view (Diagnostics, and support detail on configuration errors). This is a prototype switch, not an application role.</label><button type="button" class="button" id="protoExpire">Expire the session now</button> <button type="button" class="button" data-proto-restart="connection-lost">Restart with the service unreachable at start-up</button> </fieldset>
           <fieldset><legend>Start-up access to ${escapeHtml(app() ? app().name : 'this application')}</legend><label>Restart as if this person were <select id="protoAccess"><option value="not-a-user">not a user of this application</option><option value="inactive">an inactive user of it</option><option value="no-role">a user of it with no role</option></select></label><button type="button" class="button" id="protoAccessRestart">Restart with this access</button><br>Changes only this window's copy of this application's user list. The other application is not affected.</fieldset>
-          <fieldset><legend>Another user</legend><button type="button" class="button" id="protoOther">Change the first order as another user</button> <span id="protoOtherDone" role="status"></span><br>The change shows on the Order register at its next refresh, marked Updated.</fieldset>
+          <fieldset><legend>Another user</legend><button type="button" class="button" id="protoOther">Change the first order you can see, as another user</button> <span id="protoOtherDone" role="status"></span><br>The change shows on the Order register at its next refresh, marked Updated.</fieldset>
           <fieldset><legend>Deep links</legend>#/&lt;application&gt;/&lt;screen&gt;[/&lt;record or node key&gt;] restores a screen. Add ?view=detached for the standalone route or ?view=print for the print document.<br>Prototype-only parameters: sim=&lt;mode&gt; arms a simulation (add at=startup to apply it to start-up, or when=after-load to arm it once the screen has loaded), support=1 switches on the support view, access=not-a-user|inactive|no-role restarts the addressed application with that start-up access, do=&lt;step&gt; plays one step after loading (refresh, edit-save, run, new, edit, filter, search, customise, export, about, help, tools, messages, diagnostics).</fieldset>
           <fieldset><legend>Sample data and definitions</legend><button type="button" class="button" id="protoShowJson">Show JSON</button> <button type="button" class="button" id="protoDownloadJson">Download JSON</button><pre id="protoJson" hidden tabindex="0"></pre></fieldset>
           <fieldset><legend>Stored preferences</legend><button type="button" class="button" id="protoResetPrefs">Clear my stored preferences</button> <span id="protoPrefsDone" role="status"></span></fieldset></div>` });
@@ -3332,7 +3370,7 @@
           messageBox({ title: 'Sample message: ' + set, severity: body.querySelector('#protoSeverity').value, buttons: set, modeless: body.querySelector('#protoModeless').checked, text: 'The first button is the default. Each button answers to its first letter, and Esc gives the cancelling answer.' }).then(result => { if (body.isConnected) body.querySelector('#protoBoxResult').textContent = 'Returned result: ' + result; });
         }
         if (e.target.id === 'protoOther') {
-          const row = (db.orders || [])[0];
+          const scope = rowScopeFor('orders'), row = (db.orders || []).find(r => !scope || scope.test(r));   // an order this person can see, so the change reaches them
           if (row) { otherUserChange(row, metadata.orders.fields, {}, 'updatedAt'); body.querySelector('#protoOtherDone').textContent = row.id + ' changed to version ' + row.version + '.'; }
         }
         if (e.target.id === 'protoShowJson') { const pre = body.querySelector('#protoJson'); pre.hidden = !pre.hidden; if (!pre.hidden) pre.textContent = snapshot(); }
@@ -3677,13 +3715,16 @@
       try { info = await api.session(); }
       catch (error) { startupFailed(error); return; }
       state.sessionCorrelation = info.correlationId;
+      if (!state.policiesApplied) { applyFieldPolicies(); state.policiesApplied = true; }
       const known = id => source.applications.some(a => a.id === id);
       const blockedReason = a => (info.applications.find(x => x.id === a.id) || { blocked: 'Not a user of this application' }).blocked;
       const startable = source.applications.filter(a => !blockedReason(a));
-      // With no address, the first application whose entry for this person is marked default opens; failing that, the first they can start.
-      const chosen = addressed || startable.find(a => entryIn(a).default === true) || startable[0] || source.applications[0];
+      // With no address, the application this person used last opens (a preference, design section 16); failing that, the first whose entry is marked default, then the first they can start.
+      const last = route.appId ? null : prefs.get(['lastApp'], null), lastApp = last && source.applications.find(a => a.id === last.id && !blockedReason(a));
+      const chosen = addressed || lastApp || startable.find(a => entryIn(a).default === true) || startable[0] || source.applications[0];
       if (blockedReason(chosen)) { startupBlocked(chosen, blockedReason(chosen), startable.filter(a => a !== chosen), info.correlationId); return; }
       state.appId = chosen.id;
+      if (p.view !== 'detached') prefs.set(['lastApp'], { id: chosen.id, name: chosen.name });
       state.view = p.view === 'detached' && route.screenId ? 'detached' : 'workspace';
       state.started = true;
       appContainer.inert = false;
@@ -3692,6 +3733,7 @@
       const late = p.when === 'after-load';
       if (p.sim && p.at !== 'startup' && !late) { sim.next = p.sim; renderProtoFlag(); }
       if (route.appId && !known(route.appId)) toast('The address did not match an application you can use, so your default application was opened.', 'info');
+      if (last && !lastApp) toast(`${last.name || 'The application you used last'} is no longer available to you, so your default application, ${chosen.name}, was opened.`, 'info');
       if (route.screenId && known(route.appId)) await openScreen(route.screenId, { subkey: route.subkey, focus: false });
       else if (!known(route.appId) && app().defaultScreen) await openScreen(app().defaultScreen, { focus: false });   // no address: the application's default screen
       else syncRoute(true);

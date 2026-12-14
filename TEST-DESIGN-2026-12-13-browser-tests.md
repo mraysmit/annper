@@ -214,6 +214,12 @@ Findings, to fix in the prototype before the tests that depend on them:
    reported". The test will expect a report.
 2. "Change the first order as another user" changes ORD-1042, outside Alex's
    EU scope. It should change an order Alex can see.
+3. Found while writing the change runs: the Workspace ignored the roles'
+   field policies (system design §15.6), so a field made unreadable for a
+   role still showed everywhere. The definitions the person receives now
+   leave out the fields they may not read, with the criteria and summaries
+   built on them, and mark read-only the fields they may not write; the
+   service stand-in leaves unreadable fields out of every row it returns.
 
 Decisions, made 13 December on the rule of design §16 that removed items are
 ignored and reported, never allowed to break a page:
@@ -223,5 +229,46 @@ ignored and reported, never allowed to break a page:
 2. When the last-used application is no longer available, the default
    application opens with a notice saying so.
 
-Neither is in the prototype yet; both are added before the tests that check
-them.
+Found by the Studio journeys, each fixed in the Studio prototype:
+
+4. At a window width of 1400 pixels or less, the Application, Version and
+   Signed in as selects had no accessible name: their labels were hidden
+   with `display:none`. They are now hidden visually only.
+5. The side-by-side comparison reported a list that went from empty to one
+   entry, such as a user's overrides, as "removed". An empty list is now
+   treated as absent, so only its new entries are reported, as added.
+6. A notice left from earlier covered the buttons of a tall dialog. Notices
+   already showing when a dialog opens now wait until it closes; notices
+   raised in the dialog stay on top.
+7. Every version in the version history had buttons with the same names
+   ("Retire", "Roll back to this version"). Each now names its version.
+8. The theme button did not say which theme was on. It is now a toggle,
+   "Dark theme", that reports whether it is pressed.
+
+Found in the Workspace while writing the change runs, and fixed: a shortcut
+to a removed screen stopped the Workspace starting. That defect came with
+decision 1's first version and never reached a commit.
+
+Findings 1 to 3 and decisions 1 and 2 are now in the Workspace prototype,
+each checked by a configuration-change run. Decision 2 needed the last
+application as a preference (system design §16 lists "last/default
+application"); the Workspace now keeps it and opens it at a start without an
+address.
+
+## 10. Corrections from writing the journeys
+
+Writing the Workspace journeys against the prototype corrected these points
+of section 4. The journeys test what the prototype does.
+
+| Journey | Section 4 said | The prototype does |
+|---|---|---|
+| W1 | Switching application keeps each application's open work | Switching closes the open screens, asking first about unsaved changes, and opens the other application's default screen |
+| W2 | — | "Open" on a refused start opens the other application at its home, not at a screen |
+| W3 | An order outside EU cannot be changed, and the refusal says why | Orders outside the person's row scope are not shown at all; that the service refuses them is a contract test (RT-15) |
+| W4 | Inventory: insert and edit a detail row | Detail rows are edited only; the screen has no insert |
+| W4 | Associations: add and remove members | Alex's role cannot remove a saved assignment; an unsaved one can be removed before saving |
+| W4 | Regions: expand, select, edit | The tree is read-only: expand, collapse, select and read the detail |
+| W5 | A refusal of the action | The simulated refusal applies to loads, refreshes and saves, not actions; W9 covers a refused save |
+| W5 | — | Removing execute from the role removes the Repricing screen, which grants nothing else |
+| S2 | A scheduled publication does not run if the scheduler has lost the role | It is cancelled when due, with a warning that says why |
+| S4 | Refusals of a self-administered or self-decided grant | The dialog opens; the refusal comes when it is submitted, and the dialog stays open |

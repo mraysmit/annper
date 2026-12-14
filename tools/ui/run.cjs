@@ -1,7 +1,7 @@
 'use strict';
 // Runs the user journeys against the two prototypes in Chrome.
 //
-//   ANNPER_BROWSER=<path to chrome or msedge> node tools/ui/run.cjs [--headed] [--workers <n>] [--only <text>] [--coverage]
+//   ANNPER_BROWSER=<path to chrome or msedge> node tools/ui/run.cjs [--headed] [--workers <n>] [--only <text>] [--coverage] [--steps]
 //
 // Without ANNPER_BROWSER the run reports itself skipped. Journeys live in tools/ui/harness/*.cjs (the harness's own
 // tests, run first) and tools/ui/journeys/*.cjs. Each module exports a function that declares journeys:
@@ -13,6 +13,7 @@
 //     });
 //     change('A removed grid field', { after: 'W3 Working the order register', file: 'workspace-sample.js',
 //       edit: config => { ... } }, async ({ open, step }) => { ... });
+//     change('No configuration', { after: ..., file: 'workspace-sample.js', remove: true }, ...);   // the file is deleted
 //   };
 //
 // A journey is one person's session: one browser context, one window. The 'return' pass runs the journey again in the
@@ -32,7 +33,7 @@ const prototypeDir = path.join(root, 'prototype');
 const PAGES = { workspace: 'annper-web-mockup.html', studio: 'annper-admin-mockup.html', fixture: null };
 const args = process.argv.slice(2);
 const option = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
-const headed = args.includes('--headed'), showCoverage = args.includes('--coverage');
+const headed = args.includes('--headed'), showCoverage = args.includes('--coverage'), showSteps = args.includes('--steps');
 const workers = Math.max(1, Number(option('--workers')) || 4), only = option('--only');
 
 const executable = process.env.ANNPER_BROWSER;
@@ -42,8 +43,8 @@ if (!fs.existsSync(executable)) { console.error('ANNPER_BROWSER does not name a 
 // ---- declarations ---------------------------------------------------------------------------------------------
 const journeys = [], changes = [];
 const declare = file => require(file)({
-  journey: (name, options, run) => journeys.push({ name, passes: options.passes || ['first'], run, file }),
-  change: (name, options, run) => changes.push({ name, ...options, run, file }),
+  journey: (name, options, run) => journeys.push({ name, passes: options.passes || ['first'], run, module: file }),
+  change: (name, options, run) => changes.push({ name, ...options, run, module: file }),
 });
 for (const dir of ['harness', 'journeys']) {
   const full = path.join(__dirname, dir);
@@ -57,7 +58,9 @@ for (const c of changes) if (!journeys.some(j => j.name === c.after)) throw new 
 function copyWithChange(change) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'annper-change-'));
   fs.cpSync(prototypeDir, dir, { recursive: true });
-  const file = path.join(dir, 'config', change.file), text = fs.readFileSync(file, 'utf8');
+  const file = path.join(dir, 'config', change.file);
+  if (change.remove) { fs.rmSync(file); return dir; }   // the file is missing from the folder
+  const text = fs.readFileSync(file, 'utf8');
   const match = text.match(/^(window\.[A-Z_]+ = )([\s\S]*);\r?\n?$/);
   if (!match) throw new Error(`${change.file} is not one assignment of a JSON value`);
   const config = JSON.parse(match[2]);
@@ -110,6 +113,7 @@ async function runPass(session, unit, visit, base) {
 function report(entry) {
   const failed = entry.steps.filter(s => !s.ok), label = `${entry.journey} — ${entry.visit}`;
   console.log(`${failed.length ? 'FAIL' : 'PASS'} ${label}: ${entry.steps.filter(s => s.ok).length} of ${entry.steps.length} steps (${(entry.ms / 1000).toFixed(1)} s)`);
+  if (showSteps) for (const s of entry.steps.filter(x => x.ok)) console.log(`     ✓ ${s.name} (${(s.ms / 1000).toFixed(1)} s)`);
   for (const s of failed) console.log(`     ✗ ${s.name}\n       ${s.error.split('\n').join('\n       ')}`);
 }
 
@@ -124,15 +128,17 @@ function report(entry) {
       try {
         for (const visit of unit.passes) report(await runPass(session, unit, visit, prototypeDir));
         for (const change of changes.filter(c => c.after === unit.name && (!only || unit.name.includes(only) || c.name.includes(only)))) {
-          const dir = copyWithChange(change);
+          let dir;
+          try { dir = copyWithChange(change); }
+          catch (error) { const entry = { journey: change.name, visit: 'changed configuration', steps: [{ name: '(making the changed copy)', ok: false, error: String(error.message) }], ms: 0 }; results.push(entry); report(entry); continue; }
           try { report(await runPass(session, change, 'changed configuration', dir)); }
           finally { fs.rmSync(dir, { recursive: true, force: true }); }
         }
       } finally { await session.close(); }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(workers, Math.max(1, queue.length)) }, worker));
-  await chrome.close();
+  try { await Promise.all(Array.from({ length: Math.min(workers, Math.max(1, queue.length)) }, worker)); }
+  finally { await chrome.close(); }
 
   // Coverage is a report that points at untested areas, not a target.
   for (const [which, file] of Object.entries(PAGES).filter(([, f]) => f)) {

@@ -121,16 +121,26 @@ which is where a reloading page gives its coverage.
 
 ### C. Tests
 
-- [ ] **C1. Write the journeys from A2,** one module per journey, against the
-  rules in section 3.
-- [ ] **C2. The returning-user pass** over the same journeys.
-- [ ] **C3. The configuration-change runs** from A4.
-- [ ] **C4. Workspace and Studio together** in one session, each working
+- [x] **C1. Write the journeys from A2,** one module per journey, against the
+  rules in section 3. W1 to W9 and S1 to S4 are in `tools/ui/journeys/`.
+- [x] **C2. The returning-user pass** over the same journeys. Every journey
+  runs it.
+- [x] **C3. The configuration-change runs** from A4. There are 23: every
+  case in the design's section 6, each protected capability in turn, and a
+  missing configuration file for each prototype.
+- [x] **C4. Workspace and Studio together** in one session, each working
   without disturbing the other's stored state. The two prototypes share no
   data, so agreement between their configurations, including item 8, stays
   with the contract tests.
-- [ ] **C5. Headed runs** show one window per worker, and a run is watchable
-  with `--workers 1`.
+- [x] **C5. Headed runs** show one window per worker, and a run is watchable
+  with `--workers 1`. Each session's window is held open by a first tab that
+  names it, so the window stays between passes.
+
+Stage C result, 14 December: 48 journey passes and 284 steps, all passing,
+in about 72 seconds with four workers, in each of three runs. Writing the
+journeys found eight prototype defects, all fixed (test design, section 9), and
+ten points where the design described something the prototype does not do
+(test design, section 10).
 
 ### D. Replace
 
