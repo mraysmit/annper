@@ -96,6 +96,27 @@ function test(name, fn) {
   try { fn(); passed++; console.log('PASS ' + name); }
   catch (error) { failed.push(name); console.log('FAIL ' + name + '\n  ' + String((error && error.message) || error).split('\n').join('\n  ')); }
 }
+
+// The configuration digests in tools/mockup-baseline.json record the data each configuration file holds. They proved
+// that moving the configuration out of the HTML changed nothing (13 December), and they still catch a change nobody
+// meant, such as a formatter rewriting a file. After a deliberate, reviewed change, record them again with
+// node tools/Test-Mockups.cjs --record-digests
+{
+  const crypto = require('node:crypto');
+  const canonical = value => Array.isArray(value) ? '[' + value.map(canonical).join(',') + ']'
+    : value && typeof value === 'object' ? '{' + Object.keys(value).sort().map(k => JSON.stringify(k) + ':' + canonical(value[k])).join(',') + '}'
+    : JSON.stringify(value);
+  const baselineFile = path.join(__dirname, 'mockup-baseline.json');
+  const digests = Object.fromEntries(Object.keys(configFiles).map(id => [id, crypto.createHash('sha256').update(canonical(json(id.startsWith('mock') ? runtime : admin, id))).digest('hex')]));
+  if (process.argv.includes('--record-digests')) {
+    fs.writeFileSync(baselineFile, JSON.stringify({ configuration: digests }, null, 1) + '\n');
+    console.log('Recorded the configuration digests in ' + path.relative(root, baselineFile));
+  }
+  const recorded = JSON.parse(fs.readFileSync(baselineFile, 'utf8')).configuration;
+  for (const id of Object.keys(configFiles)) test(`Configuration: config/${configFiles[id][0]} holds the data recorded for it`, () => {
+    assert.equal(digests[id], recorded[id], `config/${configFiles[id][0]} differs from its recorded digest; if the change was meant, record the digests again`);
+  });
+}
 function summary() {
   if (failed.length === 0) { console.log(`${passed} contract regressions passed; both HTML scripts and the three configuration files parse.`); return; }
   console.log(`${passed} contract regressions passed; ${failed.length} failed:`);
