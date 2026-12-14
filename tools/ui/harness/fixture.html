@@ -9,6 +9,9 @@
   #overlay { position: absolute; inset: 0; background: rgba(0, 0, 0, .3); }
   #drawer { transform: translateX(-400px); transition: transform 400ms linear; }
   #drawer.open { transform: none; }
+  #edge { display: inline-block; width: 12px; height: 40px; background: #888; cursor: col-resize; vertical-align: middle; }
+  @media (prefers-color-scheme: dark) { #scheme::after { content: 'dark'; } }
+  @media (prefers-color-scheme: light) { #scheme::after { content: 'light'; } }
 </style>
 </head>
 <body>
@@ -26,6 +29,11 @@
 <section><label><input type="checkbox" id="agree"> Agree</label></section>
 <section><button type="button" id="openDrawer">Open the drawer</button><div id="drawer"><button type="button" id="moving">Moving target</button> <span id="movingResult"></span></div></section>
 <section><button type="button" id="remember">Remember this visit</button> <span id="remembered"></span> <button type="button" id="reload">Reload</button></section>
+<section><span id="at"></span></section>
+<section><span id="twist" aria-hidden="true">▸</span> Branch <span id="twisted"></span></section>
+<section><button type="button" id="choose">Choose a file</button><input type="file" id="file" hidden> <span id="chosen"></span></section>
+<section><span id="edge" role="separator" aria-label="Resize" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="500" aria-valuenow="100" tabindex="0"></span></section>
+<section>Scheme: <span id="scheme"></span></section>
 <script>
   const $ = id => document.getElementById(id);
   const stamp = () => new Date().toISOString().slice(11, 19);
@@ -33,7 +41,8 @@
   $('saveLater').addEventListener('click', () => setTimeout(() => { $('saved').textContent = 'Saved at ' + stamp(); }, 400));
   let ticks = 0;
   setInterval(() => { ticks++; $('ticks').textContent = 'Ticks: ' + ticks; }, 1000);
-  $('openWindow').addEventListener('click', () => window.open(location.href.split('#')[0] + '#popup', 'fixturePopup', 'width=600,height=400'));
+  function openPopup() { window.open(location.href.split('#')[0] + '#popup', 'fixturePopup', 'width=600,height=400'); }
+  $('openWindow').addEventListener('click', openPopup);
   $('download').addEventListener('click', () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['Line one, with punctuation: a.b-c@d\n'], { type: 'text/plain' }));
@@ -50,6 +59,17 @@
   $('remembered').textContent = localStorage.getItem('fixture-visit') ? 'Remembered: ' + localStorage.getItem('fixture-visit') : 'Nothing remembered';
   function beforeReload() { location.reload(); }
   $('reload').addEventListener('click', beforeReload);
+  const showAddress = () => { $('at').textContent = location.hash && location.hash !== '#popup' ? 'At ' + location.hash : ''; };
+  addEventListener('hashchange', showAddress); showAddress();
+  $('twist').addEventListener('click', () => { $('twisted').textContent = 'Toggled'; });
+  $('choose').addEventListener('click', () => $('file').click());
+  $('file').addEventListener('change', async e => { const f = e.target.files[0]; $('chosen').textContent = 'Chose ' + f.name + ': ' + (await f.text()).trim(); });
+  $('edge').addEventListener('pointerdown', e => {
+    const start = e.clientX, from = Number($('edge').getAttribute('aria-valuenow'));
+    const move = m => $('edge').setAttribute('aria-valuenow', String(from + Math.round(m.clientX - start)));
+    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
+  });
 </script>
 </body>
 </html>

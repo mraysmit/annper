@@ -104,6 +104,60 @@ module.exports = ({ journey }) => {
     });
   });
 
+  journey('Harness: the browser, files and pointer', { passes: ['first'] }, async ({ open, step, ui, assert, session }) => {
+    const page = await open(fixture), $ = ui(page), url = pathToFileURL(fixture).href;
+    const ran = name => [...(session.chrome.coverage.get(coverageKey(url)) || new Map()).values()].some(f => f.name === name && f.run);
+
+    await step('opening a pop-up does not lose the coverage of what opened it', async () => {
+      const before = page.popups.length;
+      await $.role('button', 'Open window').click();
+      await (await page.nextPopup(before)).close();
+      await page.takeCoverage();
+      assert.ok(ran('openPopup'), 'openPopup is counted as run');
+    });
+
+    await step('an address after # is gone to, and Back and Forward follow the addresses', async () => {
+      await page.goto(url + '#one');
+      await $.text('At #one').is('visible');
+      await page.goto(url + '#two');
+      await $.text('At #two').is('visible');
+      await page.back();
+      await $.text('At #one').is('visible');
+      await page.forward();
+      await $.text('At #two').is('visible');
+    });
+
+    await step('decorative text is found only when asked for, and can be clicked', async () => {
+      assert.equal(await $.text('▸').count(), 0, 'hidden from assistive technology');
+      await $.text('▸', { decorative: true }).click();
+      await $.text('Toggled').is('visible');
+    });
+
+    await step('a file picked in the file chooser reaches the page', async () => {
+      const file = path.join(require('node:fs').mkdtempSync(path.join(require('node:os').tmpdir(), 'annper-harness-')), 'notes.txt');
+      require('node:fs').writeFileSync(file, 'hello, chooser');
+      await $.role('button', 'Choose a file').upload(file);
+      await $.text('Chose notes.txt: hello, chooser').is('visible');
+    });
+
+    await step('a drag moves a separator, and its value is read', async () => {
+      const edge = $.role('separator', 'Resize');
+      assert.equal((await edge.state()).value, 100);
+      await edge.drag(40, 0);
+      assert.equal((await edge.state()).value, 140);
+    });
+
+    await step('the system colour scheme is set, and media type with it', async () => {
+      await page.prefers('dark');
+      assert.equal(await page.eval("getComputedStyle(document.getElementById('scheme'), '::after').content"), '"dark"');
+      await page.media('print');
+      assert.equal(await page.eval("matchMedia('print').matches && matchMedia('(prefers-color-scheme: dark)').matches"), true, 'both apply at once');
+      await page.media('');
+      await page.prefers('light');
+      assert.equal(await page.eval("getComputedStyle(document.getElementById('scheme'), '::after').content"), '"light"');
+    });
+  });
+
   journey('Harness: coverage keys', { passes: ['first'] }, async ({ step, assert }) => {
     await step('a Windows drive letter in either case gives one key', async () => {
       assert.equal(coverageKey('file:///c:/a/b.html?x=1#/y'), 'file:///C:/a/b.html');

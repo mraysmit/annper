@@ -248,10 +248,13 @@ class Page {
     if (method === 'Debugger.paused') this.pendingCoverage = (params.reason === 'EventListener' ? this.takeCoverage().catch(() => {}) : Promise.resolve()).then(() => this.send('Debugger.resume').catch(() => {}));
     this.listeners.slice().forEach(listener => listener(method, params));
   }
-  // A pop-up is held before its first script runs, so it gets the test clock at its opener's time.
+  // A pop-up is held before its first script runs, so it gets the test clock at its opener's time. It shares its
+  // opener's renderer, where starting coverage resets the counts, so the opener's counts are taken first: otherwise
+  // what ran to open the window (Detach) would never be counted.
   async attachPopup({ sessionId, targetInfo }) {
     const popup = new Page(this.session, sessionId, targetInfo.targetId, { popup: true, opener: this });
     this.popups.push(popup);
+    await this.takeCoverage();
     await popup.prepare({ width: 1100, height: 800, start: await this.session.now(), waiting: true });
   }
   async prepare({ width, height, start, waiting = false }) {
@@ -283,11 +286,30 @@ class Page {
     try { this.chrome.mergeCoverage((await this.send('Profiler.takePreciseCoverage')).result); }
     catch (error) { if (!/session|target|closed|not found/i.test(error.message)) throw error; }
   }
+  // An address typed into the browser. One that differs only after the # stays in the same document, which has no
+  // load event: either way, it waits until the browser has gone there.
   async goto(url) {
     await this.takeCoverage();
-    const loaded = this.waitForEvent('Page.loadEventFired');
+    const arrived = this.arrival();
     await this.send('Page.navigate', { url });
-    await loaded;
+    await arrived;
+  }
+  arrival() {
+    const loaded = this.waitForEvent('Page.loadEventFired'), within = this.waitForEvent('Page.navigatedWithinDocument');
+    loaded.catch(() => {}); within.catch(() => {});
+    return Promise.race([loaded, within]);
+  }
+  // The browser's Back and Forward buttons.
+  async back() { await this.history(-1); }
+  async forward() { await this.history(1); }
+  async history(delta) {
+    await this.takeCoverage();
+    const { currentIndex, entries } = await this.send('Page.getNavigationHistory');
+    const entry = entries[currentIndex + delta];
+    if (!entry) throw new Error(`There is no ${delta < 0 ? 'previous' : 'next'} page in this tab's history`);
+    const arrived = this.arrival();
+    await this.send('Page.navigateToHistoryEntry', { entryId: entry.id });
+    await arrived;
   }
   // The browser's Reload, as a person presses it. The page's beforeunload pause gives its coverage first.
   async reload() {
@@ -333,8 +355,19 @@ class Page {
   }
   // Text typed key by key, as a person types it.
   async type(text) { await this.takeCoverage(); for (const ch of text) await this.key(ch === ' ' ? 'Space' : ch); }
+  // Presses at (x, y), moves by (dx, dy) in steps, and releases, as a person drags with the pointer.
+  async mouseDrag(x, y, dx, dy, steps = 4) {
+    await this.takeCoverage();
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+    for (let i = 1; i <= steps; i++) await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + dx * i / steps, y: y + dy * i / steps, button: 'left', buttons: 1 });
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + dx, y: y + dy, button: 'left', buttons: 0, clickCount: 1 });
+  }
   async resize(width, height) { await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }); }
-  async media(type) { await this.send('Emulation.setEmulatedMedia', { media: type || '' }); }
+  // The media type (print or screen) and the system's colour scheme (light, dark, or '' for no preference).
+  async media(type) { this.mediaType = type || ''; await this.emulateMedia(); }
+  async prefers(scheme) { this.scheme = scheme || ''; await this.emulateMedia(); }
+  emulateMedia() { return this.send('Emulation.setEmulatedMedia', { media: this.mediaType || '', features: [{ name: 'prefers-color-scheme', value: this.scheme || '' }] }); }
   async screenshot(file) { const { data } = await this.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(file, Buffer.from(data, 'base64')); }
   async close() {
     if (this.closed) return;

@@ -46,7 +46,8 @@ class Locator {
   get index() { const last = this.steps[this.steps.length - 1]; return last && last.index !== undefined ? last.index : null; }
   role(role, name, options = {}) { return new Locator(this.page, [...this.steps, { kind: 'role', role, name, ...options }]); }
   label(label) { return new Locator(this.page, [...this.steps, { kind: 'label', name: label }]); }
-  text(text) { return new Locator(this.page, [...this.steps, { kind: 'text', text }]); }
+  // `decorative` also finds text hidden from assistive technology, such as a ▸ a sighted person clicks.
+  text(text, { decorative = false } = {}) { return new Locator(this.page, [...this.steps, { kind: 'text', text, decorative }]); }
   dialog(name) { return this.role('dialog', name); }
   // The index-th match (from 0) of the last step; later steps search within it.
   nth(index) { return new Locator(this.page, [...this.steps.slice(0, -1), { ...this.steps[this.steps.length - 1], index }]); }
@@ -59,7 +60,7 @@ class Locator {
   // ---- resolution -------------------------------------------------------------------------------------------
   async root() { const { root } = await this.page.send('DOM.getDocument', { depth: 0 }); return root.backendNodeId; }
   async find(step, scope) {
-    if (step.kind === 'text') return this.findText(step.text, scope);
+    if (step.kind === 'text') return this.findText(step.text, scope, step.decorative);
     const query = { backendNodeId: scope };
     if (step.kind === 'role') query.role = step.role;
     if (typeof step.name === 'string') query.accessibleName = norm(step.name);
@@ -72,13 +73,13 @@ class Locator {
     for (const f of found) if (matches(step.text, await this.call(f.id, 'function () { return this.innerText ?? this.textContent; }'))) kept.push(f);
     return kept;
   }
-  async findText(text, scope) {
+  async findText(text, scope, decorative = false) {
     const { object } = await this.page.send('DOM.resolveNode', { backendNodeId: scope });
-    const { result } = await this.page.send('Runtime.callFunctionOn', { objectId: object.objectId, returnByValue: false, arguments: [{ value: text instanceof RegExp ? { source: text.source, flags: text.flags } : { exact: norm(text) } }],
+    const { result } = await this.page.send('Runtime.callFunctionOn', { objectId: object.objectId, returnByValue: false, arguments: [{ value: text instanceof RegExp ? { source: text.source, flags: text.flags, decorative } : { exact: norm(text), decorative } }],
       functionDeclaration: `function (want) {
         const norm = s => s.replace(/\\s+/g, ' ').trim(), re = want.source !== undefined ? new RegExp(want.source, want.flags) : null;
         const hit = el => { const t = norm(el.innerText || ''); return re ? re.test(t) : t === want.exact; };
-        const seen = el => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !el.closest('[inert],[aria-hidden="true"]');
+        const seen = el => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !el.closest(want.decorative ? '[inert]' : '[inert],[aria-hidden="true"]');
         const all = [...(this.nodeType === 9 ? this.body : this).querySelectorAll('*')].filter(el => seen(el) && hit(el));
         return all.filter(el => ![...el.children].some(child => all.includes(child)));
       }` });
@@ -190,6 +191,23 @@ class Locator {
     for (let i = 0; i < Math.abs(want.index - want.current); i++) await this.page.press(key);
     await this.after();
   }
+  // Drags the element by (dx, dy) with the pointer.
+  async drag(dx, dy, options) {
+    const at = await this.reachable(options?.within);
+    await this.page.mouseDrag(at.x, at.y, dx, dy);
+    await this.after();
+  }
+  // Presses the control, and picks the files in the file chooser it opens.
+  async upload(files, options) {
+    await this.page.send('Page.setInterceptFileChooserDialog', { enabled: true });
+    try {
+      const opened = this.page.waitForEvent('Page.fileChooserOpened');
+      await this.click(options);
+      const { backendNodeId } = await opened;
+      await this.page.send('DOM.setFileInputFiles', { files: [].concat(files), backendNodeId });
+    } finally { await this.page.send('Page.setInterceptFileChooserDialog', { enabled: false }); }
+    await this.after();
+  }
   async check(options) { if (!(await this.state()).checked) await this.click(options); }
   async uncheck(options) { if ((await this.state()).checked) await this.click(options); }
 
@@ -203,7 +221,7 @@ class Locator {
     const f = await this.resolved(within), n = f.node || await this.node(f.id), checked = prop(n, 'checked');
     return { name: norm(n.name?.value), role: n.role?.value, enabled: !prop(n, 'disabled'), checked: checked === true || checked === 'true', mixed: checked === 'mixed',
       expanded: prop(n, 'expanded'), selected: prop(n, 'selected'), focused: !!prop(n, 'focused'), invalid: prop(n, 'invalid'), required: !!prop(n, 'required'), readonly: !!prop(n, 'readonly'),
-      description: norm(n.description?.value) };
+      description: norm(n.description?.value), value: n.value?.value };
   }
   // The texts of a select's options, as the person sees them listed.
   async options(within) { const f = await this.resolved(within); return this.call(f.id, 'function () { return [...this.options].map(o => o.text.replace(/\\s+/g, " ").trim()); }'); }
