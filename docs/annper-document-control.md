@@ -1,7 +1,7 @@
 # annper Document Control
 
-**Version:** 0.13\
-**Date:** 2026-11-24\
+**Version:** 0.18\
+**Date:** 2026-12-19\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Document authority, versions, evidence, traceability, and approvals
@@ -54,11 +54,11 @@ functional specification and migration-master gates define completeness.
 
 | Document | Version/status | Owner | Required baseline approval |
 |---|---|---|---|
-| Functional specification | 0.14 / controlled working baseline | Product/domain owner | Product, legacy technical, security, test/quality |
-| Modern web system design | 0.13 / controlled working baseline | Migration technical lead | Product, security, database, operations, UI/workflow, test/quality |
-| Migration master | 0.16 / controlled working baseline | Migration technical lead | Product, security, database, operations, legacy technical, test/quality |
-| Architecture decision records | 0.2 / controlled working baseline | Migration technical lead | Owners named by each ADR |
-| Document control | 0.13 / controlled working baseline | Test/quality owner | Owners of linked evidence and tests |
+| Functional specification | 0.19 / controlled working baseline | Product/domain owner | Product, legacy technical, security, test/quality |
+| Modern web system design | 0.17 / controlled working baseline | Migration technical lead | Product, security, database, operations, UI/workflow, test/quality |
+| Migration master | 0.21 / controlled working baseline | Migration technical lead | Product, security, database, operations, legacy technical, test/quality |
+| Architecture decision records | 0.3 / controlled working baseline | Migration technical lead | Owners named by each ADR |
+| Document control | 0.18 / controlled working baseline | Test/quality owner | Owners of linked evidence and tests |
 
 ### 3.1 Derived and working artifacts
 
@@ -95,6 +95,10 @@ evidence about the captured copy, never as a build dependency.
   change-history row must agree.
 - Functional, NFR, defect, or design-verification changes require regeneration
   of `annper-requirements-traceability.md`.
+- For a feature change, record the user-visible outcome in the functional
+  specification and the interaction, failure and recovery paths in the system
+  design. Link the change to stable IDs and reproducible tests in the same
+  review. Separate observed prototype results from pending product decisions.
 - Defect decisions remain in functional specification section 31 so generation
   cannot discard them.
 - Superseded versions are not copied into the live documents. Git history is
@@ -112,6 +116,11 @@ last present at commit `bb1991a`.
 | 2026-10-11 | Design 0.11; master 0.14; control 0.11 | Clarified rollback of application roles/users and registered D-024 environment promotion | Controlled working baselines |
 | 2026-10-12 | Functional 0.13; design 0.12; master 0.15; ADRs 0.1; control 0.12 | Reduced the master and document control to their governing purposes; separated condensed ADRs; moved the generated traceability matrix to its own artifact; corrected stale status and links; changed no product behavior or architecture decision | Controlled working baselines |
 | 2026-11-24 | Functional 0.14; design 0.13; master 0.16; ADRs 0.2; control 0.13 | Renamed the product from GDFramework to annper (annper Workspace and annper Studio) and the controlled files to `annper-*.md`; restored this document, which the rename had removed; corrected the delivery phases that the generated traceability assigns to NFR, acceptance-scenario, and D-020-excluded rows to match the quality gates; changed no product behavior or architecture decision | Controlled working baselines |
+| 2026-12-19 | Functional 0.15, design 0.13, master 0.17, ADRs 0.3, control 0.14 | Reverified the 300-file snapshot, proposed component references for D-009, resolved FR-TOOL-007 from source and proposed new risk review dates. | D-009 and baseline approvals pending |
+| 2026-12-19 | Functional 0.16, design 0.14, master 0.18, ADRs 0.3, control 0.15 | Added web usability cases, documented conflict and release safeguards and compact layouts, clarified WDES-019 and linked prototype findings to tests. | Working changes pending owner review. D-015 approval model and Gate A remain open. |
+| 2026-12-19 | Functional 0.17, design 0.15, master 0.19, ADRs 0.3, control 0.16 | Clarified accessible controls, keyboard and motion behavior and the prototype-only automatic demo. | Desktop screen-reader verification and owner approval pending. |
+| 2026-12-19 | Functional 0.18, design 0.16, master 0.20, ADRs 0.3, control 0.17 | Replaced timed screen changes in the prototype demo with visible actions, result checks and manual playback. | Working baseline. Owner review and spoken feedback checks remain open. |
+| 2026-12-19 | Functional 0.19, design 0.17, master 0.21, ADRs 0.3, control 0.18 | Made the automatic demo a browser journey over the normal interfaces. Retained the earlier HTML player for reference. | Working baseline. No change to publication authority. |
 
 ## 7. Approval record
 
