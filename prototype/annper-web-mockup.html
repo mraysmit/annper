@@ -99,6 +99,7 @@
     .global-commands { display: flex; align-items: center; gap: 2px; }
     .shell-button { min-height: 36px; border: 1px solid transparent; background: transparent; border-radius: 8px; padding: 0 9px; display: inline-flex; align-items: center; gap: 6px; position: relative; white-space: nowrap; }
     .shell-button:hover { background: var(--surface-3); border-color: var(--line-strong); }
+    .shell-button .glyph::before, .brand-mark::before { content: attr(data-mark); }
     .shell-button .glyph { width: 18px; text-align: center; }
     .count-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 10px; display: inline-grid; place-items: center; background: var(--danger); color: var(--on-danger); font-size: 10px; font-weight: 700; }
     .user-button { display: flex; gap: 9px; align-items: center; background: transparent; border: 1px solid transparent; padding: 3px 8px; border-radius: 8px; min-height: 36px; }
@@ -515,6 +516,40 @@
     @media (max-width: 430px) {
       .stats { grid-template-columns: 1fr; }
     }
+    .grid-summary-toggle { display: none; }
+    .grid-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+    .grid-filters:not(:empty) { margin-bottom: 8px; }
+    .grid-filters button { overflow-wrap: anywhere; white-space: normal; max-width: 100%; }
+    [data-scroll="grid"] { scroll-padding-top: 48px; scroll-padding-left: 110px; }
+    [data-scroll="grid"] .key-column { position: sticky; left: 0; z-index: 1; background: inherit; }
+    [data-scroll="grid"] thead .key-column { z-index: 3; background: var(--surface-2); }
+    .grid-skip { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+    .grid-skip:focus { position: static; clip-path: none; width: auto; height: auto; }
+    .lookup-wrap { grid-template-columns: minmax(0,1fr) auto; }
+    .lookup-wrap input { min-width: 0; }
+    .lookup-button { padding: 0 8px; white-space: normal; overflow-wrap: anywhere; max-width: 145px; }
+    @media (max-height: 650px), (max-width: 760px) {
+      .grid-summary-toggle { display: inline-flex; margin-bottom: 5px; }
+      .grid-summary-toggle[aria-expanded="false"] + .stats { display: none; }
+      .screen:has([data-scroll="grid"]) .toolbar { margin-bottom: 6px; padding: 4px; }
+      .screen:has([data-scroll="grid"]) .screen-status { margin: 0 0 5px; }
+      .screen:has([data-scroll="grid"]) .screen-heading { margin-bottom: 5px; }
+      .screen:has([data-scroll="grid"]) .panel-head { min-height: 32px; padding: 5px 10px; }
+      [data-scroll="grid"] th, [data-scroll="grid"] td { padding: 6px 8px; }
+      .tool-button[data-command="MoreGrid"] .label-text, .tool-button[data-command="Filter"] .label-text { display: inline; }
+    }
+    @media (max-height: 650px) and (max-width: 980px) {
+      .brand-copy, .user-copy { display: none; }
+      .screen-host { padding: 8px; }
+    }
+    @media (max-height: 460px) {
+      :root { --header-h: 46px; --tabs-h: 36px; }
+      .topbar { padding-block: 4px; }
+      .screen:has([data-scroll="grid"]) .screen-heading p { display: none; }
+      .screen:has([data-scroll="grid"]) .screen-status { float: right; }
+      .screen:has([data-scroll="grid"]) .panel { clear: both; }
+      [data-scroll="grid"] td { white-space: nowrap; }
+    }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
     }
@@ -545,8 +580,8 @@
     <header class="topbar" id="topbar">
       <button class="icon-button hidden" id="navToggle" type="button" data-command="ToggleNav" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">☰</button>
       <button class="brand" id="homeButton" type="button" data-command="Home" aria-label="annper Workspace home" title="Workspace home">
-        <span class="brand-mark" aria-hidden="true">a</span>
-        <span class="brand-copy"><strong>annper Workspace</strong><span id="brandSub"></span></span>
+        <span class="brand-mark" aria-hidden="true" data-mark="a"></span>
+        <span class="brand-copy"><strong>annper Workspace</strong> <span id="brandSub"></span></span>
       </button>
       <div class="app-picker"><label class="sr-only" for="appSelect">Switch application</label><select id="appSelect" title="Switch application"></select></div>
       <span class="detached-tag hidden" id="detachedTag">Separate window</span>
@@ -620,6 +655,8 @@
     'use strict';
 
     if (window.annperUnsupported) return;
+    // A preview is a visual illustration. Keep keyboard focus in the outer demo controls.
+    if (window.self !== window.top && location.search === '?preview=1') document.documentElement.inert = true;
     if (!window.ANNPER_WORKSPACE_SAMPLE) {
       window.annperStarted = true;   // this message replaces the generic "could not start" one
       document.getElementById('splashLine').style.display = 'none';
@@ -1068,9 +1105,10 @@
     // ---------------------------------------------------------------------------------------------
     const prefs = (() => {
       const KEY = 'annper-workspace-preference-service';
+      const preview = location.search === '?preview=1' || location.search === '?example=1';
       let store = {};
-      try { const raw = JSON.parse(localStorage.getItem(KEY) || '{}'); if (raw && typeof raw === 'object' && !Array.isArray(raw)) store = raw; } catch (error) { store = {}; }
-      const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (error) { /* store unavailable: preferences last for this page only */ } };
+      if (!preview) try { const raw = JSON.parse(localStorage.getItem(KEY) || '{}'); if (raw && typeof raw === 'object' && !Array.isArray(raw)) store = raw; } catch (error) { store = {}; }
+      const persist = () => { if (preview) return; try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (error) { /* store unavailable: preferences last for this page only */ } };
       const mine = create => { const id = session.subject || 'anonymous'; if (create && (!store[id] || typeof store[id] !== 'object')) store[id] = {}; return store[id]; };
       return {
         get(path, fallback) {
@@ -1274,7 +1312,9 @@
       el.innerHTML = items.map(item => item === '-' ? '<hr role="separator">' : `<button type="button" role="menuitem" tabindex="-1" data-command="${item.command}" ${item.scope ? `data-scope="${item.scope}"` : ''}><span aria-hidden="true">${item.glyph || ''}</span><span>${escapeHtml(item.label)}</span></button>`).join('');
       document.getElementById('menuLayer').appendChild(el);
       const box = anchor.getBoundingClientRect();
-      el.style.top = Math.round(box.bottom + 6) + 'px';
+      el.style.maxHeight = 'calc(100vh - 16px)';
+      el.style.overflowY = 'auto';
+      el.style.top = Math.max(8, Math.min(Math.round(box.bottom + 6), window.innerHeight - el.offsetHeight - 8)) + 'px';
       el.style.right = Math.max(8, Math.round(window.innerWidth - box.right)) + 'px';
       anchor.setAttribute('aria-expanded', 'true');
       openMenuState = { anchor, el };
@@ -1291,9 +1331,13 @@
       const key = tab ? tab.key : ref;
       return state.screens[key] ||= { life: 'loading', rows: [], dirty: false, saving: false, selected: new Set(), changed: new Set(), criteria: {}, sort: [], group: '', page: 0, index: 0, isNew: false, drafts: {}, stockDrafts: {}, rowErrors: {}, problems: [], seq: 0 };
     }
+    function clearRetryStatus(s) {
+      if (s.retryStatus && state.screens[state.activeTab] === s) setStatus('Ready');
+      s.retryStatus = '';
+    }
     function discardDraft(ref) {
       const s = screenState(ref);
-      s.drafts = {}; s.stockDrafts = {}; s.rowErrors = {}; s.problems = []; s.edit = null; s.linkDraft = null; s.conflict = null;
+      clearRetryStatus(s); s.drafts = {}; s.stockDrafts = {}; s.rowErrors = {}; s.problems = []; s.edit = null; s.linkDraft = null; s.conflict = null;
       s.dirty = false; s.isNew = false; s.requestKey = null;
       renderTabs();
     }
@@ -1358,7 +1402,7 @@
       switch (key) {
         case 'New': st.visible = may(def, 'insert'); break;
         case 'Edit': st.visible = may(def, 'update'); if (selected !== 1) off('Select one row to edit.'); break;
-        case 'Save': st.visible = may(def, 'save'); if (!s.dirty) off('There are no changes to save.'); break;
+        case 'Save': st.visible = may(def, 'save'); if (s.conflict) off('Resolve the conflict before saving.'); else if (!s.dirty) off('There are no changes to save.'); break;
         case 'Delete':
           st.visible = may(def, 'delete');
           if (def.type === 'grid' ? selected < 1 : !currentRecord(def, s)) off(def.type === 'grid' ? 'Select at least one row to delete.' : 'There is no saved record to delete.');
@@ -1384,13 +1428,18 @@
       if (['New', 'Edit', 'Save', 'Delete', 'Run'].includes(key) && s.unknown) off('Unavailable until the outcome of the last save is known.');
       return st;
     }
+    const compactGrid = matchMedia('(max-height: 650px), (max-width: 760px)');
+    const secondaryGridCommands = ['GroupBy', 'Excel', 'Printer', 'Detach', 'Dock'];
+    compactGrid.addEventListener('change', () => { closeMenu(false); refreshChrome(); });
     function toolbarHtml(tab, def, s) {
       const keys = (def.commands || []).map(k => (k === 'Detach' && state.view === 'detached' ? 'Dock' : k));
       const primary = { grid: 'New', field: 'Save', masterDetail: 'Save', junction: 'Save', action: 'Run' }[def.type];
-      let tabStop = true;
+      const compact = def.type === 'grid' && compactGrid.matches;
+      let tabStop = true, more = false;
       const buttons = keys.map(key => {
         const command = commands[key], st = command ? commandState(key, tab, def, s) : { visible: false };
         if (!st.visible) return '';
+        if (compact && secondaryGridCommands.includes(key)) { if (!st.disabled) more = true; return ''; }
         const filters = key === 'Filter' ? activeCriteria(def, s).length : 0;
         const label = key === 'Save' && s.saving ? 'Saving…' : filters ? `${command.label} (${filters} active)` : command.label;
         const tip = st.reason || command.label + (command.shortcut ? ' (' + command.shortcut + ')' : '');
@@ -1399,7 +1448,7 @@
       }).join('');
       const busy = s.life === 'refreshing' ? '<span class="busy-note" role="status"><span class="spinner" aria-hidden="true"></span>Refreshing…</span>' : s.saving ? '<span class="busy-note" role="status"><span class="spinner" aria-hidden="true"></span>Saving…</span>' : '';
       const status = busy + autoRefreshHtml(tab, def, s);
-      return `<div class="toolbar" role="toolbar" aria-label="${escapeHtml(def.caption)} commands">${buttons}</div>${status ? `<div class="screen-status">${status}</div>` : ''}`;
+      return `<div class="toolbar" role="toolbar" aria-label="${escapeHtml(def.caption)} commands">${buttons}${more ? '<button type="button" class="tool-button" data-command="MoreGrid" data-fk="tool:more" aria-haspopup="menu" aria-expanded="false" tabindex="' + (tabStop ? 0 : -1) + '">More</button>' : ''}</div>${status ? `<div class="screen-status">${status}</div>` : ''}`;
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1412,6 +1461,7 @@
       document.getElementById('sidebarApp').textContent = a ? a.name : '';
       document.getElementById('sidebarVersion').textContent = a ? 'Version ' + a.version : '';
       document.getElementById('brandSub').textContent = a ? a.name : '';
+      document.getElementById('homeButton').setAttribute('aria-label', a ? `annper Workspace ${a.name} home` : 'annper Workspace home');
     }
     function unreadCount() { return visibleMessages().filter(m => !m.read).length; }
     function renderGlobalCommands() {
@@ -1420,12 +1470,12 @@
       keepFocus(document.getElementById('globalCommands'), () => {
         document.getElementById('globalCommands').innerHTML = keys.map(([key, overflow]) => {
           const command = commands[key];
-          const name = key === 'Messages' ? `Messages, ${unread} unread` : key === 'Theme' ? `Theme: switch to ${document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'}` : command.label;
-          return `<button type="button" class="shell-button${overflow ? ' overflowable' : ''}" data-command="${key}" data-scope="shell" data-fk="shell:${key}" aria-label="${escapeHtml(name)}" title="${escapeHtml(name)}"><span class="glyph" aria-hidden="true">${iconMap[key]}</span><span class="cmd-label">${escapeHtml(command.label)}</span>${key === 'Messages' && unread ? `<span class="count-badge" aria-hidden="true">${unread}</span>` : ''}</button>`;
+          const name = key === 'Messages' ? `Messages ${unread} unread` : key === 'Theme' ? `Theme: switch to ${document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'}` : command.label;
+          return `<button type="button" class="shell-button${overflow ? ' overflowable' : ''}" data-command="${key}" data-scope="shell" data-fk="shell:${key}" aria-label="${escapeHtml(name)}" title="${escapeHtml(name)}"><span class="glyph" aria-hidden="true" data-mark="${escapeHtml(iconMap[key])}"></span> <span class="cmd-label">${escapeHtml(command.label)}</span> ${key === 'Messages' && unread ? `<span class="count-badge" aria-hidden="true">${unread}</span>` : ''}</button>`;
         }).join('');
       });
-      document.getElementById('userButton').innerHTML = `<span class="avatar" aria-hidden="true">${escapeHtml(session.initials)}</span><span class="user-copy"><strong>${escapeHtml(session.displayName)}</strong><span>${escapeHtml(roleNames().join(' · '))}</span></span><span aria-hidden="true">▾</span>`;
-      document.getElementById('userButton').setAttribute('aria-label', 'User menu for ' + session.displayName);
+      document.getElementById('userButton').innerHTML = `<span class="avatar" aria-hidden="true">${escapeHtml(session.initials)}</span> <span class="user-copy"><strong>${escapeHtml(session.displayName)}</strong> <span>${escapeHtml(roleNames().join(' · '))}</span></span><span aria-hidden="true">▾</span>`;
+      document.getElementById('userButton').setAttribute('aria-label', `User menu for ${session.initials} ${session.displayName} ${roleNames().join(' · ')}`);
     }
     function renderConnection() {
       const lost = state.connection !== 'online', chip = document.getElementById('connState'), overlay = document.getElementById('unreachable');
@@ -1579,6 +1629,7 @@
       if (options.parameters) s.parameters = options.parameters;
       state.activeTab = key;
       closeNavDrawer(); renderAll();
+      setStatus('Ready');
       if (options.focus !== false) hostEl.focus({ preventScroll: true });
       syncRoute();
       await loadScreen(key);
@@ -1590,6 +1641,7 @@
       state.activeTab = key;
       const s = screenState(key);
       closeNavDrawer(); renderAll();
+      setStatus(s.unknown ? 'Outcome not yet known' : s.retryStatus || (s.conflict ? 'Resolve the conflict before saving.' : 'Ready'));
       if (options.focus === 'host') hostEl.focus({ preventScroll: true });
       if (options.subkey && String(options.subkey) !== String(s.subkey || '') && s.life === 'ready') await selectSubkey(key, options.subkey);
       syncRoute();
@@ -1649,6 +1701,7 @@
       const tab = tabByKey(key), def = tab ? metadata[tab.screenId] : null, s = state.screens[key];
       if (!def || !s) return 'This screen cannot be saved.';
       if (!may(def, 'save')) return 'Your role cannot save changes on this screen.';
+      if (s.edit?.conflict || s.conflict) return 'Resolve the conflict before saving.';
       if (s.unknown) return 'The outcome of the last save is still unknown.';
       if (s.withdrawn) return 'This screen has been withdrawn, so Save is unavailable.';
       if (state.connection !== 'online') return 'The service cannot be reached.';
@@ -1749,14 +1802,42 @@
     function banner(kind, icon, title, bodyHtml, actionsHtml) {
       return `<div class="banner ${kind}" role="${kind === 'info' ? 'status' : 'alert'}"><span class="banner-icon" aria-hidden="true">${icon}</span><div><h2>${escapeHtml(title)}</h2>${bodyHtml}${actionsHtml ? `<div class="banner-actions">${actionsHtml}</div>` : ''}</div></div>`;
     }
+    // Compare only the editable fields in this screen's authorized definition.
+    function reconcileFields(fields, base, draft, current) {
+      const values = { ...current }, collisions = [];
+      for (const f of fields) {
+        const id = f.id;
+        if (!Object.hasOwn(draft, id) || sameValue(draft[id], base[id])) continue;
+        if (!sameValue(current[id], base[id]) && !sameValue(current[id], draft[id])) collisions.push(f);
+        values[id] = draft[id];
+      }
+      return { values, collisions };
+    }
+    async function reviewDraft(def, conflict, draft) {
+      const { base, current } = conflict;
+      const { values, collisions } = reconcileFields(editableFields(def), base, draft, current);
+      for (const f of collisions) {
+        const show = row => escapeHtml(displayText(f, row) || 'empty');
+        const pick = await messageBox({ title: 'Review ' + f.label, severity: 'warning', defaultButton: 'cancel',
+          html: `<p>Both of you changed this field. Choose a value for your draft. Nothing will be saved yet.</p><dl><dt>Original</dt><dd>${show(base)}</dd><dt>Latest</dt><dd>${show(current)}</dd><dt>Yours</dt><dd>${show(draft)}</dd></dl>`,
+          buttons: [['latest', 'Use latest'], ['mine', 'Use mine'], ['cancel', 'Cancel']] });
+        if (pick === 'cancel') return null;
+        if (pick === 'latest') values[f.id] = current[f.id];
+      }
+      return values;
+    }
     function conflictHtml(conflict, def) {
       const fields = def.fields || def.detailFields || [];
       const changed = conflict.current && conflict.base ? fields.filter(f => !f.computed && JSON.stringify(conflict.current[f.id]) !== JSON.stringify(conflict.base[f.id])) : [];
       const list = changed.length ? `<p>Changed by someone else: ${changed.map(f => `<strong>${escapeHtml(f.label)}</strong> is now ${escapeHtml(displayText(f, conflict.current) || 'empty')}`).join('; ')}.</p>` : '';
       const missing = conflict.reason === 'missing';
+      const single = !!conflict.base;
+      const actions = missing ? '' : '<button type="button" class="button primary" data-command="ConflictKeep" data-fk="conflict:keep">Keep editing</button>';
+      const discard = !missing && single ? 'Discard my changes and reload' : 'Discard';
       return banner('error', '!', missing ? 'This record no longer exists' : 'Someone else changed this record',
-        `<p>${missing ? 'It was removed after you opened it, so your changes could not be saved.' : 'It was changed after you opened it. Your changes have not been saved and nothing has been overwritten.'}</p>${list}${conflict.rebased ? '<p><strong>You are now editing over the newer version.</strong> Saving again replaces the other change with yours.</p>' : ''}`,
-        conflict.rebased ? '' : `${missing ? '' : '<button type="button" class="button primary" data-command="ConflictReload" data-fk="conflict:reload">Reload</button><button type="button" class="button" data-command="ConflictKeep" data-fk="conflict:keep">Keep editing</button>'}<button type="button" class="button" data-command="ConflictDiscard" data-fk="conflict:discard">Discard</button>`);
+        `<p>${missing ? 'It was removed after you opened it, so your changes could not be saved.' : 'It was changed after you opened it. Your changes have not been saved and nothing has been overwritten.'}</p>${list}${single && !missing ? '<p>Keep editing retains newer values for fields you left alone. You can review any field you both changed before saving.</p>' : ''}`,
+        actions + (!single && !missing ? '<button type="button" class="button" data-command="ConflictReload">Reload</button>' : '') +
+        `<button type="button" class="button" data-command="${single && !missing ? 'ConflictReload' : 'ConflictDiscard'}" data-fk="conflict:discard">${discard}</button>`);
     }
     function bannersHtml(tab, def, s) {
       const parts = [];
@@ -1886,7 +1967,9 @@
       if (field.type === 'subscreen') return `<div class="field"><span class="field-label">${label}</span><button type="button" class="button" data-command="Subscreen" data-arg="${field.id}" data-fk="sub:${id}" aria-haspopup="dialog"${ctx.disabled ? ' disabled' : ''}>${escapeHtml(field.caption || 'Open')}…</button>${field.help ? `<div class="field-help">${escapeHtml(field.help)}</div>` : ''}</div>`;
       const problem = (ctx.problems || []).find(p => p.field === field.id);
       const required = field.required && !ctx.criteria;
-      const describe = [problem ? id + '-error' : '', field.help ? id + '-help' : ''].filter(Boolean).join(' ');
+      const pickerLabel = field.type === 'lookup' && !ctx.criteria && field.writable !== false && !ctx.readOnly
+        ? 'Choose ' + escapeHtml((field.label || field.id).toLowerCase()) : '';
+      const describe = [pickerLabel ? id + '-lookup-hint' : '', problem ? id + '-error' : '', field.help ? id + '-help' : ''].filter(Boolean).join(' ');
       const state = `${describe ? ` aria-describedby="${describe}"` : ''}${problem ? ' aria-invalid="true"' : ''}${required ? ' aria-required="true"' : ''}${ctx.disabled ? ' disabled' : ''}`;
       const labelHtml = `<label for="${id}">${label}${required ? '<span aria-hidden="true"> *</span>' : ''}</label>`;
       const tail = `${problem ? `<div class="field-error" id="${id}-error"><span aria-hidden="true">! </span>${escapeHtml(problem.message)}</div>` : ''}${field.help ? `<div class="field-help" id="${id}-help">${escapeHtml(field.help)}</div>` : ''}`;
@@ -1899,7 +1982,7 @@
       if (field.lookup && field.type === 'lookup') {
         const entry = isEmpty(value) ? null : listEntry(field, value);
         const shown = isEmpty(value) ? '' : entry ? entry.label : value + ' (no longer listed)';
-        return wrap(`${labelHtml}<div class="lookup-wrap"><input type="hidden" data-field="${field.id}" value="${escapeHtml(value ?? '')}"><input type="text" id="${id}" readonly data-lookup-display="${field.id}" value="${escapeHtml(shown)}" placeholder="${ctx.criteria ? 'Any' : 'Not selected'}" aria-haspopup="dialog"${state}><button type="button" class="lookup-button" data-command="Lookup" data-arg="${field.id}" data-fk="lookup:${id}" aria-label="Look up ${label}" title="Look up ${label}"${ctx.disabled ? ' disabled' : ''}>⌕</button></div>`);
+        return wrap(`${labelHtml}<div class="lookup-wrap"><input type="hidden" data-field="${field.id}" value="${escapeHtml(value ?? '')}"><input type="text" id="${id}" readonly data-lookup-display="${field.id}" value="${escapeHtml(shown)}" placeholder="${ctx.criteria ? 'Any' : 'Not selected'}" aria-haspopup="dialog"${state}><button type="button" class="lookup-button" data-command="Lookup" data-arg="${field.id}" data-fk="lookup:${id}" aria-label="${pickerLabel || 'Look up ' + label}" title="Look up ${label}"${ctx.disabled ? ' disabled' : ''}>${pickerLabel || '⌕'}</button></div>${pickerLabel ? '<div class="field-help" id="' + id + '-lookup-hint">Press Enter to search by name or reference.</div>' : ''}`);
       }
       if (isListed(field)) {
         const options = listOptions(field), current = options.find(o => o.value === value);
@@ -1919,6 +2002,8 @@
     // After a submit attempt focus goes to the first invalid field; the summary stays where it is.
     function focusFirstProblem() {
       const scope = topDialog() ? topDialog().section : hostEl;
+      const heading = scope.querySelector('[data-command="ConflictKeep"], [data-command="ConflictDiscard"]')?.closest('.banner')?.querySelector('h2');
+      if (heading) { heading.tabIndex = -1; heading.focus(); return; }
       const target = scope.querySelector('[aria-invalid="true"]') || scope.querySelector('.banner.error button, .summary.error');
       if (target) { target.focus({ preventScroll: false }); if (target.scrollIntoView) target.scrollIntoView({ block: 'nearest' }); }
     }
@@ -1990,13 +2075,16 @@
       try { result = await api.status(pending.operationId); }   // read-only: this never sends the change again
       catch (error) { pending.checking = false; pending.note = 'The status could not be checked. Try again.'; writeFailed(key, error); refreshChrome(); return; }
       pending.checking = false;
+      if (state.screens[key] !== s || s.unknown !== pending) return;
       const at = new Intl.DateTimeFormat(session.locale, { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: session.timeZone }).format(new Date());
       if (result.outcome === 'unknown' || result.outcome === 'inProgress') { pending.note = `Still being confirmed (checked at ${at}). The change stays blocked until the outcome is known.`; refreshChrome(); return; }
       s.unknown = null;
       if (result.outcome === 'committed') { pending.hooks.committed(result); toast('Confirmed: your changes were saved.'); }
       else {
-        toast('Confirmed: nothing was saved. Your draft is still here, so you can save it again.', 'info');
+        toast(s.dirty ? 'Confirmed: nothing was saved. Your draft is still here, so you can save it again.' : 'Confirmed: nothing was saved.', 'info');
         if (pending.hooks.notCommitted) pending.hooks.notCommitted(result);
+        s.retryStatus = s.dirty ? 'Not saved. Your draft is ready to retry.' : 'Confirmed: nothing was saved.';
+        if (state.activeTab === key) setStatus(s.retryStatus);
         if (state.activeTab === key) renderScreen();
       }
       renderTabs();
@@ -2106,7 +2194,7 @@
         const widths = viewPrefs(tab, def).widths;
         const head = fields.map(f => {
           const at = s.sort.findIndex(x => x.field === f.id), dir = at >= 0 ? s.sort[at].dir : 0;
-          return `<th scope="col"${isNumeric(f) ? ' class="number"' : ''}${at === 0 ? ` aria-sort="${dir === 1 ? 'ascending' : 'descending'}"` : ''} style="width:${widths[f.id] || f.width || 140}px"><button type="button" data-command="SortBy" data-arg="${f.id}" data-fk="sort:${f.id}" title="Sort by ${escapeHtml(f.label)}. Hold Shift to add it to the current sort.">${escapeHtml(f.label)}${at >= 0 ? `<span class="sort-mark" aria-hidden="true">${dir === 1 ? '↑' : '↓'}${s.sort.length > 1 ? at + 1 : ''}</span><span class="sr-only">, sorted ${dir === 1 ? 'ascending' : 'descending'}${s.sort.length > 1 ? ', priority ' + (at + 1) : ''}</span>` : ''}</button></th>`;
+          return `<th scope="col"${f.key ? ' class="key-column"' : isNumeric(f) ? ' class="number"' : ''}${at === 0 ? ` aria-sort="${dir === 1 ? 'ascending' : 'descending'}"` : ''} style="width:${widths[f.id] || f.width || 140}px"><button type="button" data-command="SortBy" data-arg="${f.id}" data-fk="sort:${f.id}" title="Sort by ${escapeHtml(f.label)}. Hold Shift to add it to the current sort.">${escapeHtml(f.label)}${at >= 0 ? `<span class="sort-mark" aria-hidden="true">${dir === 1 ? '↑' : '↓'}${s.sort.length > 1 ? at + 1 : ''}</span><span class="sr-only">, sorted ${dir === 1 ? 'ascending' : 'descending'}${s.sort.length > 1 ? ', priority ' + (at + 1) : ''}</span>` : ''}</button></th>`;
         }).join('');
         let lastGroup, body = '';
         pageRows.forEach(row => {
@@ -2117,16 +2205,21 @@
           }
           const cells = fields.map((f, i) => {
             const tag = i === 0 && s.changed.has(id) ? '<span class="row-tag">Updated</span>' : '';
-            return f.key ? `<th scope="row">${displayHtml(f, row)}${tag}</th>` : `<td${isNumeric(f) ? ' class="number"' : f.type === 'date' && !isListed(f) ? ' class="nowrap"' : ''}>${displayHtml(f, row)}${tag}</td>`;
+            return f.key ? `<th scope="row" class="key-column">${displayHtml(f, row)}${tag}</th>` : `<td${isNumeric(f) ? ' class="number"' : f.type === 'date' && !isListed(f) ? ' class="nowrap"' : ''}>${displayHtml(f, row)}${tag}</td>`;
           }).join('');
           body += `<tr class="${s.selected.has(id) ? 'selected' : ''}${current && current[key] === id ? ' match-current' : ''}" data-row="${escapeHtml(id)}"><td class="row-check"><input type="checkbox" data-change="SelectRow" data-arg="${escapeHtml(id)}" data-fk="row:${escapeHtml(id)}" aria-label="Select ${escapeHtml(def.entity)} ${escapeHtml(id)}"${s.selected.has(id) ? ' checked' : ''}></td>${cells}</tr>`;
         });
-        if (!pageRows.length) body = `<tr><td colspan="${fields.length + 1}"><div class="empty-state"><strong>${s.rows.length ? 'No matching ' + escapeHtml(def.entity) + 's' : 'No ' + escapeHtml(def.entity) + 's yet'}</strong>${s.rows.length ? 'Change or clear the filter to see more.' : may(def, 'insert') ? 'Use Add to create the first one.' : 'There is nothing to show.'}</div></td></tr>`;
+        if (!pageRows.length) body = `<tr><td colspan="${fields.length + 1}"><div class="empty-state"><strong>${s.rows.length ? 'No matching ' + escapeHtml(def.entity) + 's' : 'No ' + escapeHtml(def.entity) + 's yet'}</strong>${s.rows.length ? '<button type="button" class="button" data-command="ClearCriteria">Clear filters</button>' : may(def, 'insert') ? 'Use Add to create the first one.' : 'There is nothing to show.'}</div></td></tr>`;
         const allOnPage = pageRows.length > 0 && pageRows.every(r => s.selected.has(r[key]));
         const from = rows.length ? s.page * view.size + 1 : 0, to = s.page * view.size + pageRows.length;
         const search = s.searchOpen ? `<div class="search-bar" role="search" aria-label="Search ${escapeHtml(def.caption)}"><label for="gridSearch">Find</label><input type="search" id="gridSearch" data-input="SearchText" value="${escapeHtml(s.searchText || '')}" placeholder="Text in any visible column" autocomplete="off"><button type="button" class="button" data-command="SearchStep" data-arg="-1" data-fk="search:prev"${matches.length ? '' : ' disabled'}>‹ Previous</button><button type="button" class="button" data-command="SearchStep" data-arg="1" data-fk="search:next"${matches.length ? '' : ' disabled'}>Next ›</button><span role="status" id="searchCount">${s.searchText ? (matches.length ? `Match ${Math.min(s.searchIndex || 0, matches.length - 1) + 1} of ${matches.length}` : 'No matches') : ''}</span><button type="button" class="button" data-command="Search" data-fk="search:close">Close search</button></div>` : '';
-        return `<div class="stats">${summaryTiles(def, rows, s.rows.length, def.fields)}</div>${s.filterOpen ? criteriaPanelHtml(tab, def, s) : ''}${search}
-          <div class="panel"><div class="panel-head"><h2 id="gridTitle">${escapeHtml(def.caption)}</h2><p class="meta">${plural(rows.length, 'row')}${rows.length !== s.rows.length ? ' (filtered from ' + s.rows.length + ')' : ''} · ${s.selected.size} selected</p></div>
+        const active = activeCriteria(def, s);
+        const chips = active.map(c => {
+          const name = c.label + (c.type === 'boolean' ? '' : ' ' + displayText(c, s.criteria));
+          return `<button type="button" class="button small" data-command="RemoveCriterion" data-arg="${escapeHtml(c.id)}" aria-label="Remove filter: ${escapeHtml(name)}">${escapeHtml(name)} ×</button>`;
+        }).join('');
+        return `<div class="grid-filters">${chips}</div><button type="button" class="button small grid-summary-toggle" data-command="ToggleSummary" data-fk="grid:summary" aria-expanded="${!!s.summaryOpen}" aria-controls="gridSummary">${s.summaryOpen ? 'Hide' : 'Show'} summary · ${plural(rows.length, 'row')}</button><div class="stats" id="gridSummary">${summaryTiles(def, rows, s.rows.length, def.fields)}</div>${s.filterOpen ? criteriaPanelHtml(tab, def, s) : ''}${search}
+          <div class="panel"><div class="panel-head"><h2 id="gridTitle" tabindex="-1">${escapeHtml(def.caption)}</h2>${pageRows.length ? '<button type="button" class="button grid-skip" data-command="SkipRows">Skip to rows</button>' : ''}<p class="meta">${plural(rows.length, 'row')}${rows.length !== s.rows.length ? ' (filtered from ' + s.rows.length + ')' : ''} · ${s.selected.size} selected</p></div>
           <div class="table-wrap" data-scroll="grid"><table aria-labelledby="gridTitle"><thead><tr><th scope="col" class="row-check"><input type="checkbox" data-change="SelectAll" data-fk="row:all" aria-label="Select all rows on this page"${allOnPage ? ' checked' : ''}${pageRows.length ? '' : ' disabled'}></th>${head}</tr></thead><tbody>${body}</tbody></table></div>
           <div class="table-footer"><span>Showing ${from}–${to} of ${rows.length}</span><span class="pager"><label class="inline-control">Rows per page <select data-change="PageSize" data-fk="page:size">${[5, 10, 25].map(n => `<option${n === view.size ? ' selected' : ''}>${n}</option>`).join('')}</select></label><button type="button" class="button small" data-command="Page" data-arg="-1" data-fk="page:prev"${s.page > 0 ? '' : ' disabled'}>Previous page</button><span>Page ${s.page + 1} of ${view.pages}</span><button type="button" class="button small" data-command="Page" data-arg="1" data-fk="page:next"${s.page < view.pages - 1 ? '' : ' disabled'}>Next page</button></span></div></div>`;
       },
@@ -2152,7 +2245,7 @@
         title: e.mode === 'update' ? `Edit ${def.entity} ${e.base[def.keyField]}` : `Add ${def.entity}`, tabKey: key, focus: 'field', body: rowFormHtml(tab, def, s), defaultButton: 'save',
         buttons: [{ id: 'cancel', label: 'Cancel', handler: async () => ((await confirmDiscardEdit(key)) ? 'cancel' : false) }, { id: 'save', label: e.mode === 'update' ? 'Save changes' : 'Add ' + def.entity, primary: true, handler: () => submitRow(key) }],
         guard: () => confirmDiscardEdit(key),
-        onClose: () => { if (s.edit === e && e.dialog) { s.edit = null; s.dirty = false; refreshChrome(); } }
+        onClose: () => { if (s.edit === e && e.dialog) { clearRetryStatus(s); s.edit = null; s.dirty = false; refreshChrome(); } }
       });
     }
     // Closing the edit dialog with typed input goes through the same Save / Discard / Cancel choice as any dirty screen.
@@ -2182,7 +2275,7 @@
       e.problems = validate(fields, e.values);
       if (e.problems.length) { paintRowDialog(key); focusFirstProblem(); return false; }
       const changed = Object.fromEntries(fields.map(f => [f.id, e.values[f.id]]));
-      s.saving = true; refreshChrome(); setStatus('Saving…');
+      s.retryStatus = ''; s.saving = true; refreshChrome(); setStatus('Saving…');
       let result;
       try { result = await api.save(def.dataSource, e.mode === 'update' ? { id: e.base[def.keyField], version: e.base.version, ...changed } : changed, { idempotencyKey: e.requestKey }); }
       catch (error) { s.saving = false; return writeFailed(key, error); }
@@ -2210,7 +2303,7 @@
         notCommitted: () => { e.requestKey = newRequestKey(); openRowDialog(key, null, e); }
       });
     }
-    function resolveRowConflict(key, choice) {
+    function resolveRowConflict(key, choice, merged) {
       const tab = tabByKey(key), s = state.screens[key];
       if (!tab || !s || !s.edit || !s.edit.conflict) return;
       const def = metadata[tab.screenId], e = s.edit, current = e.conflict.current, id = e.base[def.keyField];
@@ -2218,7 +2311,7 @@
       if (current && at >= 0) s.rows[at] = structuredClone(current);
       if (!current && at >= 0) s.rows.splice(at, 1);
       if (choice === 'reload' && current) { e.base = structuredClone(current); e.values = structuredClone(current); e.conflict = null; e.problems = []; s.dirty = false; }
-      else if (choice === 'keep' && current) { e.base = structuredClone(current); e.conflict = { ...e.conflict, rebased: true }; s.dirty = true; }
+      else if (choice === 'keep' && current) { e.base = structuredClone(current); e.values = merged; e.conflict = null; e.problems = []; s.dirty = differs(editableFields(def), merged, current); }
       else { const dlg = e.dialog; e.dialog = null; s.edit = null; s.dirty = false; if (dlg) closeDialog(dlg, 'discarded'); if (state.activeTab === key) renderScreen(); renderTabs(); return; }
       paintRowDialog(key); renderTabs();
       if (state.activeTab === key) renderScreen();
@@ -2256,7 +2349,7 @@
     };
     async function saveRecord(key) {
       const tab = tabByKey(key), s = state.screens[key];
-      if (!tab || !s || s.saving) return false;
+      if (!tab || !s || s.saving || s.conflict) return false;
       const def = metadata[tab.screenId], fields = editableFields(def);
       const record = s.isNew ? defaultsFor(def) : s.rows[s.index];
       if (!record) return false;
@@ -2267,7 +2360,7 @@
       if (s.problems.length) { if (state.activeTab === key) { renderScreen(); focusFirstProblem(); } return false; }
       s.requestKey = s.requestKey || newRequestKey();
       const changed = Object.fromEntries(fields.map(f => [f.id, values[f.id]]));
-      s.saving = true; if (state.activeTab === key) renderScreen(); renderTabs(); setStatus('Saving…');
+      s.retryStatus = ''; s.saving = true; if (state.activeTab === key) renderScreen(); renderTabs(); setStatus('Saving…');
       let result;
       try { result = await api.save(def.dataSource, s.isNew ? changed : { id: record[def.keyField], version: record.version, ...changed }, { idempotencyKey: s.requestKey }); }
       catch (error) { s.saving = false; if (state.activeTab === key) renderScreen(); return writeFailed(key, error); }
@@ -2286,13 +2379,16 @@
         notCommitted: () => { s.requestKey = null; }
       });
     }
-    function resolveRecordConflict(key, choice) {
+    function resolveRecordConflict(key, choice, merged) {
       const tab = tabByKey(key), s = state.screens[key];
       if (!tab || !s || !s.conflict) return;
-      const current = s.conflict.current, conflict = s.conflict;
+      const current = s.conflict.current;
       if (current && !s.isNew) s.rows[s.index] = structuredClone(current);
       if (!current && !s.isNew) { s.rows.splice(s.index, 1); s.index = 0; choice = 'discard'; }
-      if (choice === 'keep') { s.conflict = { ...conflict, rebased: true }; s.problems = []; }
+      if (choice === 'keep') {
+        s.drafts.current = merged; s.conflict = null; s.problems = [];
+        s.dirty = differs(editableFields(metadata[tab.screenId]), merged, current);
+      }
       else { discardDraft(key); if (choice === 'reload') toast('The latest version is now shown.', 'info'); }
       if (state.activeTab === key) renderScreen();
       renderTabs();
@@ -2306,7 +2402,7 @@
       const go = await messageBox({ title: `Delete ${plural(rows.length, def.entity)}?`, severity: 'warning', buttons: 'OKCancel', labels: { ok: 'Delete' }, danger: true, defaultButton: 'cancel',
         html: `<p>${escapeHtml(names.join(', '))} will be deleted. ${rows.length > 1 ? 'They are deleted together: if any one cannot be deleted, none is.' : ''}</p><p>This cannot be undone from this screen.</p>` });
       if (go !== 'ok') return false;
-      s.saving = true; refreshChrome(); setStatus('Deleting…');
+      s.retryStatus = ''; s.saving = true; refreshChrome(); setStatus('Deleting…');
       let result;
       try { result = await api.change(def.dataSource, rows.map(r => ({ op: 'delete', token: r[def.keyField], key: r[def.keyField], version: r.version })), { idempotencyKey: newRequestKey(), ms: 200, what: 'delete' }); }
       catch (error) { s.saving = false; return writeFailed(key, error); }
@@ -2397,7 +2493,7 @@
       if (Object.keys(s.rowErrors).length) { repaint(); focusFirstProblem(); return false; }
       s.requestKey = s.requestKey || newRequestKey();
       const changes = Object.entries(s.stockDrafts).map(([id, value]) => ({ op: 'update', token: id, key: id, version: ((s.detailRows || []).find(r => r[def.detailKey] === id) || {}).version, values: { [editable.id]: Number(value) } }));
-      s.saving = true; repaint(); setStatus('Saving…');
+      s.retryStatus = ''; s.saving = true; repaint(); setStatus('Saving…');
       let result;
       try { result = await api.change(def.detailSource, changes, { idempotencyKey: s.requestKey, skipRules: true, commit: () => saveStock(def) }); }
       catch (error) { s.saving = false; repaint(); return writeFailed(key, error); }
@@ -2593,7 +2689,7 @@
       if (!changes.length) return true;
       const repaint = () => { if (state.activeTab === key) renderScreen(); renderTabs(); };
       s.requestKey = s.requestKey || newRequestKey();
-      s.saving = true; repaint(); setStatus('Saving…');
+      s.retryStatus = ''; s.saving = true; repaint(); setStatus('Saving…');
       let result;
       try { result = await api.change(def.dataSource, changes, { idempotencyKey: s.requestKey }); }
       catch (error) { s.saving = false; repaint(); return writeFailed(key, error); }
@@ -2752,6 +2848,7 @@
       const enabled = prefs.get(['screens', tab.appId, def.id, 'autoRefresh'], true) !== false;
       let paused = '';
       if (!enabled) paused = 'off';
+      else if (document.documentElement.inert) paused = 'guided demo';
       else if (state.connection !== 'online') paused = 'connection lost';
       else if (s.life === 'refreshing') paused = 'refreshing now';
       else if (document.hidden || state.activeTab !== tab.key || document.querySelector('.print-view')) paused = 'screen not visible';
@@ -2767,7 +2864,7 @@
     function autoRefreshHtml(tab, def, s) {
       const a = autoRefreshState(tab, def, s);
       if (!a) return '';
-      return `<span class="auto-group"><span class="state-chip${a.enabled && a.paused ? ' paused' : ''}" id="autoChip" title="Refreshes every ${def.autoRefresh} seconds. It pauses while you have unsaved changes, while saving, while this screen is not visible and while the connection is lost.">${escapeHtml(autoRefreshText(tab, def, s))}</span><button type="button" class="button small" data-command="AutoRefresh" data-fk="tool:auto" aria-pressed="${a.enabled}" aria-label="Auto-refresh every ${def.autoRefresh} seconds" title="Turn auto-refresh ${a.enabled ? 'off' : 'on'}"><span aria-hidden="true">${a.enabled ? '⏸' : '⏵'}</span> ${a.enabled ? 'Pause' : 'Resume'}</button></span>`;
+      return `<span class="auto-group"><span class="state-chip${a.enabled && a.paused ? ' paused' : ''}" id="autoChip" title="Refreshes every ${def.autoRefresh} seconds. It pauses while you have unsaved changes, while saving, while this screen is not visible and while the connection is lost.">${escapeHtml(autoRefreshText(tab, def, s))}</span><button type="button" class="button small" data-command="AutoRefresh" data-fk="tool:auto" aria-label="${a.enabled ? 'Pause' : 'Resume'} auto-refresh every ${def.autoRefresh} seconds" title="Turn auto-refresh ${a.enabled ? 'off' : 'on'}"><span aria-hidden="true">${a.enabled ? '⏸' : '⏵'}</span> ${a.enabled ? 'Pause' : 'Resume'}</button></span>`;
     }
     function autoRefreshTick() {
       if (state.signedOut || !state.started) return;
@@ -2951,7 +3048,7 @@
         ['Signed in as', `${session.displayName} (${session.subject})`], ['Roles in this application', roleNames().join(', ') || 'None'], ['Sign-in', source.platform.signIn], ['Locale', session.locale], ['Time zone', session.timeZone],
         ['Message check interval', state.pollingSeconds + ' seconds'], ['Correlation ID', state.sessionCorrelation || '']];
       openDialog({ title: 'About annper Workspace', dismiss: 'close', defaultButton: 'close',
-        body: `<dl class="kv">${rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd${k === 'Correlation ID' ? ' class="mono"' : ''}>${escapeHtml(v)}</dd>`).join('')}</dl><p class="field-help">Quote the correlation ID when you contact support.</p><div class="about-proto"><strong>About this prototype</strong><br>This page is an interactive reference for layout and behaviour. Nothing here is connected to a real service.${state.support ? ' The support view is switched on in the prototype tools.' : ''}<br><button type="button" class="button" data-command="PrototypeTools" data-fk="about:proto">Open prototype tools</button></div>`,
+        body: `<dl class="kv">${rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd${k === 'Correlation ID' ? ' class="mono"' : ''}>${escapeHtml(v)}</dd>`).join('')}</dl><p class="field-help">Quote the correlation ID when you contact support.</p><div class="about-proto"><strong>About this prototype</strong><br>This page is an interactive reference for layout and behaviour. Nothing here is connected to a real service.${state.support ? ' The support view is switched on in the prototype tools.' : ''}<br><button type="button" class="button" data-command="PrototypeTools" data-fk="about:proto">Open prototype tools</button> <br><strong>Live walkthrough</strong> Open <code>Start-Annper-Demo.cmd</code> in the project folder to watch Chrome or Edge drive Workspace and Studio. <a href="annper-demo.html" target="_blank" rel="noopener">Earlier player for reference (new tab)</a></div>`,
         buttons: [...(state.support ? [{ id: 'diag', label: 'Diagnostics', handler: () => { setTimeout(openDiagnostics, 0); return 'diag'; } }] : []), { id: 'close', label: 'Close', primary: true }] });
     }
     function openHelp() {
@@ -3217,7 +3314,24 @@
     register('SelectAll', 'Select all rows', ctx => { gridView(ctx.tab, ctx.def, ctx.s).pageRows.forEach(r => { if (ctx.el.checked) ctx.s.selected.add(r[ctx.def.keyField]); else ctx.s.selected.delete(r[ctx.def.keyField]); }); renderScreen(); });
     register('Page', 'Change page', ctx => { ctx.s.page = (ctx.s.page || 0) + Number(ctx.arg); renderScreen(); });
     register('PageSize', 'Rows per page', ctx => { ctx.s.pageSize = Number(ctx.el.value) || 10; ctx.s.page = 0; renderScreen(); });
-    register('ClearCriteria', 'Clear filter', ctx => { ctx.s.criteria = {}; ctx.s.savedFilter = null; ctx.s.ignoredCriteria = null; ctx.s.page = 0; pruneSelection(ctx.tab, ctx.def, ctx.s); renderScreen(); announce('Filter cleared'); });
+    register('MoreGrid', 'More', ctx => {
+      const items = ctx.def.commands.map(key => key === 'Detach' && state.view === 'detached' ? 'Dock' : key)
+        .filter(key => secondaryGridCommands.includes(key) && commands[key])
+        .filter(key => { const st = commandState(key, ctx.tab, ctx.def, ctx.s); return st.visible && !st.disabled; })
+        .map(key => ({ command: key, label: commands[key].label, glyph: iconMap[key] }));
+      if (items.length) openMenu(ctx.el, items, 'More commands');
+    });
+    register('ToggleSummary', 'Summary', ctx => { ctx.s.summaryOpen = !ctx.s.summaryOpen; renderScreen(); });
+    register('SkipRows', 'Skip to rows', () => hostEl.querySelector('[data-change="SelectRow"]')?.focus());
+    function clearCriteria(ctx, id) {
+      if (id) delete ctx.s.criteria[id]; else ctx.s.criteria = {};
+      ctx.s.savedFilter = null; ctx.s.ignoredCriteria = null; ctx.s.page = 0;
+      pruneSelection(ctx.tab, ctx.def, ctx.s); renderScreen();
+      document.getElementById('gridTitle')?.focus();
+      announce('Filter cleared. ' + plural(gridView(ctx.tab, ctx.def, ctx.s).rows.length, 'row'));
+    }
+    register('RemoveCriterion', 'Remove filter', ctx => clearCriteria(ctx, ctx.arg));
+    register('ClearCriteria', 'Clear filter', ctx => clearCriteria(ctx));
     register('SaveFilter', 'Save this filter', async ctx => {
       const dlg = openDialog({ title: 'Save this filter', size: 'small', focus: 'field', defaultButton: 'save', body: '<div class="field"><label for="filterName">Name</label><input type="text" id="filterName" maxlength="40" autocomplete="off" aria-describedby="filterNameHelp"><div class="field-help" id="filterNameHelp">Saved for you on this screen. A filter with the same name is replaced.</div></div>',
         buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'save', label: 'Save filter', primary: true, handler: d => { const name = d.body.querySelector('#filterName').value.trim(); if (!name) { toast('Give the filter a name.', 'warning'); d.body.querySelector('#filterName').focus(); return false; } return { name }; } }] });
@@ -3282,10 +3396,27 @@
       discardDraft(ctx.key); closeDialogsFor(ctx.key); renderScreen(); setStatus('Local draft discarded');
     });
     function conflictCommand(choice) {
-      return ctx => {
-        if (ctx.s.edit && ctx.s.edit.conflict) { resolveRowConflict(ctx.key, choice); return undefined; }
-        if (!ctx.s.conflict) return undefined;
-        if (ctx.def.type === 'field') { resolveRecordConflict(ctx.key, choice); return undefined; }
+      return async ctx => {
+        const { s, key, def } = ctx, conflict = s.edit?.conflict || s.conflict;
+        if (!conflict) return;
+        let merged;
+        if (choice !== 'keep') {
+          const confirm = await messageBox({ title: 'Discard your changes?', severity: 'warning', defaultButton: 'cancel',
+            text: 'Your unsaved edits will be lost. This cannot be undone.', buttons: [['discard', 'Discard changes'], ['cancel', 'Cancel']] });
+          if (confirm !== 'discard') return;
+        } else if (conflict.base && conflict.current) {
+          merged = await reviewDraft(def, conflict, s.edit ? s.edit.values : s.drafts.current || {});
+          if (!merged) return;
+        }
+        if (conflict !== (s.edit?.conflict || s.conflict)) return;
+        if (s.edit || def.type === 'field') {
+          if (s.edit) resolveRowConflict(key, choice, merged);
+          else resolveRecordConflict(key, choice, merged);
+          setStatus(s.dirty ? 'Review your draft before saving.' : 'Latest record loaded.');
+          const scope = s.edit?.dialog?.body || hostEl;
+          scope.querySelector('form input:not([type="hidden"]):not(:disabled), form select:not(:disabled)')?.focus();
+          return;
+        }
         ctx.s.conflict = null;   // stock rows: reload shows the newer figures, discard drops the draft, keep leaves the draft for another attempt
         if (choice !== 'keep') discardDraft(ctx.key);
         return loadScreen(ctx.key, { refresh: true });
@@ -3346,7 +3477,7 @@
           <fieldset><legend>Session</legend><label><input type="checkbox" id="protoSupport"${state.support ? ' checked' : ''}> Show the support view (Diagnostics, and support detail on configuration errors). This is a prototype switch, not an application role.</label><button type="button" class="button" id="protoExpire">Expire the session now</button> <button type="button" class="button" data-proto-restart="connection-lost">Restart with the service unreachable at start-up</button> </fieldset>
           <fieldset><legend>Start-up access to ${escapeHtml(app() ? app().name : 'this application')}</legend><label>Restart as if this person were <select id="protoAccess"><option value="not-a-user">not a user of this application</option><option value="inactive">an inactive user of it</option><option value="no-role">a user of it with no role</option></select></label><button type="button" class="button" id="protoAccessRestart">Restart with this access</button><br>Changes only this window's copy of this application's user list. The other application is not affected.</fieldset>
           <fieldset><legend>Another user</legend><button type="button" class="button" id="protoOther">Change the first order you can see, as another user</button> <span id="protoOtherDone" role="status"></span><br>The change shows on the Order register at its next refresh, marked Updated.</fieldset>
-          <fieldset><legend>Deep links</legend>#/&lt;application&gt;/&lt;screen&gt;[/&lt;record or node key&gt;] restores a screen. Add ?view=detached for the standalone route or ?view=print for the print document.<br>Prototype-only parameters: sim=&lt;mode&gt; arms a simulation (add at=startup to apply it to start-up, or when=after-load to arm it once the screen has loaded), support=1 switches on the support view, access=not-a-user|inactive|no-role restarts the addressed application with that start-up access, do=&lt;step&gt; plays one step after loading (refresh, edit-save, run, new, edit, filter, search, customise, export, about, help, tools, messages, diagnostics).</fieldset>
+          <fieldset><legend>Deep links</legend>#/&lt;application&gt;/&lt;screen&gt;[/&lt;record or node key&gt;] restores a screen. Add ?view=detached for the standalone route or ?view=print for the print document.<br>Prototype-only parameters: sim=&lt;mode&gt; arms a simulation (add at=startup to apply it to start-up, or when=after-load to arm it once the screen has loaded), support=1 switches on the support view, access=not-a-user|inactive|no-role restarts the addressed application with that start-up access, do=&lt;step&gt; plays one step after loading (demo, no-matches, conflict, compare, merged, pending, retry, refresh, edit-save, run, new, edit, filter, search, customise, export, about, help, tools, messages, diagnostics).</fieldset>
           <fieldset><legend>Sample data and definitions</legend><button type="button" class="button" id="protoShowJson">Show JSON</button> <button type="button" class="button" id="protoDownloadJson">Download JSON</button><pre id="protoJson" hidden tabindex="0"></pre></fieldset>
           <fieldset><legend>Stored preferences</legend><button type="button" class="button" id="protoResetPrefs">Clear my stored preferences</button> <span id="protoPrefsDone" role="status"></span></fieldset></div>` });
       const body = dlg.body, snapshot = () => JSON.stringify({ ...source, dataSources: db, messages: state.messages }, null, 2);
@@ -3385,9 +3516,40 @@
     async function protoAutoplay(step) {
       const tab = activeTabObj(), def = tab ? metadata[tab.screenId] : null, s = tab ? state.screens[tab.key] : null;
       const type = (el, value) => { el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+      if (step === 'demo') step = 'about';
       const shell = { about: 'About', help: 'Help', tools: 'PrototypeTools', messages: 'Messages', diagnostics: 'Diagnostics' }[step];
       if (shell) { await dispatch(shell, { scope: 'shell' }); return; }
       if (!def || !s || s.life !== 'ready') return;
+      // Each example starts on a fresh deep link and uses the ordinary command and service paths.
+      if (step === 'no-matches' && def.id === 'orders') {
+        await dispatch('Filter');
+        const field = hostEl.querySelector('#criteriaForm [data-field="filterText"]');
+        if (field) type(field, 'No such buyer');
+        await dispatch('Filter');
+        hostEl.querySelector('[data-command="ClearCriteria"]')?.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      if (def.id === 'customers' && ['conflict', 'compare', 'merged', 'pending', 'retry'].includes(step)) {
+        const overlap = step === 'compare', uncertain = step === 'pending' || step === 'retry';
+        const field = hostEl.querySelector(overlap ? '#recordForm [data-field="creditLimit"]' : '#recordForm [data-field="phone"]');
+        if (!field || field.disabled || field.readOnly || !may(def, 'update')) return;
+        type(field, overlap ? '123456' : '+44 1');
+        sim.next = uncertain ? 'unknown' : 'conflict';
+        if (uncertain) sim.resolveUnknown = 'notCommitted';
+        await dispatch('Save');
+        if (uncertain && s.unknown) {
+          await dispatch('CheckStatus');
+          if (step === 'retry' && s.unknown) await dispatch('CheckStatus');
+        } else if (s.conflict?.current && overlap) {
+          // Leave the decision to the viewer.
+          void dispatch('ConflictKeep');
+        } else if (s.conflict?.current && step === 'merged') {
+          await dispatch('ConflictKeep');
+          if (!s.conflict && s.dirty) await dispatch('Save');
+        }
+        if (step === 'retry' || step === 'merged') hostEl.querySelector('#recordForm [data-field="creditLimit"]')?.scrollIntoView({ block: 'center' });
+        return;
+      }
       const simple = { refresh: 'Refresh', new: 'New', filter: 'Filter', search: 'Search', customise: 'GroupBy', export: 'Excel', print: 'Printer' }[step];
       if (simple) { await dispatch(simple); return; }
       if (step === 'edit' || step === 'edit-save') {
@@ -3744,6 +3906,12 @@
       if (p.sim && late) { sim.next = p.sim; renderProtoFlag(); }
       if (p.view === 'print' && state.activeTab) await openPrintDocument(state.activeTab);
       if (p.do) await protoAutoplay(p.do);
+      if (window.self !== window.top && location.search === '?preview=1') {
+        if (p.sim === 'unknown') sim.resolveUnknown = 'notCommitted';
+        const guide = document.createElement('script');
+        guide.src = 'demo-actions.js';
+        document.head.append(guide);
+      }
     }
     start().catch(error => { if (window.console) console.error(error); startupFailed(error); });
   })();
