@@ -31,7 +31,7 @@ module.exports = ({ journey }) => {
       await $.role('toolbar', 'Order register commands').role('button', 'Add').click();
       const form = $.dialog('Add order');
       await form.shows('Order Assigned when saved');
-      await form.role('button', 'Look up Customer').click();
+      await form.role('button', 'Choose customer').click();
       const lookup = $.dialog('Look up customer');
       await lookup.label('Search by name or reference').type('Alpine');
       await lookup.role('status').shows('1 match');
@@ -167,7 +167,7 @@ module.exports = ({ journey }) => {
     });
 
     await step('automatic refresh is switched off', async () => {
-      await $.role('button', 'Auto-refresh every 30 seconds').click();
+      await $.role('button', 'Pause auto-refresh every 30 seconds').click();
       await $.text('Auto-refresh is off').is('visible');
     });
 
@@ -183,8 +183,8 @@ module.exports = ({ journey }) => {
       await conflict.shows('Your changes have not been saved and nothing has been overwritten.');
       await conflict.shows('Amount is now £38,115.00');
       await conflict.role('button', 'Keep editing').is('visible');
-      await conflict.role('button', 'Discard').is('visible');
-      await conflict.role('button', 'Reload').click();
+      await conflict.role('button', 'Discard my changes and reload').click();
+      await $.role('alertdialog', 'Discard your changes?').role('button', 'Discard changes').click();
       await conflict.is('gone');
       await form.label('Owner').hasValue('Sam Okafor-Smith');
       await form.label('Amount').hasValue('38115');
@@ -207,7 +207,7 @@ module.exports = ({ journey }) => {
       await toolbar.role('button', 'Refresh').click();
       await shows('ORD-1041');
       await row('ORD-1041').shows('£38,115.00');
-      await $.role('button', 'Auto-refresh every 30 seconds').click();
+      await $.role('button', 'Resume auto-refresh every 30 seconds').click();
       await $.text('Auto-refresh in 30 s').is('visible');
     });
 
