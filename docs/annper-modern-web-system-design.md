@@ -1,7 +1,7 @@
 # annper Modern Web System Design
 
-**Version:** 0.13\
-**Date:** 2026-11-24\
+**Version:** 0.17\
+**Date:** 2026-12-19\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Target web architecture, component boundaries, interfaces, and verification
@@ -23,6 +23,10 @@
 | 0.11 | 2026-10-11 | Deployment of application access made explicit. Section 15.6 states that rolling an application back restores the roles and users of the reactivated version. Section 27.1 states that this design defines publication within one environment and registers open decision D-024 for promotion between environments, including whether the application user list is environment-specific |
 | 0.12 | 2026-10-12 | Updated delivery-plan, ADR, and generated-traceability links after the governing documents were reduced and split by responsibility; no architecture or design-verification requirement changed |
 | 0.13 | 2026-11-24 | Product renamed from GDFramework to annper (annper Workspace and annper Studio) and document links updated to the `annper-*.md` file names; no architecture or design-verification requirement changed |
+| 0.14 | 2026-12-19 | Defined compact grid and authoring interactions, field-level conflict recovery, save status, validation and approval retention in sections 8, 11 and 22. Clarified WDES-019. Working proposal pending owner review. |
+| 0.15 | 2026-12-19 | Specified accessible names, forced colors, reduced motion and isolated demonstration playback in section 26. No change to publication authority. |
+| 0.16 | 2026-12-19 | Documented the guided pointer, click and typing cues, outcome checks and manual playback in section 26.2. |
+| 0.17 | 2026-12-19 | Moved automatic playback to the tested browser journey in section 26.2. Preserved the former player for reference. |
 
 ## 1. Purpose and authority
 
@@ -610,6 +614,19 @@ access, and provides:
 - user preferences bounded by metadata and accessibility rules; and
 - print-specific layout separate from interactive layout.
 
+**Compact grids (functional specification section 33.1).** Workspace collapses
+summary cards into a row-count disclosure and puts secondary authorized
+commands under More at heights up to 650 CSS pixels or widths up to 760.
+The table retains all permitted columns and keeps the record key visible
+during horizontal scroll. Skip to rows appears on keyboard focus before
+column controls when results exist. It targets the first row selector.
+Selection and sorting remain reachable in the ordinary tab order.
+
+Keep removable, named criteria visible when the filter panel closes.
+Distinguish no accessible records from no matches. Clear filters restores
+the result set, announces the count and focuses the results heading. Removing
+a criterion changes only the applied criteria. Preserve the saved definition.
+
 ### 8.6 Validation and defaults
 
 Validation is defined once in the normalized metadata model and executed at two
@@ -637,6 +654,11 @@ after a submit attempt and without discarding the full error summary.
   longer selectable for new input, if the business contract requires this.
 - Lookup results return approved key/display fields only.
 - Search is debounced and cancellable; short-query limits prevent broad scans.
+
+For an editable popup lookup, pair the read-only display value with a
+visible Choose action named for the field. Describe how to search. Enter on
+the display opens the picker. Escape preserves the previous key, caption and
+other edits. The separate detailed browser remains available where configured.
 
 ### 8.8 Commands and command bus
 
@@ -793,6 +815,27 @@ stateDiagram-v2
   publication. The original withdrawn version remains non-executable.
 - Every API result records the metadata version that governed it.
 
+**Rechecking a candidate (WDES-019).** Block publication during validation.
+Keep each approval only for the same application draft, exact candidate,
+schema and compiler versions, diagnostics, warning rules and acceptances.
+Verify the reviewer's identity, current grant, independence from the author
+and contributors, and separation from other reviewers again before release.
+Edits invalidate prior approvals even if later undone. A failed or materially
+different check expires affected reviews, cancels the affected schedule and
+records the reason in audit history. Checking an identical, still eligible
+candidate preserves the original review identities, reasons and timestamps.
+
+The lifecycle above describes the logical state. In Studio, display
+**Validating** only while checks run and **In review** after successful
+checks while warnings or approvals remain outstanding. Approval alone does
+not establish readiness. Overview and Versions use the same four checks as
+publication for validation, warnings, independent reviews and a nonblank
+reason. Link incomplete items to their controls. Replace a resolved refusal
+in place and retain the audit event. Confirm the environment, application,
+version, digest, scope and reason before explicit activation. The prototype
+uses Product, Security and Test reviewers. The approval model remains subject
+to D-015.
+
 **Withdrawal and retirement admission rule.** Publication state overrides
 structural compatibility. No new query, change, action, report, or job execution
 may be admitted under a Withdrawn or Retired definition, even if its IDs and
@@ -890,6 +933,19 @@ Publication is the only route from a draft to runtime execution eligibility.
 Audit author, reviewer, digest, diagnostics, and publication identity without
 logging secrets. D-005 and D-015 select the authority/approval mechanisms, not
 exceptions to these boundaries.
+
+**Compact Studio authoring.** Keep application, selected version and
+draft or immutable status visible alongside a labelled Publish command.
+At widths up to 1100 CSS pixels, offer List, Preview and Edit with the
+selected screen name. Selecting a screen, field or command opens the
+appropriate inspector section. Focus the editable property when available
+and return to the selected item on List. Retain the wide three-pane view.
+
+At widths up to 760 CSS pixels, opening navigation focuses the current page
+in a modal drawer. Keep the rest of the page inert and cycle Tab and
+Shift+Tab inside the drawer. Allow the destination list to scroll. Escape,
+Close and backdrop dismissal restore the opener. Choosing a destination
+focuses its heading. Restore normal navigation on widening the window.
 
 ### 11.5 Metadata compatibility range
 
@@ -1898,6 +1954,22 @@ The web client presents:
 - safe actionable wording rather than raw provider errors; and
 - status announcements that do not steal focus unnecessarily.
 
+**Record and grid conflicts (WDES-005).** Focus the conflict heading and
+block Save until resolution. Compare permitted editable fields against the
+original values. Start with the latest authorized record and overlay only
+the user's edits. When both parties chose different new values, present
+original, latest and local values and ask which to keep. Cancel preserves
+the entire draft. Confirm destructive reload or discard. A deleted target
+cannot be merged. Review never writes. A subsequent explicit Save uses
+the latest version and fresh operation identity and repeats authorization,
+validation and concurrency checks. Keep stock changes atomic as a batch.
+
+**Save status (WDES-020).** While an outcome is unknown, check the original
+operation read-only. Display the current result for its tab. After confirmed
+non-commit, retain the draft and show that retry is possible. After commit,
+reconcile the record and clear uncertainty. Never replay a write from a
+status check.
+
 Message dialogs preserve the FR-DIALOG-001 contract: the six standard button
 sets (OK; OK/Cancel; Yes/No; Yes/No/Cancel; Retry/Cancel; Abort/Retry/Ignore),
 a designated default button, a severity icon with a text alternative, a title,
@@ -2026,6 +2098,51 @@ are invariant. Date-only, local time, local date-time, and UTC instant remain
 distinct. Number, currency, percentage, date, and time formatting is metadata-
 driven within an allow-listed formatting model. Sorting/filter semantics that
 differ by locale or database are documented and tested.
+
+### 26.1 Accessible controls and review evidence
+
+Include visible words in accessible names. For example, pair Pause or Resume
+with the auto-refresh interval. Decorative glyphs must not displace the
+spoken action. Keep the application and account context on the home and user
+menu controls. Use a border or underline as well as color to show the current
+Studio destination and inspector view in forced colors. Disable transitions
+for reduced motion. Preserve contrast for secondary labels and draft status.
+
+Record keyboard focus, accessibility-tree observations, automated scans
+and screen-reader speech separately. A correctly exposed live region alone
+cannot establish what a particular screen reader announces.
+
+### 26.2 Live automatic demo
+
+[Start-Annper-Demo.cmd](../Start-Annper-Demo.cmd) launches the
+[browser journey](../tools/ui/journeys/96-live-demo.cjs) in a temporary
+profile. Both About dialogs explain how to start it. The old Workspace
+`do=demo` address opens those instructions. Keep the
+[earlier player](../prototype/annper-demo.html) available for reference.
+The live journey opens the normal Workspace and Studio documents without
+demo parameters, preview frames, a test clock or changes to stored user data.
+
+Use accessibility names, labels and visible text to locate controls. Check
+that the pointer can reach them. Recheck before pressing, especially after
+a pause or a layout change. Send mouse movement, button and key events
+through the browser. Verify results through the same interface before
+advancing. A missing or obscured control, lost text focus or unexpected
+outcome stops the journey. Run this same sequence without presentation
+delays in browser regression tests.
+
+Keep guidance in an isolated shadow tree above the page. It draws the
+pointer from mouse movement, marks the press, shows typed values in the
+application fields and outlines verified results. Keep captions away from
+their targets. Provide pause, single-step, speed and takeover commands.
+Reduced motion starts paused and skips animated travel. Taking control
+removes guidance and stops further automated input.
+
+Workspace uses its visible Prototype tools to arm each service event. Studio
+switches the sample identity to each reviewer and records the reason and
+decision through Versions. Revalidate the unchanged candidate. Check the
+reason and UAT environment, then cancel with confirmation unchecked.
+Verify the approved selection and unchanged version list. No real review,
+release or change to publication authority is implied.
 
 ## 27. Deployment and environment design
 
@@ -2241,7 +2358,7 @@ security, and data boundaries is not sufficient evidence.
 | WDES-016 | A broken screen, provider, report, extension, or metadata unit shall fail within its defined boundary and shall not crash or disclose data through the common shell. |
 | WDES-017 | Sign-out, expiry, and subject/application switching shall clear or re-scope all sensitive client state, caches, message channels, and drafts according to the unsaved-change protocol. |
 | WDES-018 | Deployment artifacts shall be reproducible, immutable, version-compatible, scanned, promoted between environments, health-checked, and rollbackable. |
-| WDES-019 | Privileged authoring shall validate templates/catalogue references without execution, bind maker/checker approval to the exact candidate digest, invalidate approval on edits, and isolate authorized nonproduction preview from publication and runtime execution. |
+| WDES-019 | Privileged authoring shall validate templates/catalogue references without execution, bind maker/checker approval to the exact candidate digest, invalidate approval on edits, retain eligible reviews across identical successful checks (section 11.2), and isolate authorized nonproduction preview from publication and runtime execution. |
 | WDES-020 | Every mutation shall have durable scoped operation identity and input-digest deduplication, a provider-proven outcome/fencing strategy, authorized status lookup, and an OutcomeUnknown client state that cannot replay uncertain work as a fresh mutation. |
 | WDES-021 | Required post-commit effects shall survive crashes, retry with stable event identity, and preserve accurate committed business outcomes; pending invalidation shall not allow cache reuse outside its proven freshness bound. |
 | WDES-022 | Withdrawn/Retired definitions shall block new execution regardless of structural compatibility; open screens, queued work, admitted transactions, status recovery, and output downloads shall follow the explicit withdrawal protocol. |
