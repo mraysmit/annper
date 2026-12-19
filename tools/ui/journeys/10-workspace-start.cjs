@@ -94,7 +94,7 @@ module.exports = ({ journey, change }) => {
         await $.text('Dark theme').is('visible');   // announced to a screen reader
       }
       await $.role('button', 'Theme: switch to light').is('visible');
-      await $.role('button', 'User menu for Alex Smith').click();
+      await $.role('button', /^User menu for .*Alex Smith/).click();
       await $.role('menuitem', 'Use light theme').is('visible');
       await page.press('Escape');
       await $.role('menuitem', 'Use light theme').is('gone');
