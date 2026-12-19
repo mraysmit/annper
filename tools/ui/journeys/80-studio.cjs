@@ -131,7 +131,12 @@ module.exports = ({ journey, change }) => {
       await changeCaption('Order register — release');
       await $.role('button', 'Publish configuration').click();
       await s.main.role('heading', 'Validation').is('visible');
+      await s.main.role('button', /Run validation/).is('focused');
       await validate();
+      await note(/validate this exact candidate and resolve errors/).is('gone');
+      await $.role('button','Publish configuration').click();
+      await s.main.role('checkbox',/Accept under rule/).is('focused');
+      await s.main.shows('every warning must be accepted');
     });
 
     await step('the author cannot approve, and an approval needs the warning accepted and a reason', async () => {
@@ -164,12 +169,27 @@ module.exports = ({ journey, change }) => {
       await s.main.shows('Independent approvals 3 of 3');
     });
 
+    await step('repeat validation retains all three reviews and links directly to the missing reason', async () => {
+      await validate();
+      await s.go('Overview');
+      await s.main.shows('Independent approvals 3 of 3');
+      await s.main.shows('Approved. Add a publication reason.');
+      await s.main.role('button', 'Publication reason').press('Enter');
+      await s.main.label('Publication reason').is('focused');
+    });
+
     await step('publication needs a reason and a confirmation, and records who published', async () => {
       await s.main.role('button', 'Publish now').click();
       await note(/publication reason is required/).is('visible');
       await commit(s.main.label('Publication reason'), 'Caption change for the release');
+      await note(/publication reason is required/).is('gone');
+      await s.main.shows('ready to publish');
+      await s.main.label('Publication reason').fill('');
+      await s.main.shows('Approved. Add a publication reason.');
+      await commit(s.main.label('Publication reason'), 'Caption change for the release');
       await s.main.role('button', 'Publish now').click();
       const confirm = $.dialog(/Publish/);
+      await confirm.shows('Environment UAT');
       await confirm.role('button', 'Publish').click();
       await confirm.is('visible');
       await confirm.role('checkbox').first().check();
