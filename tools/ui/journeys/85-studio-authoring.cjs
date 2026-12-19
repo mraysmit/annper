@@ -292,7 +292,8 @@ module.exports = ({ journey }) => {
       const menu = $.role('button', 'Open administration navigation');
       await menu.is('collapsed');
       await menu.click();
-      await menu.is('expanded');
+      await $.role('dialog', 'Studio areas').is('focus-within');
+      await menu.is('gone');
       await $.role('navigation', 'Studio pages').role('button', /^Versions & publish/).is('visible');
       await page.resize(1400, 900);
     });
