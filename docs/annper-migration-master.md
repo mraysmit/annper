@@ -1,7 +1,7 @@
 # annper Delivery and Governance Plan
 
-**Version:** 0.16\
-**Date:** 2026-11-24\
+**Version:** 0.21\
+**Date:** 2026-12-19\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Delivery sequence, ownership, decisions, risks, and quality gates
@@ -28,11 +28,13 @@ linked from section 7 and governed by
 
 ### 1.1 Current position
 
-| Area | Position at 12 October 2026 |
+| Area | Position at 19 December 2026 |
 |---|---|
 | Delivery phase | Phase 0 is active; Gate A has not passed because D-009 is open |
+| Reference baseline | All 300 files matched the reviewed manifest on 19 December 2026 (section 9.2). ADR-009 awaits approval. |
+| Prototypes | Workspace runs the versions published by Studio. The 19 December usability changes cover 13 findings (functional specification section 33.1). The prototype suite comprises 112 contract checks and 58 browser journey passes. The live automatic demo runs the same 12 chapters as its regression journey against the ordinary UI. The previous player remains available for reference. Keyboard, forced-color and accessibility-tree checks are recorded in the [review](../reviews/2026-12-19-usability/index.html#assistive). Screen-reader speech and owner review remain pending. |
 | Replacement code | Not started; scaffolding waits for Gate C |
-| Behavior | D-011, D-017, and D-020 are approved; unresolved `RUNTIME-VERIFY`, `DOCUMENT CONFLICT`, and D-021 scope rows still block Gate B |
+| Behavior | D-011, D-017, and D-020 are approved; 18 functional requirements still carry `RUNTIME-VERIFY` or `DOCUMENT CONFLICT`. D-021 scope is open. |
 | First application | The prototype reference application is proposed; Gate B confirmation and completed authored catalogue remain outstanding |
 | Authentication | D-005 approved: OpenID Connect with a server-side session |
 | Data stores | D-004 and D-013 establish provider neutrality; the first provider and store engine remain Gate C selections |
@@ -260,23 +262,27 @@ status reports, and work tracking link here rather than restating these criteria
 
 ### 6.1 Active and controlled risks
 
-| ID | Risk | Status | Owner | Next review | Control or required evidence |
+The 21 December proposal covers the five reviews due on 15 October 2026.
+The 23 December proposal covers the ten due on 10 November 2026. All remain
+overdue pending owner review.
+
+| ID | Risk | Status | Owner | Proposed review | Control or required evidence |
 |---|---|---|---|---|---|
-| R-001 | Wrong source copy becomes the reference | Active | Legacy technical owner | 2026-10-15 | Compare divergent lineages and approve D-009 |
-| R-002 | Source reading misstates behavior | Open | Test/quality owner | 2026-10-15 | Resolve ambiguous rows by decision and test the decided behavior |
-| R-004 | Provider behavior diverges from the typed contract | Open | Database owner | 2026-11-10 | Real provider integration tests before qualification |
-| R-005 | Unsafe legacy behavior is reproduced | Controlled | Security owner | 2026-11-10 | D-011 permits only approved Fix, Retire, or justified Preserve dispositions |
-| R-006 | Late ambiguity changes a delivered workflow | Open | Product/domain owner | 2026-10-15 | Unresolved behavior blocks Gate B |
-| R-007 | Authoring accepts unsafe executable definitions | Open | Migration technical lead | 2026-11-10 | Compiler validation plus authoring security tests |
-| R-008 | Caches leak data or serve stale results | Open | Migration technical lead | 2026-11-10 | Scoped keys, authorization recheck, durable invalidation, isolation tests |
-| R-009 | Framework is selected without accessibility/performance evidence | Controlled | UI/workflow owner | 2026-11-10 | D-001 spike required by Gate C |
-| R-011 | Unrealistic test data creates false confidence | Open | Test/quality owner | 2026-11-10 | Versioned synthetic data at section 44 profiles |
-| R-012 | Toolchain creates workstation-specific builds | Open | Operations owner | 2026-11-10 | Pin D-008 toolchain, dependencies, and CI image |
-| R-014 | Historical features enter scope accidentally | Controlled | Product/domain owner | 2026-11-10 | D-019 and D-020 gate inclusion |
-| R-015 | Generic UI behavior is simplified prematurely | Controlled | UI/workflow owner | 2026-11-10 | Map replacements to FR-CMD-* and FR-CTL-* requirements |
-| R-016 | Access to the reference source is lost | Open | Legacy technical owner | 2026-10-15 | Maintain the checksum baseline and a controlled archival copy |
-| R-019 | Reference knowledge depends on one reader | Open | Migration technical lead | 2026-10-15 | Paired review and written reading notes |
-| R-020 | Engine neutrality erodes | Open | Database owner | 2026-11-10 | Adapter boundary tests and two qualified store engines before Gate E |
+| R-001 | Wrong source copy becomes the reference | Active | Legacy technical owner | 2026-12-21 | Compare divergent lineages and approve D-009 |
+| R-002 | Source reading misstates behavior | Open | Test/quality owner | 2026-12-21 | Resolve ambiguous rows by decision and test the decided behavior |
+| R-004 | Provider behavior diverges from the typed contract | Open | Database owner | 2026-12-23 | Real provider integration tests before qualification |
+| R-005 | Unsafe legacy behavior is reproduced | Controlled | Security owner | 2026-12-23 | D-011 permits only approved Fix, Retire, or justified Preserve dispositions |
+| R-006 | Late ambiguity changes a delivered workflow | Open | Product/domain owner | 2026-12-21 | Unresolved behavior blocks Gate B |
+| R-007 | Authoring accepts unsafe executable definitions | Open | Migration technical lead | 2026-12-23 | Compiler validation plus authoring security tests |
+| R-008 | Caches leak data or serve stale results | Open | Migration technical lead | 2026-12-23 | Scoped keys, authorization recheck, durable invalidation, isolation tests |
+| R-009 | Framework is selected without accessibility/performance evidence | Controlled | UI/workflow owner | 2026-12-23 | D-001 spike required by Gate C |
+| R-011 | Unrealistic test data creates false confidence | Open | Test/quality owner | 2026-12-23 | Versioned synthetic data at section 44 profiles |
+| R-012 | Toolchain creates workstation-specific builds | Open | Operations owner | 2026-12-23 | Pin D-008 toolchain, dependencies, and CI image |
+| R-014 | Historical features enter scope accidentally | Controlled | Product/domain owner | 2026-12-23 | D-019 and D-020 gate inclusion |
+| R-015 | Generic UI behavior is simplified prematurely | Controlled | UI/workflow owner | 2026-12-23 | Map replacements to FR-CMD-* and FR-CTL-* requirements |
+| R-016 | Access to the reference source is lost | Open | Legacy technical owner | 2026-12-21 | Maintain the checksum baseline and a controlled archival copy |
+| R-019 | Reference knowledge depends on one reader | Open | Migration technical lead | 2026-12-21 | Paired review and written reading notes |
+| R-020 | Engine neutrality erodes | Open | Database owner | 2026-12-23 | Adapter boundary tests and two qualified store engines before Gate E |
 
 ### 6.2 Closed risk tombstones
 
@@ -290,7 +296,7 @@ status reports, and work tracking link here rather than restating these criteria
 
 ## 7. Decision register
 
-The ADR column links to approved rationale in the separate controlled decision
+The ADR column links to the rationale in the separate controlled decision
 record. `Open` means implementation must not invent an answer. A documented
 safe default permits deferral only where Gate C explicitly allows it.
 
@@ -304,7 +310,7 @@ safe default permits deferral only where Gate C explicitly allows it.
 | D-006 | Compatibility duration | — | — | Closed: not applicable | — |
 | D-007 | Select the dataset wire contract using representative payloads | Migration technical lead | Gate C or safe deferral | Open | Pending |
 | D-008 | Select the supported implementation runtime and toolchain | Migration technical lead | Gate C | Open | Pending |
-| D-009 | Select canonical reference source per component | Legacy technical owner | Gate A | Open | Pending |
+| D-009 | Select canonical reference source per component | Legacy technical owner | Gate A | Open | [ADR-009](annper-architecture-decisions.md#adr-009--canonical-reference-source-by-component) (proposed) |
 | D-010 | Define each authored application's database schema or connection policy | Database owner | Before application database design | Open per application | Pending |
 | D-011 | Fix or Retire legacy defects by default; Preserve requires a reason | Product/domain owner | Gate B entry | Approved | [ADR-001](annper-architecture-decisions.md#adr-001--legacy-defect-disposition-policy) |
 | D-012 | Side-by-side routing unit | — | — | Closed: not applicable | — |
@@ -325,7 +331,7 @@ safe default permits deferral only where Gate C explicitly allows it.
 
 Work proceeds in this order:
 
-1. Resolve D-009 and pass Gate A.
+1. Obtain the legacy technical owner's decision on ADR-009 for D-009 and record the Gate A outcome.
 2. Resolve remaining `RUNTIME-VERIFY` and `DOCUMENT CONFLICT` rows.
 3. Confirm the reference application, its owner, and its two-screen slice.
 4. Decide D-021 scope and D-019 extension scope.
@@ -359,6 +365,14 @@ The current manifest identity is
 `fc29779b9588a41cb9da10c486f1f0b35ca2108baf50fb8892086587ee320027`.
 Regenerate it only through `tools/Build-ControlledArtifacts.ps1`. A changed
 identity requires review of affected requirements and a new controlled version.
+
+On 19 December 2026 a read-only comparison of the reviewed trees against
+the committed checksum list matched all 220 core files and 80 GUI files
+by path and SHA-256. The recomputed checksum list had the identity above.
+The 16 project entries in section 10.1 and 18 dependencies in section 10.2
+correspond to functional specification sections 37 and 38. D-011 remains
+approved and document control section 7 names all eight owners. Gate A
+awaits the legacy technical owner's approval of ADR-009.
 
 The snapshot contains 123 VB source files and 55,504 physical lines in the core
 tree, or 160 files and 79,100 lines with the sibling GUI tree. These are
@@ -455,3 +469,4 @@ decision status and delivery deadline remain canonical in section 7.
 | ADR-006 | Earlier D-022 live-administration model | Superseded by ADR-008 |
 | ADR-007 | D-023 Studio access | Approved |
 | ADR-008 | D-022 application-owned roles and users | Approved |
+| ADR-009 | D-009 reference source by component | Proposed |
