@@ -40,7 +40,7 @@ module.exports = ({ journey }) => {
       await screen.label('Segment').choose('Mid-market');
       await screen.label('Active customer').uncheck();
       await screen.label('Account manager').hasValue('Maya Chen');
-      await screen.role('button', 'Look up Account manager').click();
+      await screen.role('button', 'Choose account manager').click();
       const lookup = $.dialog('Look up account manager');
       await lookup.label('Search by name or reference').type('Patel');
       await lookup.role('status').shows('1 match');
