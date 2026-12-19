@@ -459,8 +459,8 @@ test('Studio 11.2: lifecycle shows Draft, Validating, Approved and publishes wit
   const s=studio();
   assert.equal(s.run('draftStatus()'),'Draft');
   s.run('state.compiling=true');assert.equal(s.run('draftStatus()'),'Validating');
-  s.run('state.compiling=false;completeValidation()');assert.equal(s.run('draftStatus()'),'Validating');
-  assert.match(s.run('draftStatusNote()'),/warnings await acceptance/);
+  s.run('state.compiling=false;completeValidation()');assert.equal(s.run('draftStatus()'),'In review');
+  assert.match(s.run('draftStatusNote()'),/Resolve warnings or accept them/);
   s.run("state.actor='Priya Raman'");assert.equal(s.run("recordApproval('Product','Reviewed')"),false,'warnings must be accepted first');
   s.run("state.actor='Jordan Lee';acceptWarning('USER_CANNOT_START',true)");
   s.run("state.actor='Priya Raman'");assert.equal(s.run("recordApproval('Product','')"),false,'an approval needs a reason');
@@ -540,7 +540,7 @@ test('Studio 11.2: the three approvals come from three different people', () => 
   assert.ok(!s.run("eligibleCheckers('Security')").includes('Priya Raman'));
   assert.match(s.run("approverNote('Test')"),/Priya Raman has already given the Product approval and cannot give a second\./);
   s.run("state.approvals.Security={...state.approvals.Product,role:'Security'};state.approvals.Test={...state.approvals.Product,role:'Test'};state.actor='Jordan Lee';state.publicationNote='Release'");
-  assert.equal(s.run('draftStatus()'),'Validating','three approvals by one person do not approve the candidate');
+  assert.equal(s.run('draftStatus()'),'In review','three approvals by one person do not approve the candidate');
   assert.match(s.run('publicationBlockers()[0]'),/three different people/);
   assert.equal(s.run('performPublish()'),false);
 });
@@ -865,6 +865,31 @@ const draftFacts = "JSON.stringify([digest(),state.dirty,state.validated,state.v
 // Everything one version line holds, for every application, whichever one is open in the editor.
 const lineFacts = "JSON.stringify(Object.fromEntries(Object.keys(lines).map(id=>{const l=lineOf(id);return [id,[digest(l.draftConfig),l.draft.label,l.dirty,l.validated,l.validation&&l.validation.digest,Object.keys(l.approvals).join(),JSON.stringify(l.schedule),l.history.length,l.future.length,l.publicationRevision,l.releases.map(v=>v.label+':'+v.status+':'+v.digest).join()]];})))";
 const approveAll = "for(const [role,actor] of [['Product','Priya Raman'],['Security','Alex Morgan'],['Test','Dana Whitlock']]){state.actor=actor;recordApproval(role,'Reviewed');}state.actor='Jordan Lee';";
+
+test('Studio 11.2: repeat validation preserves only eligible approvals of an unchanged candidate', () => {
+  const s=studio();validCandidate(s);s.run('completeValidation()');s.run(approveAll);
+  const before=s.run('canonical(state.approvals)');
+  assert.equal(s.run('completeValidation();draftStatus()'),'Approved');
+  assert.equal(s.run('canonical(state.approvals)'),before);
+  assert.match(s.run('draftStatusNote()'),/Add a publication reason/);
+  s.run("state.publicationNote='Release';state.actor='Sam Okafor';const reviewer=administration.administrators.find(a=>a.name==='Priya Raman')");
+  assert.equal(s.run("revokeGrant(reviewer.id,'approver-product','Change of duties')"),true);
+  assert.equal(s.run("state.actor='Jordan Lee';performPublish()"),false);
+  assert.equal(s.run("state.actor='Sam Okafor';proposeGrant(reviewer.id,'approver-product','New appointment')"),true);
+  assert.equal(s.run("state.actor='Elena Ruiz';decideGrant(reviewer.id,reviewer.grants.at(-1).id,true,'Approved')"),true);
+  assert.equal(s.run("state.actor='Jordan Lee';performPublish()"),false,'a new grant cannot revive the old review');
+  assert.equal(s.run('completeValidation();draftStatus()'),'In review');
+  assert.equal(s.run("Object.keys(state.approvals).sort().join()"),'Security,Test');
+  assert.equal(s.run('audit[1].action'),'Invalidated approvals');
+});
+
+test('Studio 11.2: changed review rules expire approvals even when the application digest is unchanged', () => {
+  const s=studio();validCandidate(s);s.run('completeValidation()');s.run(approveAll);
+  const digest=s.run('digest()');
+  s.run("fixtures.warningRules=[...fixtures.warningRules,{code:'EXTRA'}];completeValidation()");
+  assert.equal(s.run('digest()'),digest);
+  assert.equal(s.run('Object.keys(state.approvals).length'),0);
+});
 
 test('Seed: the application users of each application are the agreed sample, and hold no credential', () => {
   const row=u=>[u.subject,u.displayName,u.email,u.region,u.active,u.default,u.roles.join(),u.overrides.length];
@@ -1423,7 +1448,7 @@ test('Owner flow: the security administrator changes an application user, three 
   // 2. The configurator validates.
   assert.equal(s.run('completeValidation()'),false,'validation stays with the configurator');
   as('Jordan Lee',s);assert.equal(s.run('completeValidation()'),true);
-  assert.deepEqual([...s.run("[draftStatus(),validationIssues().length,blockingWarnings().length]")],['Validating',0,0]);
+  assert.deepEqual([...s.run("[draftStatus(),validationIssues().length,blockingWarnings().length]")],['In review',0,0]);
   // 3. Product, Security and Test approve. The security administrator contributed, so the Security checker is Nadia Hassan.
   assert.equal(s.run("approverNote('Security')"),'Can be recorded by Nadia Hassan. Alex Morgan is the author or a contributor of this draft and cannot approve it.');
   s.run('renderVersions()');present(s.run('host.innerHTML'),/<strong>Security approval<\/strong><p class="muted">Can be recorded by Nadia Hassan\. Alex Morgan is the author or a contributor of this draft and cannot approve it\.<\/p>/);
@@ -1454,7 +1479,7 @@ function inventory() {
     renderAll:()=>{},renderTabs:()=>{},toast:(...args)=>messages.push(args)});
   vm.runInContext(`const db=${JSON.stringify(source.dataSources)},metadata=${JSON.stringify(source.screenDefinitions)};
     const state={screens:{},tabs:[{key:'inventory:ops',screenId:'inventory'}],activeTab:'inventory:ops'};
-    ${['screenState','discardDraft','saveStock'].map(name=>implementation(runtime,name)).join('\n')}`,context);
+    ${['screenState','clearRetryStatus','discardDraft','saveStock'].map(name=>implementation(runtime,name)).join('\n')}`,context);
   return {run:code=>vm.runInContext(code,context),messages};
 }
 
