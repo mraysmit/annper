@@ -1,6 +1,7 @@
 # Tasks: Replace the Prototype Browser Tests — 13 December 2026
 
 **Date:** 2026-12-13\
+**Updated:** 2026-12-19\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Draft for approval\
 **Scope:** Correcting the browser test suite for the two prototypes: its design, its harness and its tests
@@ -175,6 +176,28 @@ ten points where the design described something the prototype does not do
 Stage D result, 14 December: 54 journey passes and 423 steps, all passing,
 in about 107 seconds with four workers, in each of three runs; the old suite
 took 104 to 115 seconds. The 110 contract tests pass.
+
+### Follow-up on 19 December 2026
+
+- [x] Record the [original review](reviews/2026-12-19-usability/index.html)
+  and map its 13 findings to the [design and regression cases](TEST-DESIGN-2026-12-13-browser-tests.md#12-usability-remediation--19-december-2026).
+- [x] Implement Workspace W1–W7 and Studio S1–S6 in the HTML prototypes.
+  Update the controlled specification, system design and generated traceability.
+- [x] Exercise both prototypes with 112 contract checks and 56 browser
+  journey passes covering 433 steps, including W13 and S8.
+- [x] Add a 12-scene, keyboard-controlled automatic demo and a seven-step
+  browser journey. Verify keyboard focus, forced colors and reduced motion
+  and record the accessibility scan separately from screen-reader results.
+- [x] Show a pointer, click ring, typing and observed results across all
+  33 demo actions. Document speed, step and repeat controls and exercise
+  the walkthrough at desktop and narrow widths.
+- [x] Preserve the earlier HTML player as a reference. Launch the live
+  walkthrough from the normal regression journey, including sample event
+  setup and the three review decisions through visible controls.
+- [ ] Verify spoken feedback with a desktop screen reader using the script
+  in section 13 of the browser test design.
+- [ ] Review the working changes with the affected owners. Repeat the
+  display and assistive-technology checks on the implementation.
 
 ## 5. Decisions needed
 
