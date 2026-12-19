@@ -7,9 +7,9 @@
   <title>annper Studio — Metadata Administration</title>
   <style>
     :root {
-      --bg:#f2f4f8;--surface:#fff;--surface-2:#f8f9fc;--surface-3:#eef1f7;--text:#172033;--muted:#677188;
+      --bg:#f2f4f8;--surface:#fff;--surface-2:#f8f9fc;--surface-3:#eef1f7;--text:#172033;--muted:#5b657a;
       --line:#cbd3df;--line-strong:#adb8c8;--brand:#5a45c7;--brand-2:#785ee7;--brand-soft:#eeeafd;--accent:#078e80;
-      --success:#16845d;--warning:#bf7419;--danger:#c43e50;--info:#3171c9;--shadow:0 9px 28px rgba(30,38,60,.09);
+      --success:#16845d;--warning:#8b4b0a;--danger:#c43e50;--info:#3171c9;--shadow:0 9px 28px rgba(30,38,60,.09);
       --shadow-soft:0 2px 10px rgba(30,38,60,.07);--radius:11px;--nav:236px;--top:62px;--font:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
     }
     html[data-theme="dark"]{--bg:#10131b;--surface:#181d28;--surface-2:#1d2431;--surface-3:#272f40;--text:#edf1f8;--muted:#a2aec1;--line:#3a4659;--line-strong:#58667c;--brand:#aa96ff;--brand-2:#8d79f0;--brand-soft:#312b55;--accent:#47d1bb;--success:#55d29c;--warning:#f0ae58;--danger:#ff8090;--info:#75abf2;--shadow:0 10px 34px rgba(0,0,0,.3);--shadow-soft:0 2px 12px rgba(0,0,0,.22)}
@@ -94,6 +94,30 @@
     .data-grid.matrix tbody th{min-width:200px;background:transparent;color:var(--text);font-size:inherit;font-weight:400;text-transform:none;letter-spacing:0}
     @media(max-width:1500px){#undoButton span,#redoButton span{display:none}}
     @media(max-width:760px){.page-actions{margin-left:0;width:100%}.preview-split,.impact-grid{grid-template-columns:1fr}.context.actor{flex:1 0 100%}.context.actor .select{width:100%;max-width:none}.inline-field{width:100%}}
+    #closeNavigation,.designer-switch{display:none}
+    @media(max-width:1100px){
+      .topbar .context.version{display:flex}
+      .designer-switch{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0}
+      .designer-switch strong{overflow-wrap:anywhere}
+      .designer-switch [aria-pressed=true]{background:var(--brand);color:white}
+      [data-action="toggleInspector"]{display:none}
+      .workbench[data-pane]{display:block}
+      .workbench[data-pane]>.wb-pane{display:none;height:clamp(310px,65vh,640px);min-height:0}
+      .workbench[data-pane=list]>.wb-pane:first-child,.workbench[data-pane=preview]>.wb-pane:nth-child(2),.workbench[data-pane=edit]>.wb-pane:last-child{display:flex}
+    }
+    @media(max-width:760px){
+      #publishButton span,.topbar .change-chip{display:inline-flex}
+      .topbar .context.version{flex:1 1 170px}
+      .context.version .select{width:100%;max-width:none}
+      .sidebar{top:0;bottom:0}
+      .side-head{display:flex;align-items:center;justify-content:space-between;padding:5px 12px}
+      #closeNavigation{display:inline-flex}
+      #navShade:not([hidden]){position:fixed;inset:0;background:rgba(12,23,36,.44);z-index:89}
+      body:has(.sidebar.open){overflow:hidden}
+    }
+    @media(max-height:500px) and (max-width:760px){.sidebar .side-foot{display:none}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+    @media(forced-colors:active){.designer-switch [aria-pressed="true"],.side-link[aria-current="page"]{border:2px solid Highlight;text-decoration:underline}}
   </style>
 </head>
 <body>
@@ -118,8 +142,9 @@
     </header>
 
     <div class="shell">
+      <div id="navShade" hidden></div>
       <aside class="sidebar" id="sidebar" aria-label="Studio areas">
-        <div class="side-head">annper Studio</div><nav class="side-scroll" id="sideNav" aria-label="Studio pages"></nav>
+        <div class="side-head">annper Studio<button id="closeNavigation" class="icon-btn" aria-label="Close navigation">×</button></div><nav class="side-scroll" id="sideNav" aria-label="Studio pages"></nav>
         <div class="side-foot" id="sideFoot"></div>
       </aside>
       <main class="main" id="content" tabindex="-1">
@@ -319,10 +344,24 @@
       if(state.compiling){toast('Validation is running. Wait for it to finish before opening another application.','warn');return false;}
       stashLine();openLine(appId);state.navSelection=null;state.previewRole='';reconcileSelection();return true;
     }
+    function reviewPolicy(accepted){
+      const env=environment();
+      return canonical({environment:env.id,schema:env.schemaVersion,compiler:env.compilerVersion,rules:fixtures.warningRules,accepted});
+    }
+    function reviewGrant(actor,role){
+      return actor?.grants.find(g=>g.state==='granted'&&g.role==='approver-'+role.toLowerCase())?.id;
+    }
+    function currentApproval(role,serialized,review=state.approvals[role],draft=model.draft,accepted=state.acceptedWarnings){
+      if(!review||review.role!==role||review.serialized!==serialized||review.policy!==reviewPolicy(accepted))return null;
+      const actor=administration.administrators.find(a=>a.subject===review.subject);
+      if(!actor||!review.grant||review.grant!==reviewGrant(actor,role)||actor.name!==review.actor||actor.name===draft.owner||draft.contributors.includes(actor.name)||!can('approve-'+role,actor))return null;
+      return review;
+    }
     function lineStatus(line){
       if(!line.validated)return 'Draft';
       const serialized=canonical(line.draftConfig);
-      return REVIEW_ROLES.every(role=>line.approvals[role]?.serialized===serialized)?'Approved':'Validating';
+      const given=REVIEW_ROLES.map(role=>currentApproval(role,serialized,line.approvals[role]||null,line.draft,line.acceptedWarnings));
+      return given.every(Boolean)&&new Set(given.map(a=>a.subject)).size===given.length?'Approved':'In review';
     }
     function applicationName(appId){return (appId===state.appId?app()?.name:lines[appId]?.draftConfig.applications[0]?.name)||String(appId);}
     function applicationScoped(module=state.module){return modules[0].items.some(([id])=>id===module);}
@@ -753,13 +792,15 @@
       if(state.compiling)return 'Validating';
       if(!state.validated)return 'Draft';
       const serialized=canonical(configuration());
-      return approvalsComplete(serialized)&&!blockingWarnings().length?'Approved':'Validating';
+      return approvalsComplete(serialized)&&!blockingWarnings().length?'Approved':'In review';
     }
     function draftStatusNote(){
-      const status=draftStatus(),missing=REVIEW_ROLES.filter(role=>!state.approvals[role]);
+      const status=draftStatus(),missing=REVIEW_ROLES.filter(role=>!currentApproval(role,canonical(configuration())));
       if(status==='Draft')return state.validation?'Diagnostics returned the candidate to Draft':'Not yet validated';
       if(state.compiling)return 'Compiler checks running';
-      if(status==='Validating')return blockingWarnings().length?'Valid; warnings await acceptance':`Valid; awaiting ${missing.join(', ')} approval`;
+      if(status==='In review')return blockingWarnings().length?'Valid. Resolve warnings or accept them under an approved rule.':`Valid. Awaiting ${missing.join(', ')} approval.`;
+      const blocker=publicationBlockers()[0];
+      if(blocker)return state.publicationNote.trim()?blocker:'Approved. Add a publication reason.';
       return state.schedule?`Scheduled for ${formatTime(state.schedule.when)}`:'Valid and approved; ready to publish';
     }
     // Every record names the application it belongs to; Studio access and platform records name none.
@@ -994,7 +1035,7 @@
     }
     function recordApproval(role,reason=''){
       const actor=signedIn(),serialized=canonical(configuration());
-      const refuse=text=>{appendAudit('Refused approval',model.draft.id,text,{outcome:'Denied'});toast(text,'warn');return false;};
+      const refuse=text=>{appendAudit('Refused approval',model.draft.id,text,{outcome:'Denied'});toast(text,'release');return false;};
       if(!state.validated||state.validation?.serialized!==serialized)return refuse('Validate the exact candidate before approval.');
       if(blockingWarnings().length)return refuse('Accept or resolve every warning before approval.');
       if(!actor||actor.name===model.draft.owner||model.draft.contributors.includes(actor.name))return refuse('The author or a contributor cannot approve this candidate; an independent checker is required.');
@@ -1002,15 +1043,15 @@
       const other=approvedOtherRole(actor.name,role,serialized);
       if(other)return refuse(`${actor.name} has already given the ${other} approval. Each of the three approvals needs a different person.`);
       if(!String(reason).trim())return refuse('An approval reason is required.');
-      state.approvals[role]={actor:actor.name,role,digest:digest(),serialized,reason:String(reason).trim(),time:new Date().toISOString()};
+      state.approvals[role]={actor:actor.name,subject:actor.subject,grant:reviewGrant(actor,role),policy:reviewPolicy(state.acceptedWarnings),role,digest:digest(),serialized,reason:String(reason).trim(),time:new Date().toISOString()};
       appendAudit('Approved candidate',model.draft.id,`${role} review bound to digest ${digest()}`,{reason:String(reason).trim(),after:digest()});render();toast(`${role} approval recorded`);return true;
     }
     function publicationBlockers(){
       const serialized=canonical(configuration()),issues=validationIssues();
-      if(!state.validated||state.validation?.serialized!==serialized||issues.some(i=>i.severity==='error'))return ['Publication blocked: validate this exact candidate and resolve errors.'];
+      if(state.compiling||!state.validated||state.validation?.serialized!==serialized||issues.some(i=>i.severity==='error'))return ['Publication blocked: validate this exact candidate and resolve errors.'];
       if(blockingWarnings(issues).length)return ['Publication blocked: every warning must be accepted under an approved rule.'];
       if(!REVIEW_ROLES.every(role=>state.approvals[role]?.serialized===serialized))return ['Publication blocked: all three digest-bound checker approvals are required.'];
-      if(!approvalsComplete(serialized))return ['Publication blocked: the three approvals must come from three different people.'];
+      if(!approvalsComplete(serialized))return ['Publication blocked: the three approvals must come from three different people who remain eligible under the current rules.'];
       if(!state.publicationNote.trim())return ['Publication blocked: a publication reason is required.'];
       return [];
     }
@@ -1089,7 +1130,14 @@
     }
     function completeValidation(){
       if(!can('release'))return refuseCapability('release','Validating the candidate',model.draft.id);
-      const config=configuration(),issues=validationIssues();
+      const config=configuration(),issues=validationIssues(),serialized=canonical(config);
+      const changed=state.validation?.serialized!==serialized||issues.some(i=>i.severity==='error')||
+        (state.validation?.issues&&canonical(state.validation.issues)!==canonical(issues));
+      const expired=Object.keys(state.approvals).filter(role=>changed||!currentApproval(role,serialized));
+      if(expired.length){
+        expired.forEach(role=>delete state.approvals[role]);state.schedule=null;
+        appendAudit('Invalidated approvals',model.draft.id,expired.join(', '),{reason:'Candidate, diagnostics, review rules or reviewer eligibility changed'});
+      }
       state.compiling=false;state.validation={digest:digest(config),serialized:canonical(config),issues,time:new Date().toISOString()};
       state.validated=!issues.some(i=>i.severity==='error');
       const errors=issues.filter(i=>i.severity==='error').length,warnings=issues.length-errors;
@@ -1144,9 +1192,9 @@
     // Who may record a review: a holder of the approver role who is neither the author nor a contributor of this draft.
     // The three review approvals come from three different people: the review role this person already approved
     // this exact candidate under, or null.
-    function approvedOtherRole(name,role,serialized){return REVIEW_ROLES.find(r=>r!==role&&state.approvals[r]?.serialized===serialized&&state.approvals[r].actor===name)||null;}
+    function approvedOtherRole(name,role,serialized){return REVIEW_ROLES.find(r=>r!==role&&currentApproval(r,serialized)?.actor===name)||null;}
     function approvalsComplete(serialized){
-      const given=REVIEW_ROLES.map(role=>state.approvals[role]).filter(a=>a?.serialized===serialized);
+      const given=REVIEW_ROLES.map(role=>currentApproval(role,serialized)).filter(Boolean);
       return given.length===REVIEW_ROLES.length&&new Set(given.map(a=>a.actor)).size===given.length;
     }
     function eligibleCheckers(role){const serialized=canonical(configuration());return capabilityHolders(`approve-${role}`).filter(name=>name!==model.draft.owner&&!model.draft.contributors.includes(name)&&!approvedOtherRole(name,role,serialized));}
@@ -1345,16 +1393,36 @@
     }
     function link(path,text){return `<button class="link" data-action="open" data-path="${esc(path)}">${esc(text??entityName(path))}</button>`;}
     function chip(status){
-      const tone={Draft:'draft',Validating:'warn',Approved:'info',Published:'good',Superseded:'superseded',Withdrawn:'bad',Retired:'retired',Healthy:'good',Degraded:'warn',Succeeded:'good',Denied:'bad',Blocked:'bad',Active:'good',Inactive:'bad',Pending:'warn',Granted:'good',Rejected:'bad',Revoked:'bad'}[status]||'';
+      const tone={Draft:'draft',Validating:'warn','In review':'info',Approved:'info',Published:'good',Superseded:'superseded',Withdrawn:'bad',Retired:'retired',Healthy:'good',Degraded:'warn',Succeeded:'good',Denied:'bad',Blocked:'bad',Active:'good',Inactive:'bad',Pending:'warn',Granted:'good',Rejected:'bad',Revoked:'bad'}[status]||'';
       return `<span class="status ${tone}">${esc(status)}</span>`;
     }
     function refList(refs,empty){return refs.length?`<ul class="ref-list">${refs.map(r=>`<li>${link(r.from)} <span class="muted">${esc(r.via)}</span></li>`).join('')}</ul>`:`<p class="muted">${esc(empty)}</p>`;}
     function emptyState(text,action,label,needs=''){return `<section class="panel"><div class="panel-body"><p>${esc(text)}</p><button class="button" data-action="${esc(action)}" data-mutates${needs?` data-needs="${esc(needs)}"`:''}>${esc(label)}</button></div></section>`;}
     function lifecycleStrip(current){
-      return `<ol class="lifecycle" aria-label="Version lifecycle">${['Draft','Validating','Approved','Published','Superseded','Withdrawn','Retired'].map(x=>`<li class="${x===current?'current':''}"${x===current?' aria-current="step"':''}>${esc(x)}</li>`).join('')}</ol>`;
+      return `<ol class="lifecycle" aria-label="Version lifecycle">${['Draft',current==='In review'?'In review':'Validating','Approved','Published','Superseded','Withdrawn','Retired'].map(x=>`<li class="${x===current?'current':''}"${x===current?' aria-current="step"':''}>${esc(x)}</li>`).join('')}</ol>`;
+    }
+    function checklistHtml(steps){
+      return steps.map((x,i)=>{
+        const label=x.done?esc(x.label):`<button class="link" data-action="resolveGate" data-id="${i}">${esc(x.label)}</button>`;
+        return `<li class="${x.done?'done':''}"><span aria-hidden="true">${x.done?'✓':'○'}</span> ${label} <span class="muted">${esc(x.detail)}</span></li>`;
+      }).join('');
+    }
+    // Panels clip their edges, so the content area owns scrolling on wide screens.
+    function revealReviewItem(target){
+      if(!target||document.documentElement.inert)return;
+      const pane=target.closest('.content');
+      if(media.matches||!pane)target.scrollIntoView({block:'center'});
+      else pane.scrollTop+=target.getBoundingClientRect().top-pane.getBoundingClientRect().top-(pane.clientHeight-target.offsetHeight)/2;
+    }
+    function resolveGate(index){
+      state.module=index<2?'validation':'versions';render();
+      const content=document.getElementById('content');
+      const selector=['[data-action="runValidation"]','[data-change="acceptWarning"]:not(:checked):not(:disabled)','[id^="approvalReason-"]','#publishNote'][index];
+      const target=content?.querySelector(selector)||(index===1&&content?.querySelector('.issue [data-action="open"]'))||document.getElementById('pageTitle');
+      target?.focus();revealReviewItem(target);
     }
     function checklist(){
-      const issues=validationIssues(),errors=issues.filter(i=>i.severity==='error').length,warnings=issues.filter(i=>i.severity==='warning'),approved=REVIEW_ROLES.filter(r=>state.approvals[r]).length;
+      const issues=validationIssues(),errors=issues.filter(i=>i.severity==='error').length,warnings=issues.filter(i=>i.severity==='warning'),approved=REVIEW_ROLES.filter(r=>currentApproval(r,canonical(configuration()))).length;
       return [
         {label:'Validation',done:state.validated&&!errors,detail:state.validation?(state.validated?'Passed for this exact candidate':'Failed'):'Not run'},
         {label:'Warnings accepted under an approved rule',done:state.validated&&!blockingWarnings(issues).length,detail:`${warnings.length-blockingWarnings(issues).length} of ${warnings.length} accepted`},
@@ -1462,7 +1530,7 @@
       const screens=model.screens,release=releases.find(v=>v.id===state.viewVersion),env=environment(),steps=checklist(),done=steps.filter(x=>x.done).length,name=app().name;
       const status=release?release.status:draftStatus(),active=activeRelease(),starters=model.users.filter(u=>userStart(u).ok).length,based=releases.find(v=>v.id===model.draft.basedOn)?.label||model.draft.basedOn||'no earlier version';
       host.innerHTML=`<div class="stats"><div class="stat"><span>Configured screens</span><strong>${screens.length}</strong><small>${new Set(screens.map(s=>s.type)).size} screen types in use</small></div><div class="stat"><span>DataClasses</span><strong>${model.dataClasses.length}</strong><small>${model.connections.length} connections of this application</small></div><div class="stat"><span>Validation</span><strong>${release?'Snapshot':state.validation?(state.validated?'Passed':'Failed'):'Not run'}</strong><small>${release?'Immutable selected version':'Compiler result for this candidate'}</small></div><div class="stat"><span>${release?'Version state':'Draft changes'}</span><strong>${release?esc(release.status):state.dirty}</strong><small>${release?esc(release.label):'Based on '+esc(based)}</small></div></div>
-        <div class="overview-grid"><section class="panel"><div class="panel-head"><h2>Version lifecycle of ${esc(name)}</h2><p class="right">${esc(release?.label||model.draft.label)}</p></div><div class="panel-body">${lifecycleStrip(status)}<p>${release?`Read-only ${esc(release.status)} version. Open the draft to continue authoring.`:esc(draftStatusNote())}</p>${release?'':`<h3 class="section-title">Publication checklist: ${done} of ${steps.length}</h3><ul class="check-list">${steps.map(x=>`<li class="${x.done?'done':''}"><span aria-hidden="true">${x.done?'✓':'○'}</span> ${esc(x.label)} <span class="muted">${esc(x.detail)}</span></li>`).join('')}</ul><p class="muted">Publication rechecks every gate.</p>`}</div></section>
+        <div class="overview-grid"><section class="panel"><div class="panel-head"><h2>Version lifecycle of ${esc(name)}</h2><p class="right">${esc(release?.label||model.draft.label)}</p></div><div class="panel-body">${lifecycleStrip(status)}<p>${release?`Read-only ${esc(release.status)} version. Open the draft to continue authoring.`:esc(draftStatusNote())}</p>${release?'':`<h3 class="section-title">Publication checklist: ${done} of ${steps.length}</h3><ul class="check-list">${checklistHtml(steps)}</ul><p class="muted">Publication rechecks every gate.</p>`}</div></section>
         <section class="panel"><div class="panel-head"><h2>This application's configuration</h2><p class="right">${esc(name)}</p></div><div class="panel-body"><p>${screens.length} screens · ${model.dataClasses.length} DataClasses · ${model.connections.length} connections · ${model.valueLists.length} value lists · ${model.reports.length} reports</p><p>${model.roles.length} application roles · ${model.users.length} application users, ${starters} of whom can start under ${esc(release?release.label:model.draft.label)}</p><div class="detail-kv"><span>Active version</span><span>${active?`${esc(active.label)} · ${esc(active.digest)}`:'None: no definition is executable and nobody can start'}</span></div><div class="detail-kv"><span>Publication-state revision</span><span>${state.publicationRevision}</span></div><div class="detail-kv"><span>Environment</span><span>${esc(env.name)} (${esc(env.kind)})</span></div><div class="detail-kv"><span>Publication scope</span><span>${esc(name)} only: its properties, navigation, screens, DataClasses, connections, value lists, reports, application roles and application users. Nothing is shared with another application, and publishing this one changes no other.</span></div></div></section></div>`;
     }
     function renderApplication(){
@@ -1485,6 +1553,30 @@
       const it=g.items.find(x=>x.id===itemId),p=`${base}.items.${itemId}`,target=model.screens.find(s=>s.id===it.screenId);
       return `${fixed('Item ID',it.id)}${control(p,'label','Caption')}${control(p,'screenId','Target screen',{options:model.screens.map(s=>[s.id,s.caption])})}${control(p,'icon','Icon token',{options:ENUMS.icon})}<div class="field"><label for="navParent">Group</label><select id="navParent" data-change="navParent" data-group="${esc(groupId)}" data-item="${esc(itemId)}" data-mutates>${groups.map(x=>`<option value="${esc(x.id)}"${x.id===groupId?' selected':''}>${esc(x.label)}</option>`).join('')}</select></div><div class="section-title">Resolved target</div><div class="relation-box">${target?link(`screens.${target.id}`,target.caption):'Missing screen'}<br><span class="muted">${esc(it.screenId)}</span></div>`;
     }
+    function showDesignerPane(pane,kind,id){
+      const list=host.querySelector('.workbench .wb-scroll');
+      if(list&&list.clientHeight)state.designerScroll=list.scrollTop;
+      state.designerPane=pane;
+      if(kind){
+        state.designerKind=kind;
+        if(kind==='screen')state.inspectorTab='properties';
+        select(kind,id);
+      }else render();
+      const panels=host.querySelectorAll('.workbench>.wb-pane');
+      if(!panels.length)return;
+      const panel=panels[{list:0,preview:1,edit:2}[pane]];
+      let target;
+      if(pane==='list'){
+        panel.querySelector('.wb-scroll').scrollTop=state.designerScroll||0;
+        target=panel.querySelector('[data-kind="'+(state.designerKind||'screen')+'"].active')||panel.querySelector('[data-kind="screen"].active');
+      }else if(pane==='edit'){
+        target=panel.querySelector('input[data-prop="caption"]:enabled')||panel.querySelector('.wb-scroll :is(input,select,textarea):enabled');
+      }
+      if(!target){panel.tabIndex=-1;target=panel;}
+      host.querySelector('.designer-switch').scrollIntoView({block:'start',container:'nearest'});
+      target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});
+      if(!media.matches)window.scrollTo(0,0);
+    }
     function renderScreens(){
       const screens=model.screens;
       if(!screens.some(s=>s.id===state.selectedScreen)){state.selectedScreen=screens[0]?.id;state.selectedField=screens[0]?.fields[0]?.id;state.selectedCommand=screens[0]?.commands[0]?.key;}
@@ -1492,7 +1584,11 @@
       if(!s){host.innerHTML=emptyState('No screens configured for this application.','addScreen','＋ Add screen');return;}
       const at=s.fields.findIndex(f=>f.id===state.selectedField),p=`screens.${s.id}`,current=x=>x?' aria-current="true"':'';
       host.innerHTML=`<div class="toolbar"><button class="button" data-action="addField" data-mutates>＋ Add field</button><button class="button" data-action="duplicateScreen" data-mutates>⧉ Duplicate screen</button><button class="button danger" data-action="deleteEntity" data-path="${esc(p)}" data-mutates>Delete screen</button><span class="divider"></span><button class="button" data-action="rowMove" data-path="${esc(p)}.fields" data-index="${at}" data-delta="-1" data-mutates${at>0?'':' disabled'}>↑ Move field</button><button class="button" data-action="rowMove" data-path="${esc(p)}.fields" data-index="${at}" data-delta="1" data-mutates${at>=0&&at<s.fields.length-1?'':' disabled'}>↓ Move field</button><button class="button danger" data-action="rowDelete" data-path="${esc(p)}.fields" data-index="${at}" data-label="field ${esc(state.selectedField)}" data-mutates${at>=0?'':' disabled'}>Delete field</button><button class="button" data-action="toggleInspector" aria-pressed="${state.inspectorVisible}">${state.inspectorVisible?'Hide inspector':'Show inspector'}</button><span class="right inline-field"><label for="previewRole">Preview as</label><select id="previewRole" class="select" data-change="previewRole"><option value="">Definition (all commands)</option><optgroup label="Application roles">${model.roles.map(r=>`<option value="${esc(r.id)}"${r.id===state.previewRole?' selected':''}>${esc(r.name)}</option>`).join('')}</optgroup><optgroup label="Application users">${model.users.map(u=>`<option value="user:${esc(u.subject)}"${`user:${u.subject}`===state.previewRole?' selected':''}>${esc(u.displayName)}</option>`).join('')}</optgroup></select></span></div>
-        <div class="workbench ${state.inspectorVisible?'':'inspector-hidden'}"><section class="wb-pane" aria-label="Screens, fields and commands"><div class="wb-head"><strong>Screens</strong><span class="right status info">${screens.length}</span></div><div class="wb-scroll"><input class="entity-search" data-filter="screen" placeholder="Filter screens" aria-label="Filter screens">${screens.map(x=>`<button class="entity ${x.id===s.id?'active':''}"${current(x.id===s.id)} data-filterable="screen" data-action="select" data-kind="screen" data-id="${esc(x.id)}"><span class="entity-icon" aria-hidden="true">${ICONS[x.icon]||'•'}</span><span><strong>${esc(x.caption)}</strong><small>${esc(SCREEN_TYPES[x.type]||x.type)} · ${esc(x.id)}</small></span><em aria-hidden="true">›</em></button>`).join('')}<div class="section-title">Fields</div><div class="tree-indent">${s.fields.map((f,i)=>`<button class="entity ${f.id===state.selectedField?'active':''}"${current(f.id===state.selectedField)} data-action="select" data-kind="field" data-id="${esc(f.id)}"><span class="entity-icon" aria-hidden="true">${i+1}</span><span><strong>${esc(f.caption||f.id)}</strong><small>${esc(f.type)} · ${esc(f.role)} · ${esc(f.group)}</small></span>${f.required?'<em title="Required">*</em>':''}</button>`).join('')||'<p class="muted">No fields.</p>'}</div><div class="section-title">Commands</div><div class="tree-indent">${s.commands.map(c=>`<button class="entity ${c.key===state.selectedCommand&&state.inspectorTab==='command'?'active':''}" data-action="select" data-kind="command" data-id="${esc(c.key)}"><span class="entity-icon" aria-hidden="true">↯</span><span><strong>${esc(c.label)}</strong><small>${esc(c.key)} · ${esc(c.policy)}</small></span></button>`).join('')||'<p class="muted">No commands.</p>'}</div></div></section>
+        <div class="designer-switch" role="group" aria-label="Designer view">
+          ${['list','preview','edit'].map(pane=>`<button class="button" data-action="designerPane" data-id="${pane}" aria-pressed="${pane===(state.designerPane||'list')}">${{list:'List',preview:'Preview',edit:'Edit'}[pane]}</button>`).join('')}
+          <strong>${esc(s.caption)}</strong>
+        </div>
+        <div data-pane="${state.designerPane||'list'}" class="workbench ${state.inspectorVisible?'':'inspector-hidden'}"><section class="wb-pane" aria-label="Screens, fields and commands"><div class="wb-head"><strong>Screens</strong><span class="right status info">${screens.length}</span></div><div class="wb-scroll"><input class="entity-search" data-filter="screen" placeholder="Filter screens" aria-label="Filter screens">${screens.map(x=>`<button class="entity ${x.id===s.id?'active':''}"${current(x.id===s.id)} data-filterable="screen" data-action="select" data-kind="screen" data-id="${esc(x.id)}"><span class="entity-icon" aria-hidden="true">${ICONS[x.icon]||'•'}</span><span><strong>${esc(x.caption)}</strong><small>${esc(SCREEN_TYPES[x.type]||x.type)} · ${esc(x.id)}</small></span><em aria-hidden="true">›</em></button>`).join('')}<div class="section-title">Fields</div><div class="tree-indent">${s.fields.map((f,i)=>`<button class="entity ${f.id===state.selectedField?'active':''}"${current(f.id===state.selectedField)} data-action="select" data-kind="field" data-id="${esc(f.id)}"><span class="entity-icon" aria-hidden="true">${i+1}</span><span><strong>${esc(f.caption||f.id)}</strong><small>${esc(f.type)} · ${esc(f.role)} · ${esc(f.group)}</small></span>${f.required?'<em title="Required">*</em>':''}</button>`).join('')||'<p class="muted">No fields.</p>'}</div><div class="section-title">Commands</div><div class="tree-indent">${s.commands.map(c=>`<button class="entity ${c.key===state.selectedCommand&&state.inspectorTab==='command'?'active':''}" data-action="select" data-kind="command" data-id="${esc(c.key)}"><span class="entity-icon" aria-hidden="true">↯</span><span><strong>${esc(c.label)}</strong><small>${esc(c.key)} · ${esc(c.policy)}</small></span></button>`).join('')||'<p class="muted">No commands.</p>'}</div></div></section>
         <section class="wb-pane" aria-label="Screen preview"><div class="wb-head"><strong>Screen preview</strong><span class="muted">${esc(SCREEN_TYPES[s.type]||s.type)}</span><span class="right status draft">${readOnly()?'Immutable version':esc(draftStatus())}</span></div><div class="wb-scroll" style="padding:0">${screenCanvas(s)}</div></section>
         <section class="wb-pane" aria-label="Inspector"><div class="wb-head"><strong>Inspector</strong><button class="button small right" data-action="toggleInspector" aria-label="Hide inspector">×</button></div>${tabList('inspectorTab',state.inspectorTab,[['properties','Screen'],['field','Field'],['command','Command'],['behavior','Behavior'],['access','Access']],'Inspector sections')}<div class="wb-scroll inspector" role="tabpanel" aria-labelledby="tab-inspectorTab-${esc(state.inspectorTab)}">${screenInspector(s)}</div></section></div>`;
     }
@@ -1594,7 +1690,7 @@
     }
     function renderValidation(){
       const issues=validationIssues(),errors=issues.filter(x=>x.severity==='error').length,warnings=issues.length-errors;
-      host.innerHTML=`<div class="issue-summary"><div class="issue-stat"><span class="muted">Compiler checks</span><strong>${state.compiling?'Running':state.validation?'Completed':'—'}</strong><span class="status ${state.validated?'good':'warn'}">${state.validation?(state.validated?'Passed':'Failed'):'Not run'}</span></div><div class="issue-stat"><span class="muted">Errors</span><strong>${errors}</strong><span class="status ${errors?'bad':'good'}">${errors?'Block publication':'Clear'}</span></div><div class="issue-stat"><span class="muted">Warnings</span><strong>${warnings}</strong><span class="status ${warnings?'warn':'good'}">${warnings?'Need an approved rule':'None'}</span></div><div class="issue-stat"><span class="muted">Candidate digest</span><strong style="font-size:13px">${digest()}</strong><span class="status info">${esc(readOnly()?'Selected version':draftStatus())}</span></div></div>
+      host.innerHTML=`<div class="issue-summary"><div class="issue-stat"><span class="muted">Compiler checks</span><strong>${state.compiling?'Running':state.validation?'Completed':'—'}</strong><span class="status ${state.validated?'good':'warn'}">${state.compiling?'Checking':state.validation?(state.validated?'Passed':'Failed'):'Not run'}</span></div><div class="issue-stat"><span class="muted">Errors</span><strong>${errors}</strong><span class="status ${errors?'bad':'good'}">${errors?'Block publication':'Clear'}</span></div><div class="issue-stat"><span class="muted">Warnings</span><strong>${warnings}</strong><span class="status ${warnings?'warn':'good'}">${warnings?'Need an approved rule':'None'}</span></div><div class="issue-stat"><span class="muted">Candidate digest</span><strong style="font-size:13px">${digest()}</strong><span class="status info">${esc(readOnly()?'Selected version':draftStatus())}</span></div></div>
         <section class="panel" style="position:relative"><div class="panel-head"><h2>Validation results</h2><p class="right">Structure · references · application boundary · duplicates · option values · screen types · read/write consistency · security coverage · application users · connections and providers · cache eligibility · expressions</p></div>${issues.map(i=>{const rule=i.severity==='warning'?warningRule(i.code):null;return `<article class="issue"><span class="issue-icon ${esc(i.severity)}" aria-hidden="true">${i.severity==='error'?'×':'!'}</span><span class="status ${i.severity==='error'?'bad':'warn'}">${esc(i.severity)}</span><div><strong>${esc(i.code)}</strong><p>${esc(i.text)}</p><code>${esc(pathText(i.path))}</code>${i.severity==='warning'?`<p>${rule?`<label class="check"><input type="checkbox" data-change="acceptWarning" data-code="${esc(i.code)}" data-mutates data-needs="release"${state.acceptedWarnings[i.code]?' checked':''}> Accept under rule ${esc(rule.id)}: ${esc(rule.text)}</label>`:'No approved rule covers this warning: it blocks publication.'}</p>`:''}</div><button class="button small" data-action="open" data-path="${esc(i.path)}" aria-label="Open ${esc(pathText(i.path))}">Open</button></article>`;}).join('')||'<div class="panel-body muted">No diagnostics. Every check listed above passed for this candidate.</div>'}${state.compiling?'<div class="compile-overlay"><div><div class="spinner"></div><p>Compiling the candidate…</p></div></div>':''}</section>`;
     }
     function versionConfig(id){return !id||id==='draft'?(readOnly()?draftConfig:configuration()):releases.find(v=>v.id===id)?.snapshot;}
@@ -1625,10 +1721,10 @@
       const actionsFor=v=>`<button class="button small" data-action="selectVersion" data-id="${esc(v.id)}" aria-label="View ${esc(v.label)}">View</button> <button class="button small" data-action="cloneVersion" data-id="${esc(v.id)}" aria-label="Clone ${esc(v.label)} into draft">Clone into draft</button>${v.status==='Superseded'&&active?` <button class="button small danger" data-action="rollback" data-id="${esc(v.id)}" aria-label="Roll back to ${esc(v.label)}">Roll back to this version</button>`:''}${retirable(v)?` <button class="button small danger" data-action="retire" data-id="${esc(v.id)}" aria-label="Retire ${esc(v.label)}">Retire</button>`:''}`;
       const approvals=a=>REVIEW_ROLES.map(r=>a?.[r]?`<li>${esc(r)}: ${esc(a[r].actor)} — ${esc(a[r].reason)} <span class="muted">${esc(formatTime(a[r].time))}</span></li>`:'').join('');
       const side=current?`<p>${chip(current.status)} Read-only version. Digest <code>${esc(current.digest)}</code>.</p><p>${current.status==='Withdrawn'?'A withdrawn version admits no new execution. To use its content again, clone it into a new draft and pass validation and approval.':current.status==='Retired'?'A retired version admits no execution and cannot be reactivated.':current.status==='Superseded'?'A superseded version can be reactivated by rollback, or retired when its retention expires.':'This is the active version: every new execution is admitted under it.'}</p><div class="detail-kv"><span>Published by</span><span>${esc(current.publishedBy||current.author)} ·${esc(formatTime(current.date))}</span></div><div class="detail-kv"><span>Reason</span><span>${esc(current.summary)}</span></div>${approvals(current.approvals)?`<div class="section-title">Approvals</div><ul class="ref-list">${approvals(current.approvals)}</ul>`:''}`
-        :`<p>${chip(status)} ${esc(draftStatusNote())}</p><ul class="check-list">${steps.map(x=>`<li class="${x.done?'done':''}"><span aria-hidden="true">${x.done?'✓':'○'}</span> ${esc(x.label)} <span class="muted">${esc(x.detail)}</span></li>`).join('')}</ul>
+        :`<p id="releaseReadiness">${chip(status)} ${esc(draftStatusNote())}</p><ul class="check-list" id="releaseChecklist">${checklistHtml(steps)}</ul>
           ${warnings.length?`<div class="section-title">Warnings</div>${[...new Set(warnings.map(w=>w.code))].map(code=>{const rule=warningRule(code);return rule?`<label class="check"><input type="checkbox" data-change="acceptWarning" data-code="${esc(code)}" data-mutates data-needs="release"${state.acceptedWarnings[code]?' checked':''}${state.validated?'':' disabled'}> Accept ${esc(code)} under ${esc(rule.id)}</label>`:`<p class="notice bad">${esc(code)} has no approved rule and blocks publication.</p>`;}).join('')}`:''}
           <div class="section-title">Independent approvals</div><p class="muted">A checker is not the author (${esc(model.draft.owner)}) or a contributor, holds the named review role, and approves this exact digest. Any edit clears every approval.</p>
-          ${REVIEW_ROLES.map(role=>{const a=state.approvals[role];return `<div class="relation-box" style="margin-bottom:8px"><strong>${role} approval</strong>${a?`<p>${esc(a.actor)} · ${esc(a.digest)} · ${esc(formatTime(a.time))}<br><span class="muted">${esc(a.reason)}</span></p>`:`<p class="muted">${esc(approverNote(role))}</p><div class="field"><label for="approvalReason-${role}">Reason for ${role.toLowerCase()} approval</label><input id="approvalReason-${role}" placeholder="What was reviewed"></div><button class="button small" data-action="approve" data-role="${role}" data-mutates data-needs="approve-${role}"${state.validated&&!approvedOtherRole(signedIn()?.name,role,canonical(configuration()))?'':' disabled'}>Record ${role.toLowerCase()} approval</button>`}</div>`;}).join('')}
+          ${REVIEW_ROLES.map(role=>{const a=currentApproval(role,canonical(configuration()));return `<div class="relation-box" style="margin-bottom:8px"><strong>${role} approval</strong>${a?`<p>${esc(a.actor)} · ${esc(a.digest)} · ${esc(formatTime(a.time))}<br><span class="muted">${esc(a.reason)}</span></p>`:`<p class="muted">${esc(approverNote(role))}</p><div class="field"><label for="approvalReason-${role}">Reason for ${role.toLowerCase()} approval</label><input id="approvalReason-${role}" placeholder="What was reviewed"></div><button class="button small" data-action="approve" data-role="${role}" data-mutates data-needs="approve-${role}"${state.validated&&!approvedOtherRole(signedIn()?.name,role,canonical(configuration()))?'':' disabled'}>Record ${role.toLowerCase()} approval</button>`}</div>`;}).join('')}
           <div class="field"><label for="publishNote">Publication reason</label><textarea id="publishNote" placeholder="Business purpose of this version">${esc(state.publicationNote)}</textarea></div>
           ${state.schedule?`<div class="notice"><strong>Scheduled for ${esc(formatTime(state.schedule.when))}</strong><br>The approved candidate activates at that time. An edit cancels the schedule.<div class="field-actions"><button class="button small" data-action="cancelSchedule" data-mutates data-needs="release">Cancel schedule</button></div></div>`:`<div class="field"><label for="scheduleAt">Schedule publication (optional)</label><input id="scheduleAt" type="datetime-local"></div>`}
           <div class="field-actions"><button class="button primary" data-action="publish" data-mutates data-needs="release">Publish now</button>${state.schedule?'':'<button class="button" data-action="schedule" data-mutates data-needs="release">Schedule</button>'}</div>`;
@@ -1758,6 +1854,15 @@
 
     // ---- chrome, dialogs and feedback ----------------------------------------------------------------
     function toast(text,type=''){
+      if(type==='release'){
+        document.getElementById('releaseBlocker')?.remove();
+        const note=document.createElement('p');note.id='releaseBlocker';note.className='notice';note.setAttribute('role','alert');note.textContent=text;
+        const target=document.activeElement;
+        const near=target.closest('.issue,.relation-box')||target.closest('.field');
+        if(near)near.before(note);else host.prepend(note);
+        if(!document.documentElement.inert)target.scrollIntoView({block:'center'});
+        return;
+      }
       const region=document.getElementById('toasts'),item=document.createElement('div'),sticky=type==='warn'||type==='error',message=document.createElement('span');
       item.className=`toast ${type}`;item.setAttribute('role',sticky?'alert':'status');message.textContent=text;item.append(message);
       if(sticky){
@@ -1830,6 +1935,7 @@
       reconcileSelection();renderSide();
       if(!renderers[state.module])state.module='overview';
       document.getElementById('pageTitle').textContent=titles[state.module];document.getElementById('breadcrumbs').textContent=`${applicationScoped()?app().name:modules.find(g=>g.items.some(([id])=>id===state.module)).section} / ${titles[state.module]}`;
+      if(state.focusPath&&state.module==='screens')state.designerPane='edit';
       document.getElementById('pageActions').innerHTML=pageActions();renderers[state.module]();
       const lead=host.querySelector(':scope > .lead');
       if(lead)lead.insertAdjacentHTML('afterend',accessNotice());else host.insertAdjacentHTML('afterbegin',accessNotice());
@@ -1863,7 +1969,7 @@
       if(readOnly())return toast('Select the draft to validate.','warn');
       if(!can('release'))return refuseCapability('release','Validating the candidate',model.draft.id);
       const serialized=canonical(configuration()),draftId=model.draft.id,run=state.validationRun=(state.validationRun||0)+1;
-      state.module='validation';state.compiling=true;state.validated=false;state.approvals={};render();status('Validating…');
+      state.module='validation';state.compiling=true;state.validated=false;render();status('Validating…');
       setTimeout(()=>{
         if(run!==state.validationRun)return;
         state.compiling=false;
@@ -1878,11 +1984,12 @@
       const blockers=publicationBlockers();
       if(blockers.length){
         appendAudit('Refused publication',model.draft.id,blockers[0],{outcome:'Blocked'});
-        if(/validate/.test(blockers[0])){state.module='validation';render();}
-        return toast(blockers[0],'warn');
+        const first=checklist().findIndex(x=>!x.done);
+        resolveGate(Math.max(0,first));
+        return toast(blockers[0],'release');
       }
       const serialized=canonical(configuration()),active=activeRelease();
-      showModal(`Publish ${app().name} ${model.draft.label}`,`<p><strong>Scope.</strong> ${esc(app().name)} only: its properties, navigation, screens, DataClasses, connections, value lists, reports, application roles and application users. It activates atomically: every application user of ${esc(app().name)} sees either ${esc(active?.label||'no version')} or the new version, never a mixture. No other application changes.</p><p>Digest <code>${digest()}</code>. All three approvals are bound to this exact configuration.</p><p><strong>Reason.</strong> ${esc(state.publicationNote.trim())}</p><p class="muted">Open screens are notified. A dirty screen keeps working while the new version is inside its compatible range.</p><label class="check"><input id="confirmPublish" type="checkbox"> Confirm activation of the approved candidate</label>`,[
+      showModal(`Publish ${app().name} ${model.draft.label}`,`<p><strong>Environment</strong> ${esc(environment().name)} (${esc(environment().kind)})</p><p><strong>Scope.</strong> ${esc(app().name)} only: its properties, navigation, screens, DataClasses, connections, value lists, reports, application roles and application users. It activates atomically: every application user of ${esc(app().name)} sees either ${esc(active?.label||'no version')} or the new version, never a mixture. No other application changes.</p><p>Digest <code>${digest()}</code>. All three approvals are bound to this exact configuration.</p><p><strong>Reason.</strong> ${esc(state.publicationNote.trim())}</p><p class="muted">Open screens are notified. A dirty screen keeps working while the new version is inside its compatible range.</p><label class="check"><input id="confirmPublish" type="checkbox"> Confirm activation of the approved candidate</label>`,[
         {label:'Cancel',action:closeModal},{label:'Publish',primary:true,action:()=>{
           if(!document.getElementById('confirmPublish').checked)return toast('Confirm activation.','warn');
           if(canonical(configuration())!==serialized||!performPublish())return toast('The candidate changed; validate and approve it again.','warn');
@@ -1939,7 +2046,7 @@
       showModal(`Effective access: ${role.name}`,`<p class="muted">What an application user of ${esc(name)} who holds only this application role receives. The server rechecks every request.</p>${role.active?'':'<div class="notice bad">This application role is inactive: it grants nothing.</div>'}<div class="table-wrap"><table class="data-grid"><thead><tr><th scope="col">Screen</th><th scope="col">Granted</th><th scope="col">Commands shown</th><th scope="col">Fields withheld</th></tr></thead><tbody>${model.screens.map(s=>{const access=subjectAccess([role],[],s),granted=access.permissions;return `<tr><th scope="row">${esc(s.caption)}</th><td>${granted.map(esc).join(', ')||'<span class="status bad">Hidden</span>'}</td><td>${granted.length?s.commands.filter(c=>commandShown(s,c,null)&&granted.includes(policyParts(c.policy).permission)).map(c=>esc(c.label)).join(', ')||'none':'—'}</td><td>${access.hiddenFields.map(esc).join(', ')||'—'}</td></tr>`;}).join('')}</tbody></table></div><div class="section-title">Row scope</div>${scopes.length?`<ul class="ref-list">${scopes.map(x=>`<li><code>${esc(x)}</code></li>`).join('')}</ul>`:'<p class="muted">No row scope: every row the DataClass returns is in scope.</p>'}<div class="section-title">Application users</div><p class="muted">A person's result is the combination of every application role they hold in ${esc(name)}, with any application user override applied last. Open a person in ${link('users.','Application users')} to see it.</p>`,[{label:'Close',primary:true,action:closeModal}]);
     }
     function aboutPrototype(){
-      showModal('About this prototype',`<p><strong>annper Studio</strong> is the reference prototype of the governed metadata authoring tool. It is one self-contained page: nothing is sent to a server and nothing is saved when the page closes.</p><ul><li>The two reference applications (Operations Hub and Risk &amp; Controls), their sample rows, the provider catalogue, the object catalogues and the ${esc(environment().name)} deployment mapping are embedded sample data.</li><li>Each application is one self-contained configuration with its own version line: its own draft, validation, approvals, schedule, digest and releases. Application roles and application users belong to that configuration and take effect when it is published.</li><li>"Signed in as" switches between the sample Studio users so that every Studio role and the two-person rules can be exercised. In the product, identity comes from the organization's identity provider and cannot be chosen. You are signed in as ${esc(state.actor)} with ${esc(adminRoles(signedIn()).join(', ')||'no Studio role')}.</li><li>Studio users, their sign-in times, the bootstrap platform administrators, the system settings and messages, and the last sign-in and sign-out of application users are embedded platform and operational data, outside every application's configuration.</li><li>The digest is a short non-cryptographic fingerprint, enough to show that approval is bound to exact content. Previews and connection checks answer from the embedded sample data.</li><li>Deep links: <code>#module=&lt;page&gt;&amp;app=&lt;id&gt;&amp;screen=&lt;id&gt;&amp;tab=&lt;tab&gt;&amp;version=&lt;id&gt;&amp;user=&lt;subject&gt;&amp;admin=&lt;id&gt;&amp;actor=&lt;name&gt;&amp;dialog=rollback|retire|about|json|preview|access|useraccess|proposegrant|approvegrant|selfchange&amp;theme=dark</code>.</li></ul>`,[{label:'Close',primary:true,action:closeModal}]);
+      showModal('About this prototype',`<p><strong>annper Studio</strong> is the reference prototype of the governed metadata authoring tool. It is one self-contained page: nothing is sent to a server and nothing is saved when the page closes.</p><p><strong>Live walkthrough</strong> Open <code>Start-Annper-Demo.cmd</code> in the project folder to watch Chrome or Edge drive Workspace and Studio. <a href="annper-demo.html" target="_blank" rel="noopener">Earlier player for reference (new tab)</a></p><ul><li>The two reference applications (Operations Hub and Risk &amp; Controls), their sample rows, the provider catalogue, the object catalogues and the ${esc(environment().name)} deployment mapping are embedded sample data.</li><li>Each application is one self-contained configuration with its own version line: its own draft, validation, approvals, schedule, digest and releases. Application roles and application users belong to that configuration and take effect when it is published.</li><li>"Signed in as" switches between the sample Studio users so that every Studio role and the two-person rules can be exercised. In the product, identity comes from the organization's identity provider and cannot be chosen. You are signed in as ${esc(state.actor)} with ${esc(adminRoles(signedIn()).join(', ')||'no Studio role')}.</li><li>Studio users, their sign-in times, the bootstrap platform administrators, the system settings and messages, and the last sign-in and sign-out of application users are embedded platform and operational data, outside every application's configuration.</li><li>The digest is a short non-cryptographic fingerprint, enough to show that approval is bound to exact content. Previews and connection checks answer from the embedded sample data.</li><li>Deep links: <code>#module=&lt;page&gt;&amp;app=&lt;id&gt;&amp;screen=&lt;id&gt;&amp;tab=&lt;tab&gt;&amp;version=&lt;id&gt;&amp;user=&lt;subject&gt;&amp;admin=&lt;id&gt;&amp;actor=&lt;name&gt;&amp;dialog=rollback|retire|about|json|preview|access|useraccess|proposegrant|approvegrant|selfchange&amp;theme=dark</code>.</li></ul>`,[{label:'Close',primary:true,action:closeModal}]);
     }
     function showJson(){
       const viewing=readOnly(),name=app().name;
@@ -1951,10 +2058,21 @@
 
     // ---- actions: one dispatcher, nearest [data-action] wins, so nested controls cannot shadow each other ----
     const actions={
-      go:d=>{state.module=d.id;render();document.getElementById('sidebar').classList.remove('open');mediaState();},
+      go:d=>{
+        const drawer=sidebar.classList.contains('open');
+        if(drawer)closeNavigation(false);
+        state.module=d.id;render();
+        if(drawer)document.getElementById('pageTitle').focus();
+      },
       open:d=>{closeModal();openPath(d.path);},
-      select:d=>select(d.kind,d.id),
+      designerPane:d=>showDesignerPane(d.id),
+      select:d=>{
+        if(state.module==='screens'&&['screen','field','command'].includes(d.kind)&&matchMedia('(max-width:1100px)').matches){
+          showDesignerPane('edit',d.kind,d.id);
+        }else select(d.kind,d.id);
+      },
       tab:d=>{state[d.group]=d.id;render();document.getElementById(`tab-${d.group}-${d.id}`)?.focus();},
+      resolveGate:d=>resolveGate(Number(d.id)),
       closeModal:()=>closeModal(),
       toggleInspector:()=>{state.inspectorVisible=!state.inspectorVisible;render();},
       deleteEntity:d=>confirmDelete(d.path),
@@ -2133,7 +2251,12 @@
       reader.onerror=()=>toast('The file could not be read. The draft is unchanged.','warn');reader.readAsText(file);
     }
     document.addEventListener('input',e=>{
-      if(e.target.id==='publishNote')state.publicationNote=e.target.value;
+      if(e.target.id==='publishNote'){
+        state.publicationNote=e.target.value;
+        document.getElementById('releaseReadiness').innerHTML=chip(draftStatus())+' '+esc(draftStatusNote());
+        document.getElementById('releaseChecklist').innerHTML=checklistHtml(checklist());
+        document.getElementById('releaseBlocker')?.remove();
+      }
       const name=e.target.dataset?.filter;
       if(name){const q=e.target.value.toLowerCase();document.querySelectorAll(`[data-filterable="${name}"]`).forEach(x=>x.classList.toggle('hidden',!x.textContent.toLowerCase().includes(q)));}
     });
@@ -2145,9 +2268,10 @@
         e.preventDefault();const id=tabs[to].id;tabs[to].click();document.getElementById(id)?.focus();return;
       }
       if(e.key==='Enter'&&e.target.matches('input:not([type="checkbox"]):not([type="file"])')&&e.target.closest('#modalBackdrop form')){e.preventDefault();document.getElementById('modalFoot').querySelector('.primary:not(:disabled)')?.click();return;}
-      if(e.key==='Escape'){if(modal.classList.contains('open'))closeModal();else{document.getElementById('sidebar').classList.remove('open');mediaState();}return;}
-      if(e.key!=='Tab'||!modal.classList.contains('open'))return;
-      const controls=[...modal.querySelectorAll('button,input,select,textarea,[tabindex="0"]')].filter(x=>!x.disabled&&x.getClientRects().length),first=controls[0],last=controls.at(-1);
+      if(e.key==='Escape'){if(modal.classList.contains('open'))closeModal();else if(sidebar.classList.contains('open'))closeNavigation();return;}
+      const scope=modal.classList.contains('open')?modal:sidebar.classList.contains('open')?sidebar:null;
+      if(e.key!=='Tab'||!scope)return;
+      const controls=[...scope.querySelectorAll('button,input,select,textarea,[tabindex="0"]')].filter(x=>!x.disabled&&x.getClientRects().length),first=controls[0],last=controls.at(-1);
       if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}
       else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}
     });
@@ -2158,10 +2282,23 @@
     document.getElementById('validateButton').onclick=runValidation;document.getElementById('previewButton').onclick=previewScreen;document.getElementById('publishButton').onclick=publish;
     document.getElementById('themeButton').onclick=()=>{const next=document.documentElement.dataset.theme==='dark'?'light':'dark';setTheme(next);store('annper-admin-theme',next);};
     const sidebar=document.getElementById('sidebar'),mobileMenu=document.getElementById('mobileMenu'),media=matchMedia('(max-width:760px)');
-    mobileMenu.onclick=()=>{sidebar.classList.toggle('open');mediaState();};
+    function closeNavigation(restore=true){
+      sidebar.classList.remove('open');mediaState();
+      if(restore)mobileMenu.focus();
+    }
+    mobileMenu.onclick=()=>{
+      sidebar.classList.add('open');mediaState();
+      (sidebar.querySelector('[aria-current="page"]')||document.getElementById('closeNavigation')).focus();
+    };
+    document.getElementById('closeNavigation').onclick=document.getElementById('navShade').onclick=()=>closeNavigation();
     function mediaState(){
+      if(!media.matches)sidebar.classList.remove('open');
+      const open=sidebar.classList.contains('open'),hidden=media.matches&&!open;
       mobileMenu.classList.toggle('hidden',!media.matches);
-      const hidden=media.matches&&!sidebar.classList.contains('open');
+      document.getElementById('navShade').hidden=!open;
+      for(const node of document.querySelectorAll('.skip,.topbar,#content,.statusbar,#toasts'))node.inert=open;
+      if(open){sidebar.setAttribute('role','dialog');sidebar.setAttribute('aria-modal','true');}
+      else{sidebar.removeAttribute('role');sidebar.removeAttribute('aria-modal');}
       if(hidden&&sidebar.contains(document.activeElement))mobileMenu.focus();
       sidebar.inert=hidden;mobileMenu.setAttribute('aria-expanded',String(!hidden));
     }
@@ -2209,8 +2346,41 @@
     }
     window.addEventListener('hashchange',()=>{const dialog=readRoute();render();openRouteDialog(dialog);});
     new ResizeObserver(syncTopbar).observe(document.querySelector('.topbar'));
-    setTheme(stored('annper-admin-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+    setTheme((location.search!=='?preview=1'&&stored('annper-admin-theme'))||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+    // Isolated, in-memory examples for the guided demo. Never publish or schedule a release.
+    function playExample(step){
+      if(step==='designer'&&state.module==='screens'){
+        if(matchMedia('(max-width:1100px)').matches)showDesignerPane('edit','screen',state.selectedScreen);
+        else host.querySelector('[data-prop="caption"]:enabled')?.focus();
+        return;
+      }
+      if(!['renamed','validation','reviews','reason'].includes(step)||state.appId!=='ops'||readOnly()||!can('release')||environment().kind!=='nonproduction')return;
+      if(!setProp('screens.orders','caption','Open orders','text')||step==='renamed'||!completeValidation())return;
+      if(step==='validation'){state.module='validation';render();return;}
+      const author=state.actor;
+      acceptWarning('USER_CANNOT_START',true);
+      try{
+        for(const [role,reviewer] of [['Product','Priya Raman'],['Security','Alex Morgan'],['Test','Dana Whitlock']]){
+          state.actor=reviewer;
+          if(!recordApproval(role,'Sample review for the automatic demo'))return;
+        }
+      }finally{state.actor=author;}
+      completeValidation();
+      document.getElementById('toasts').replaceChildren();
+      state.module='overview';render();
+      status('Sample draft rechecked. No release was published.');
+      if(step==='reason')resolveGate(3);
+      else revealReviewItem(host.querySelector('.check-list'));
+    }
+    const example=new URLSearchParams(location.hash.slice(1)).get('demo');
+    if(window.self!==window.top&&location.search==='?preview=1')document.documentElement.inert=true;
     const startDialog=readRoute();render();openRouteDialog(startDialog);
+    if(example&&!startDialog)playExample(example);
+    if(window.self!==window.top&&location.search==='?preview=1'){
+      const guide=document.createElement('script');
+      guide.src='demo-actions.js';
+      document.head.append(guide);
+    }
     setInterval(()=>tickSchedule(),1000);
   })();
   </script>
