@@ -12,7 +12,7 @@ module.exports = ({ journey }) => {
     const messages = $.dialog('Messages');
 
     await step('the messages list shows what is unread, and one that needs acknowledging stays until it is', async () => {
-      await $.role('toolbar', 'Global commands').role('button', 'Messages, 2 unread').click();
+      await $.role('toolbar', 'Global commands').role('button', 'Messages 2 unread').click();
       await messages.shows('Scheduled maintenance');
       await messages.text('Unread').hasCount(2);
       await messages.role('button', 'Mark as read').click();
@@ -20,20 +20,20 @@ module.exports = ({ journey }) => {
       await messages.role('button', 'Mark all as read').click();
       await messages.role('button', 'Close').click();
       await messages.is('gone');
-      await $.role('toolbar', 'Global commands').role('button', 'Messages, 1 unread').is('visible');
-      await $.role('toolbar', 'Global commands').role('button', 'Messages, 1 unread').click();
+      await $.role('toolbar', 'Global commands').role('button', 'Messages 1 unread').is('visible');
+      await $.role('toolbar', 'Global commands').role('button', 'Messages 1 unread').click();
       await messages.role('button', /^Acknowledge/).first().click();
       await messages.role('button', 'Close').click();
-      await $.role('toolbar', 'Global commands').role('button', 'Messages, 0 unread').is('visible');
+      await $.role('toolbar', 'Global commands').role('button', 'Messages 0 unread').is('visible');
     });
 
     await step('a notification arrives and is counted as unread (event)', async () => {
       await deliverMessage($, 'notification');
-      await $.role('toolbar', 'Global commands').role('button', 'Messages, 1 unread').click();
+      await $.role('toolbar', 'Global commands').role('button', 'Messages 1 unread').click();
       await messages.shows('Month-end close starts at 17:00');
       await messages.role('button', /^Acknowledge/).first().click();
       await messages.role('button', 'Close').click();
-      await $.role('toolbar', 'Global commands').role('button', 'Messages, 0 unread').is('visible');
+      await $.role('toolbar', 'Global commands').role('button', 'Messages 0 unread').is('visible');
     });
 
     await step('a notice from the administrator is shown without stopping work (event)', async () => {
@@ -131,19 +131,19 @@ module.exports = ({ journey }) => {
     const signInAgain = async () => {
       await $.role('button', 'Sign in again').click();
       await $.role('tab', 'Order register').is('selected');
-      await $.role('toolbar', 'Global commands').role('button', 'Messages, 2 unread').is('visible');
+      await $.role('toolbar', 'Global commands').role('button', 'Messages 2 unread').is('visible');
     };
     await step('signing out asks first about unsaved changes, ends the session and says what was cleared; signing in starts afresh', async () => {
       await $.role('navigation', 'Application navigation').role('button', 'Customer records').first().click();
       await $.role('region', 'Customer records').label('Telephone').fill('+44 20 7946 0004');
-      await $.role('button', 'User menu for Alex Smith').click();
+      await $.role('button', /^User menu for .*Alex Smith/).click();
       await $.role('menuitem', 'Sign out').click();
       const ask = $.role('alertdialog', 'Unsaved changes');
       await ask.shows('Save or discard them before signing out, or cancel to go back.');
       await ask.role('button', 'Cancel').click();
       await ask.is('gone');
       await $.role('region', 'Customer records').label('Telephone').hasValue('+44 20 7946 0004');
-      await $.role('button', 'User menu for Alex Smith').click();
+      await $.role('button', /^User menu for .*Alex Smith/).click();
       await $.role('menuitem', 'Sign out').click();
       await ask.role('button', 'Discard').click();
       await $.role('heading', 'You have signed out').is('visible');
