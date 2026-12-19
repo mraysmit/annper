@@ -47,6 +47,11 @@
   identity, no machine paths).
 - Source paths and line references resolve against the captured baseline when
   the legacy tree is reachable.
+- For each changed feature, update the functional specification and the
+  relevant system design sections in the same review. Describe the normal
+  path, keyboard and compact layouts where applicable, failure and recovery.
+  Link findings to the affected IDs, test journeys and observed results.
+  Record pending decisions separately from completed prototype checks.
 - Requirement/test/evidence status is updated.
 - Security, compatibility, operations, and rollback effects are recorded.
 - Generated rows are regenerated rather than hand-edited.
