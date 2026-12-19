@@ -22,7 +22,9 @@ const coverageKey = url => url.split(/[?#]/)[0].replace(/^file:\/\/\/([a-z]):/, 
 
 // Runs in every document before its own scripts.
 const pageSetup = start => `(() => {
-  if (globalThis.__clock) return;
+  // The demo embeds independent, noninteractive previews. Their own timers must run
+  // while the test controls only the outer player. Test the scenes directly as pages too.
+  if (window !== window.top || globalThis.__clock) return;
   const RealDate = Date, KEY = 'annper-test-clock';
   let now = ${start}, seq = 0, ran = 0;
   try { now = Math.max(now, Number(sessionStorage.getItem(KEY)) || 0); } catch (error) { /* no session storage */ }
@@ -100,6 +102,12 @@ class Chrome {
   }
   constructor(proc, profile, ws, headed) {
     Object.assign(this, { proc, profile, ws, headed, id: 0, pending: new Map(), pages: new Map(), byTarget: new Map(), coverage: new Map(), attached: new Map(), claims: new Map() });
+    ws.onclose = () => {
+      this.disconnected = true;
+      for (const page of this.pages.values()) page.closed = true;
+      for (const request of this.pending.values()) request.reject(new Error('Browser closed'));
+      this.pending.clear();
+    };
     ws.onmessage = event => {
       const message = JSON.parse(event.data);
       if (message.id) {
@@ -133,17 +141,18 @@ class Chrome {
     return new Promise((resolve, reject) => { this.claims.set(targetId, resolve); setTimeout(() => { if (this.claims.delete(targetId)) reject(new Error('The new window was not attached')); }, 5000); });
   }
   send(method, params = {}, sessionId) {
+    if (this.disconnected) return Promise.reject(new Error('Browser closed'));
     return new Promise((resolve, reject) => {
       const id = ++this.id;
       this.pending.set(id, { resolve, reject, method });
       this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
   }
-  async session({ width = 1400, height = 900 } = {}) {
+  async session({ width = 1400, height = 900, live = false } = {}) {
     const { browserContextId } = await this.send('Target.createBrowserContext', {});
     const downloads = fs.mkdtempSync(path.join(this.profile, 'downloads-'));
     await this.send('Browser.setDownloadBehavior', { behavior: 'allowAndName', browserContextId, downloadPath: downloads, eventsEnabled: true });
-    return new Session(this, browserContextId, downloads, { width, height });
+    return new Session(this, browserContextId, downloads, { width, height }, live);
   }
   mergeCoverage(result) {
     for (const script of result) {
@@ -166,14 +175,15 @@ class Chrome {
 }
 
 class Session {
-  constructor(chrome, contextId, downloadDir, size) {
+  constructor(chrome, contextId, downloadDir, size, live) {
+    this.realTime = live;
     Object.assign(this, { chrome, contextId, downloadDir, size, pages: [], active: null, downloads: new Map(), time: START_TIME });
   }
   // Opens a page as a tab of the session's one window. The window is opened with the session's first page and held
   // open by a first tab that names the session, so it stays one window between passes: a headed window would
   // otherwise close with its last page, and Chrome opens no tab where it has no window.
   async open(url, { width = this.size.width, height = this.size.height } = {}) {
-    if (!this.holder) {
+    if (!this.realTime && !this.holder) {
       const title = 'annper UI journeys: this window is one session';
       const { targetId } = await this.chrome.send('Target.createTarget', { url: 'data:text/html,' + encodeURIComponent(`<!DOCTYPE html><title>${title}</title><p style="font:14px sans-serif">${title}. Its other tabs are the pages under test.`), browserContextId: this.contextId, newWindow: true });
       const held = await this.chrome.attachment(targetId);
@@ -182,10 +192,17 @@ class Session {
       // Chrome's own start-up window is closed once a session has a window, so the browser never has none.
       for (const id of this.chrome.startupTargets.splice(0)) await this.chrome.send('Target.closeTarget', { targetId: id }).catch(() => {});
     }
-    const { targetId } = await this.chrome.send('Target.createTarget', { url: 'about:blank', browserContextId: this.contextId, newWindow: false });
+    const { targetId } = await this.chrome.send('Target.createTarget', { url: 'about:blank', browserContextId: this.contextId, newWindow: this.realTime && !this.pages.length });
     const sessionId = await this.chrome.attachment(targetId);
     const page = new Page(this, sessionId, targetId, { popup: false });
     await page.prepare({ width, height, start: await this.now(), waiting: true });
+    if (this.realTime && this.pages.length === 1) {
+      if (this.chrome.headed) {
+        const { windowId } = await this.chrome.send('Browser.getWindowForTarget', { targetId });
+        await this.chrome.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'maximized' } });
+      }
+      for (const id of this.chrome.startupTargets.splice(0)) await this.chrome.send('Target.closeTarget', { targetId: id });
+    }
     await page.goto(url);
     return page;
   }
@@ -193,6 +210,7 @@ class Session {
   async now() { return this.time; }
   // The session's clock: time passes for every open page together, as it does for a person's windows.
   get clock() {
+    if (this.realTime) return { now: Date.now, next: async () => null, advance: ms => ms ? sleep(ms) : Promise.resolve() };
     const each = async (expression, use) => { for (const page of this.live()) { try { use(await page.eval(expression)); } catch (error) { if (!/context|navigat|closed|session|target/i.test(error.message)) throw error; } } };
     return {
       now: () => this.time,
@@ -260,6 +278,13 @@ class Page {
   async prepare({ width, height, start, waiting = false }) {
     await this.send('Page.enable'); await this.send('Runtime.enable'); await this.send('Log.enable'); await this.send('DOM.enable');
     await this.send('Accessibility.enable');
+    // A live walkthrough uses the browser's own time, locale, viewport and storage.
+    if (this.session.realTime) {
+      if (!this.chrome.headed) await this.resize(width, height);
+      if (waiting) await this.send('Runtime.runIfWaitingForDebugger');
+      this.ready = true;
+      return;
+    }
     await this.send('Profiler.enable'); await this.send('Profiler.startPreciseCoverage', { callCount: true, detailed: false });
     await this.send('Debugger.enable'); await this.send('DOMDebugger.setEventListenerBreakpoint', { eventName: 'beforeunload' });
     await this.send('Page.addScriptToEvaluateOnNewDocument', { source: pageSetup(start) });
@@ -282,7 +307,7 @@ class Page {
   // Coverage counts are taken and reset, then merged. Taking them before every action means a document that replaces
   // itself (reload, sign in again) has already given its counts.
   async takeCoverage() {
-    if (this.closed) return;
+    if (this.closed || this.session.realTime) return;
     try { this.chrome.mergeCoverage((await this.send('Profiler.takePreciseCoverage')).result); }
     catch (error) { if (!/session|target|closed|not found/i.test(error.message)) throw error; }
   }
