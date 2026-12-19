@@ -30,20 +30,22 @@ const { ui } = require('./locate.cjs');
 
 const root = path.resolve(__dirname, '..', '..');
 const prototypeDir = path.join(root, 'prototype');
-const PAGES = { workspace: 'annper-web-mockup.html', studio: 'annper-admin-mockup.html', fixture: null };
+const PAGES = { demo: 'annper-demo.html', workspace: 'annper-web-mockup.html', studio: 'annper-admin-mockup.html', fixture: null };
 const args = process.argv.slice(2);
 const option = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
-const headed = args.includes('--headed'), showCoverage = args.includes('--coverage'), showSteps = args.includes('--steps');
+const demo = args.includes('--demo');
+const headed = demo || args.includes('--headed'), showCoverage = args.includes('--coverage'), showSteps = args.includes('--steps');
 const workers = Math.max(1, Number(option('--workers')) || 4), only = option('--only');
 
 const executable = process.env.ANNPER_BROWSER;
+if (demo && !executable) throw new Error('Set ANNPER_BROWSER to Chrome or Edge, or run Start-Annper-Demo.cmd.');
 if (!executable) { console.log('SKIPPED UI journeys: set ANNPER_BROWSER to a Chrome or Edge executable to run them.'); process.exit(0); }
 if (!fs.existsSync(executable)) { console.error('ANNPER_BROWSER does not name a file: ' + executable); process.exit(1); }
 
 // ---- declarations ---------------------------------------------------------------------------------------------
 const journeys = [], changes = [];
 const declare = file => require(file)({
-  journey: (name, options, run) => journeys.push({ name, passes: options.passes || ['first'], run, module: file }),
+  journey: (name, options, run) => journeys.push({ name, live: options.live, passes: options.passes || ['first'], run, module: file }),
   change: (name, options, run) => changes.push({ name, ...options, run, module: file }),
 });
 for (const dir of ['harness', 'journeys']) {
@@ -83,6 +85,7 @@ function context(session, { visit, base, record }) {
     },
     // One behaviour. Page exceptions and console errors during it fail it, unless `allow` matches them.
     step: async (name, run, { allow } = {}) => {
+      if (demo) console.log('Live walkthrough — ' + name);
       const before = problems().length, began = Date.now();
       try {
         await run();
@@ -105,6 +108,18 @@ async function runPass(session, unit, visit, base) {
   results.push(entry);
   try { await unit.run(context(session, { visit, base, record: s => steps.push(s) })); }
   catch (error) { if (!error.stepFailed) steps.push({ name: '(outside any step)', ok: false, error: String(error.stack || error) }); }
+  if (demo) {
+    const failed = steps.find(s => !s.ok);
+    const takenOver = session.chrome.disconnected || !session.live().length ||
+      await session.guide?.command('state').then(s => s.stopped).catch(() => true);
+    if (takenOver) console.log('Browser closed or returned to manual control.');
+    else {
+      await session.guide?.finish(failed?.error).catch(() => {});
+      if (failed) { console.error(failed.error); process.exitCode = 1; }
+      else console.log('Walkthrough complete. Close the demo window when finished.');
+    }
+    while (!session.chrome.disconnected && session.live().length) await new Promise(resolve => setTimeout(resolve, 250));
+  }
   for (const page of session.pages.slice()) if (!page.closed) await page.close();
   entry.ms = Date.now() - began;
   return entry;
@@ -120,13 +135,17 @@ function report(entry) {
 (async () => {
   const chrome = await Chrome.launch(executable, { headed });
   const started = Date.now();
-  const wanted = j => !only || j.name.includes(only) || changes.some(c => c.after === j.name && c.name.includes(only));
+  const wanted = j => demo ? j.live : !only || j.name.includes(only) || changes.some(c => c.after === j.name && c.name.includes(only));
   const queue = journeys.filter(wanted);
   const worker = async () => {
     for (let unit = queue.shift(); unit; unit = queue.shift()) {
-      const session = await chrome.session();
+      const session = await chrome.session({ live: unit.live });
+      session.present = demo;
       try {
-        for (const visit of unit.passes) report(await runPass(session, unit, visit, prototypeDir));
+        for (const visit of unit.passes) {
+          const entry = await runPass(session, unit, visit, prototypeDir);
+          if (!demo) report(entry);
+        }
         for (const change of changes.filter(c => c.after === unit.name && (!only || unit.name.includes(only) || c.name.includes(only)))) {
           let dir;
           try { dir = copyWithChange(change); }
@@ -140,6 +159,7 @@ function report(entry) {
   try { await Promise.all(Array.from({ length: Math.min(workers, Math.max(1, queue.length)) }, worker)); }
   finally { await chrome.close(); }
 
+  if (demo) return;
   // Coverage is a report that points at untested areas, not a target.
   for (const [which, file] of Object.entries(PAGES).filter(([, f]) => f)) {
     const functions = [...(chrome.coverage.get(coverageKey(pathToFileURL(path.join(prototypeDir, file)).href)) || new Map()).values()];
