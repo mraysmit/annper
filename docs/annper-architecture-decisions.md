@@ -1,7 +1,7 @@
 # annper Architecture Decision Records
 
-**Version:** 0.2\
-**Date:** 2026-11-24\
+**Version:** 0.3\
+**Date:** 2026-12-19\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Architecture, security, and compatibility decisions
@@ -32,6 +32,7 @@ later ADR contains the governing rationale.
 | [ADR-006](#adr-006--live-user-administration-outside-publication) | Earlier D-022 user-administration model | Superseded by ADR-008 | 2026-10-10 |
 | [ADR-007](#adr-007--administrative-roles-granted-in-the-authoring-tool) | D-023 Studio access | Approved | 2026-10-10 |
 | [ADR-008](#adr-008--roles-and-users-belong-to-each-application-configuration) | Revised D-022 application-access model | Approved | 2026-10-10 |
+| [ADR-009](#adr-009--canonical-reference-source-by-component) | D-009 reference source by component | Proposed | 2026-12-19 |
 
 ## ADR-001 — Legacy defect disposition policy
 
@@ -269,3 +270,61 @@ NFR-SEC-002 role matrix per application at Gate D.
 
 **Approved by:** Mark Raysmith as Product/domain owner and Security owner on
 2026-10-10.
+
+## ADR-009 — Canonical reference source by component
+
+**Status:** Proposed on 2026-12-19\
+**Owner:** Mark Raysmith, Legacy technical owner\
+**Decision register ID:** D-009\
+**Affected requirements:** FR-PROJ-001..003, FR-BUILD-001..002, FR-BUILD-004,
+FR-TOOL-007, FR-GRID-009, FR-EXT-SVC-001..005, FR-CMD-001, FR-CMD-006,
+FR-CMD-009, DEF-017..020 and DEF-023
+
+### Context
+
+The [reviewed snapshot](annper-migration-master.md#92-generated-evidence)
+contains multiple versions of the same components. The standard projects
+identify which files work together. Their members also contain known defects.
+The comparison below uses project membership, the source differences and the
+archive and type-library evidence in [functional specification section 42](annper-functional-specification.md#42-source-lineage-and-build-integrity-findings).
+
+### Proposed decision
+
+Use these references for interpreting behavior. Follow each project's explicit
+member links, including links outside its folder, with the exceptions below.
+
+| Component | Reference and rationale |
+|---|---|
+| CMP-001, CMP-002 | Use the standard `GenData/AppGUI/GenFormDataGUI.vbp` with its active `MainWindow.frm` and local `CErrorHandler`. The older build omits the explorer, calendar and preview. The backup shell has a different startup contract. |
+| CMP-003..006 | Use the top-level `AppClient/GenFormDataClient.vbp` for the client, including form parameters, menus and flash changes. The older build omits these members and nested projects have broken paths. Both GUI and client link `AppShared/frmPopList.frm`. The client links the shared `CExcel` and `CErrorHandler`. |
+| CMP-007, CMP-008 | Use `AppServer/GenFormDataServer.vbp` for the server, including its own `CDataset` and timeout timer. The client timer serves polling. Keep the shared server project for comparison and apply the member decisions below. Exclude the unlinked `CAppServerNew`. |
+| CMP-009, CMP-010 | Both aggregator projects remain outside scope under D-020. |
+| CMP-011, CMP-012 | Use `AppControls/GFDGUICtls.vbp` for control behavior under D-017. The older archive and smoke host provide historical and development evidence only. |
+| CMP-013, CMP-014 | Use `AppInterfaces/GDFInterfaces.vbp` for extension signatures, including its client system information and server connection links. Exclude the older marker project and the unlinked dataset copy. D-019 still determines which adapters survive. |
+| CMP-015, CMP-016 | The helper stub and incomplete RDS example establish no required behavior or provider support. |
+
+The standard GUI sets `ERR_ON = 0`. The standard client and both server
+projects set `ERR_ON = -1`. Retain that distinction when interpreting
+conditional error handling (FR-BUILD-004).
+
+| Divergence | Source finding and treatment |
+|---|---|
+| Dynamic parameter query (DEF-018) | At line 1104 of both `CAppServer.cls` copies, use the `AppShared` projection of `psp.param_seq`. The server member puts it in a malformed table list. The archived query corroborates the shared version. |
+| Inactive Simple Service connection | Keep the `AppServer/CDB.cls` guard at line 489. It records an inactive connection without instantiating the helper. The shared copy attempts connection unconditionally in this branch. |
+| Simple Service result (DEF-019) | The server stops at line 1452 and ends the function after the call at 1546 without returning its result. The shared assignment at line 1527 is a repair candidate. If D-019 admits this adapter, require a real integration test of successful results, failures and cleanup before accepting that repair. |
+| Startup helper (DEF-020) | The active shell calls `GetIniFileString("")` at line 880. The backup defines a zero-argument function at line 537. Use the backup only as evidence of default-file intent (FR-CMD-001). Resolve modern command precedence at Gate B (FR-CMD-006, FR-CMD-009). |
+
+### Consequences and validation
+
+Compare the file list and SHA-256 values with the committed manifest and
+check the selected project members against sections 37 and 40 of the
+functional specification. Test the two display capabilities independently
+in all four combinations (AT-FR-TOOL-007 and AT-FR-GRID-009). For DEF-018,
+check that the blank parameter query exposes the set ID and sequence.
+For inactive connections, verify that no helper session starts.
+
+The reference establishes provenance only. No legacy build or binary execution
+is required. A changed manifest or contradictory source finding reopens the
+affected selection for review under D-009.
+
+**Approval pending** — Mark Raysmith as Legacy technical owner.
