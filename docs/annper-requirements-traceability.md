@@ -1,6 +1,6 @@
 # annper Requirements Traceability
 
-**Date:** 2026-11-24\
+**Date:** 2026-12-19\
 **Author:** `tools/Build-ControlledArtifacts.ps1`\
 **Status:** Generated controlled artifact\
 **Scope:** Requirements-to-design traceability and acceptance-test coverage
@@ -176,7 +176,7 @@ Every requirement, non-functional requirement, defect, and design-verification I
 | FR-TOOL-004 | 15. Screen toolbar and commands | VERIFIED / REPLATFORM DECISION (D-017 decided) | Functional specification §36: Generic toolbar command routing; Toolbar generation and view selection | Source evidence only; no deployed instance exists | AT-FR-TOOL-004 | Phase 3 first slice; Phase 4 expansion | Decision D-017 recorded; test not implemented |
 | FR-TOOL-005 | 15. Screen toolbar and commands | VERIFIED | Functional specification §36: Generic toolbar command routing; Toolbar generation and view selection | Source evidence only; no deployed instance exists | AT-FR-TOOL-005 | Phase 3 first slice; Phase 4 expansion | Source-specified; test not implemented |
 | FR-TOOL-006 | 15. Screen toolbar and commands | HISTORICAL DEFECT / REPLACEMENT REQUIREMENT | Functional specification §36: Generic toolbar command routing; Toolbar generation and view selection | Source evidence only; no deployed instance exists | AT-FR-TOOL-006 | Phase 3 first slice; Phase 4 expansion | Source-specified; test not implemented |
-| FR-TOOL-007 | 15. Screen toolbar and commands | RUNTIME-VERIFY | Functional specification §36: Generic toolbar command routing; Toolbar generation and view selection | Source-only evidence; resolved by reading or a recorded decision (Gate B) | AT-FR-TOOL-007 | Phase 3 first slice; Phase 4 expansion | Resolution by decision pending; test not implemented |
+| FR-TOOL-007 | 15. Screen toolbar and commands | VERIFIED | Functional specification §36: Generic toolbar command routing; Toolbar generation and view selection | Source evidence only; no deployed instance exists | AT-FR-TOOL-007 | Phase 3 first slice; Phase 4 expansion | Source-specified; test not implemented |
 | FR-TOOL-008 | 15. Screen toolbar and commands | REPLACEMENT REQUIREMENT | Functional specification §36: Generic toolbar command routing; Toolbar generation and view selection | Source evidence only; no deployed instance exists | AT-FR-TOOL-008 | Phase 3 first slice; Phase 4 expansion | Source-specified; test not implemented |
 | FR-DC-001 | 16.1 DataClass abstraction | VERIFIED | Functional specification §36: Server initialization and dataset catalog; Server data facade | Source evidence only; no deployed instance exists | AT-FR-DC-001 | Phase 3 first slice; Phase 4 expansion | Source-specified; test not implemented |
 | FR-DC-002 | 16.1 DataClass abstraction | VERIFIED / METADATA-DEPENDENT | Functional specification §36: Server initialization and dataset catalog; Server data facade | Schema contract present; configured instances are authored in the rebuild (D-015) | AT-FR-DC-002 | Phase 3 first slice; Phase 4 expansion | Resolution by decision pending; test not implemented |
