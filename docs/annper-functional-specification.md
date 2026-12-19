@@ -1,7 +1,7 @@
 # annper Functional Specification
 
-**Version:** 0.14\
-**Date:** 2026-11-24\
+**Version:** 0.19\
+**Date:** 2026-12-19\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Observable behavior, functional scope, compatibility, non-functional requirements, and legacy defects
@@ -20,6 +20,11 @@
 | 0.12 | 2026-10-10 | Owner decisions recorded: D-011 disposition policy approved and every DEF-001..DEF-038 row decided (32 Fix, 6 Retire, none Preserve); every section 32.1 row and the legacy control scope approved under D-017; D-020 decided out of scope. Affected rows carry the `decided` classification suffix; DEF-035 disposition reworded to drop a legacy-resource import; document file names updated to the `GDF_` prefix |
 | 0.13 | 2026-10-12 | Updated delivery-plan, ADR, and generated-traceability links after the governing documents were reduced and split by responsibility; no functional behavior or disposition changed |
 | 0.14 | 2026-11-24 | Product renamed from GDFramework to annper and document links updated to the `annper-*.md` file names; the legacy GD Framework is named only as the reference source; no functional behavior or disposition changed |
+| 0.15 | 2026-12-19 | Verified the independent Customize View and Group By panel options from the GUI constants and their call sites (FR-TOOL-007, FR-GRID-009). Indexed the divergent server and startup sources and clarified the missing signature in DEF-020 without changing its disposition. |
+| 0.16 | 2026-12-19 | Added web acceptance cases for conflict recovery, compact grids, lookup access, Studio navigation and release readiness in section 33.1. Owner review pending. |
+| 0.17 | 2026-12-19 | Clarified accessible control names, motion preferences and the prototype demonstration boundary in section 33.1. |
+| 0.18 | 2026-12-19 | Defined visible actions, confirmed results and single-step playback for the local demo in section 33.1. |
+| 0.19 | 2026-12-19 | Required browser input through the ordinary application pages for the live demo in section 33.1. |
 
 ## 1. Document purpose
 
@@ -351,7 +356,7 @@ The shell contains a global toolbar, left navigation area, resizable splitter, t
 | FR-GRID-006 | The grid shall synchronize its displayed rows with the in-memory dataset through read/add/update callbacks rather than direct data binding, so that edits and inserts are reflected in the dataset before persistence (legacy: unbound GridEX events over an ADO recordset). | VERIFIED |
 | FR-GRID-007 | Display option 16 shall make the add-new row visible at the top. | VERIFIED |
 | FR-GRID-008 | Display option 20 shall decorate editable column headers with an edit indicator. | VERIFIED |
-| FR-GRID-009 | The Group By display option shall show the Group By panel and permit column dragging; the option position that gates it, and its relationship to the Customize View command, are stated in FR-TOOL-007. | VERIFIED |
+| FR-GRID-009 | The Group By panel option (position 9) shall control both panel visibility and column dragging independently of the Customize View command (FR-TOOL-007). | VERIFIED |
 | FR-GRID-010 | The secondary screen caption shall display record count and filtered state when no configured subcaption applies; FR-SCREEN-007 defines the precedence between subcaption and record-state text. | VERIFIED |
 
 ### 13.2 Field view (`dsp_type=2`)
@@ -475,9 +480,9 @@ Screen capability flags are stored as positional `Y/N` characters. For positions
 | 4 | Refresh | Reapply criteria/parameters and reload data. |
 | 5 | Filter | Open/apply the filtering workflow. Historical metadata describes this as removed pending enhancement, but active code contains it. |
 | 6 | Excel | Export the current screen. |
-| 7 | Customize View | Open the summary dialog for grouping, fields, sorting, filtering, and format. Position/key mapping subject to FR-TOOL-007. |
+| 7 | Customize View | Open the summary dialog for grouping, fields, sorting, filtering, and format (FR-TOOL-007). |
 | 8 | Search | Generate search inputs and locate a matching row. |
-| 9 | Group By panel | Show the grid grouping target and allow dragging. Position/key mapping subject to FR-TOOL-007. |
+| 9 | Group By panel | Show the grid grouping target and allow dragging (FR-GRID-009). |
 | 10 | Previous | Move to the previous record, wrapping to the end. |
 | 11 | Next | Move to the next record, wrapping to the beginning. |
 | 12 | Print Preview | Preview the current grid. |
@@ -504,7 +509,7 @@ Extended options:
 | FR-TOOL-004 | Dock and Close shall be available according to hosted/popup state. | VERIFIED / REPLATFORM DECISION (D-017 decided) |
 | FR-TOOL-005 | Unknown toolbar keys shall result in a critical diagnostic rather than silent execution. | VERIFIED |
 | FR-TOOL-006 | A non-updateable/non-insertable DataClass shall disable incompatible mutation commands even if metadata requests them. | HISTORICAL DEFECT / REPLACEMENT REQUIREMENT |
-| FR-TOOL-007 | Customize View / Group By option mapping: the toolbar builder (section 26.9.1) creates one command with key `GroupBy` and caption `Customise View`, gated by the single symbolic display option `GROUPBY`, which opens the customization dialog for grid, master/detail, and grid-junction views; the option table above lists Customize View at position 7 and the Group By panel (FR-GRID-009) at position 9. Resolve the positional ambiguity from available constants/source under D-009; if it remains ambiguous, record the intended named capabilities at Gate B before their mapping is accepted. No running legacy build or executable positional importer is required. | RUNTIME-VERIFY |
+| FR-TOOL-007 | Position 7 (`FORM_DISPLAY_OPTION_GROUPBY`) gates the toolbar command with key `GroupBy` and caption `Customise View`. It opens the customization dialog for grid, master/detail, and grid-junction views. Position 9 (`FORM_DISPLAY_OPTION_SHOWGROUPBYPANEL`) independently gates the panel and column dragging (FR-GRID-009). Use separate named capabilities under FR-INV-010. | VERIFIED |
 | FR-TOOL-008 | Every screen capability position that enables an editing or data-exposing behavior, including position 16 (grid add-new row) and any reserved position later assigned, shall be subject to effective security in the replacement; positions 17–20 are presentation options and need no security merge. Positions 13–15 remain reserved in the lineage mapping; authors cannot assign them unsupported named behavior. | REPLACEMENT REQUIREMENT |
 
 ## 16. Data retrieval, parameters, and caching
@@ -1447,7 +1452,7 @@ The `Approvers` column names the person who approved the row and the D-011 roles
 | DEF-017 | Source trees contain duplicate copies with some divergent server/database files. | Establish one canonical implementation and migration baseline. | Fix | Mark Raysmith (product/domain, security, technical owner) | 2026-10-10 |
 | DEF-018 | The compiled `AppServer/CAppServer.cls` contains malformed SQL for `GDDatasetDynamicParamsBlank` (an extra comma/table-list fragment); the shared copy and `AppServer.zip` snapshot contain the plausible query. | Treat the compiled-project version as defective and use the shared copy's query as the reference (D-009). | Fix | Mark Raysmith (product/domain, security, technical owner) | 2026-10-10 |
 | DEF-019 | The compiled `AppServer/CDB.cls` contains an unconditional `Stop` in the Simple Service result path and does not assign the successful result to the function return, while the shared copy does. | Use the shared behavior as repair evidence only after an integration test with a real adapter. | Fix | Mark Raysmith (product/domain, security, technical owner) | 2026-10-10 |
-| DEF-020 | Current GUI/client sources refer to `GetIniFileString` and several command constants whose definitions are absent from the supplied source but may exist in referenced older binaries. | Resolve the intended contract from retained source/document/type-library lineage under D-009 or a Gate B product decision; do not claim a reproducible legacy build or seek nonexistent production binaries. | Fix | Mark Raysmith (product/domain, security, technical owner) | 2026-10-10 |
+| DEF-020 | The active shell calls `GetIniFileString` with an argument. Only the backup shell defines a zero-argument version. The matching definition and several command constants are missing from the active sources. | Resolve the intended contract from retained source/document/type-library lineage under D-009 or a Gate B product decision; do not claim a reproducible legacy build or seek nonexistent production binaries. | Fix | Mark Raysmith (product/domain, security, technical owner) | 2026-10-10 |
 | DEF-021 | Code recognizes `GDAPPGROUPID`, while historical documentation instructs operators to use `GDAPPLICATIONID`; polling/splash/config symbols also rely on definitions absent from the source snapshot. | Record these aliases as lineage and decide the new configuration grammar from source; no alias importer or deployed shortcut recovery is required. | Fix | Mark Raysmith (product/domain, security, technical owner) | 2026-10-10 |
 | DEF-022 | The generic command parser has no quoting/escaping, returns only the text between the first and second separators, does not enforce `MaxArgs`, and can index a missing value. | Define the modern configuration grammar and malformed-input tests; no legacy compatibility parser is required. | Fix | Mark Raysmith (product/domain, security, technical owner) | 2026-10-10 |
 | DEF-023 | Nested `AppClient/AppClient` project copies contain broken relative paths; GUI and client `_Build.vbp` manifests omit members/dependencies used by current source and target older binary versions/controls. | Retain these manifests as lineage; D-009 chooses the source reference on technical merit, and the modern build is authored independently without legacy builds or production-binary reconstruction. | Retire | Mark Raysmith (product/domain, security, technical owner) | 2026-10-10 |
@@ -1531,7 +1536,7 @@ The future implementation shall not be considered functionally equivalent until 
 | FR-ACC-008 | Security removal of each protected toolbar capability. | FR-SEC-005..008, FR-TOOL-001; NFR-SEC-002 | REPLACEMENT REQUIREMENT |
 | FR-ACC-009 | Dynamic parameters of every supported type and parameter-driven screen subkeys. | FR-PARAM-*, FR-CRIT-*; NFR-SEC-003, NFR-I18N-001 | REPLACEMENT REQUIREMENT |
 | FR-ACC-010 | Client/local and server-side filters, context filtering, search, sorting, grouping, and saved/reset layouts. | FR-FILTER-*, FR-SEARCH-*, FR-CUSTOM-001..008; NFR-PERF-001 | REPLACEMENT REQUIREMENT |
-| FR-ACC-011 | Grid and field insert/update/delete, master/detail insert/update/delete, junction insert, logical delete, autonumber, framework key allocation, audit stamps, and concurrency conflict. | FR-DML-*, FR-INSERT-*, FR-UPDATE-*, FR-DELETE-*; NFR-PERF-003, NFR-REL-001 | REPLACEMENT REQUIREMENT |
+| FR-ACC-011 | Grid and field insert/update/delete, master/detail insert/update/delete, junction insert, logical delete, autonumber, framework key allocation, audit stamps, and concurrency conflict including field-level recovery (section 33.1). | FR-DML-*, FR-INSERT-*, FR-UPDATE-*, FR-DELETE-*; NFR-PERF-003, NFR-REL-001 | REPLACEMENT REQUIREMENT |
 | FR-ACC-012 | Cache hit, explicit refresh, always-refresh, cache expiry, parameter invalidation, and system-message invalidation. | FR-DC-009..011, FR-REFRESH-*; NFR-PERF-001, NFR-SCALE-001 | REPLACEMENT REQUIREMENT |
 | FR-ACC-013 | Joins across two source types and multiple-match handling. | FR-JOIN-*; NFR-PERF-001 | REPLACEMENT REQUIREMENT |
 | FR-ACC-014 | Standard/cross-tab/chart output, individual Excel export, export-all workbook, and print preview. | FR-REPORT-*, FR-EXCEL-*, FR-PRINT-*, FR-CHART-*; NFR-PERF-004 | REPLACEMENT REQUIREMENT |
@@ -1542,6 +1547,49 @@ The future implementation shall not be considered functionally equivalent until 
 | FR-ACC-019 | The applicable measurable accessibility, localization, keyboard, high-DPI, reliability, availability, recovery, security, and performance targets defined in section 44 of this document (NFR-AVAIL-001 and NFR-DR-001 through the operational evidence named above); exclude NOT APPLICABLE requirements. | NFR-PERF-001..004, NFR-SCALE-001, NFR-REL-001..003, NFR-AVAIL-001, NFR-DR-001, NFR-SEC-001..003, NFR-OBS-001..002, NFR-ACC-001, NFR-UI-001, NFR-I18N-001, NFR-BUILD-001 | REPLACEMENT REQUIREMENT |
 
 Test-implementation rules are governed by CONTRIBUTING.md and annper-migration-master.md section 3.4.
+
+### 33.1 Web usability acceptance cases
+
+These cases describe the working web design for owner review. They extend
+the scenarios above without changing the legacy evidence or approved defect
+dispositions. System design sections 8, 11 and 22 define the interactions.
+
+- **FR-ACC-011 and FR-ACC-018.** Repeating Enter after a conflict preserves
+  the draft. Cancelling discard or field review preserves every edit. Keeping
+  a phone edit must retain a newer credit limit. Different edits to the same
+  field require a choice. Check the version again at Save. A confirmed
+  non-commit replaces the unknown outcome on that tab and permits deliberate retry.
+- **FR-ACC-005 and FR-ACC-010.** Keyboard users can open a named picker,
+  return from it and skip from grid controls to the first selectable row.
+  Collapsing criteria leaves applied filters identifiable and removable.
+  Clearing a zero-match view restores accessible rows and preserves saved filters.
+- **FR-ACC-019, NFR-ACC-001 and NFR-UI-001.** At short heights, verify
+  access to order rows, summary and secondary commands. Check row identity
+  during horizontal scrolling. In Studio, keyboard focus stays inside an open
+  navigation drawer. Selecting a page focuses its heading. Selecting a screen
+  in compact mode reveals its properties and provides a return to the list.
+  Application, version, editing mode and the publication action remain readable.
+- **FR-INV-008 and FR-ACC-019.** Repeat validation must preserve applicable
+  reviews of the identical candidate. A change in review inputs or eligibility
+  must prevent reliance on obsolete approvals. Each outstanding publication
+  requirement leads to the relevant control. A missing reason prevents
+  readiness. Activation still requires explicit confirmation.
+
+For FR-ACC-019, check that the accessible name includes the visible
+action and relevant context. Pause and Resume must name the action the
+control will perform. Verify keyboard focus and selected state in forced
+colors and respect reduced motion in Studio as well as Workspace.
+
+The local automatic demo must drive the ordinary Workspace and Studio
+pages through browser pointer and keyboard input. Show the actual controls
+and their results, including sample event setup, identity changes, review
+decisions and final cancellation. Never prefill a scene, change application
+state directly or activate a release. Label the intended action, highlight
+its target and show the click and text entry. Verify the outcome on the
+page before explaining it. Stop on mismatch and leave the page available
+for inspection. Offer pause, single steps, speed control and manual takeover.
+The earlier player is a reference artifact. Sample identities and simulated
+outcomes are excluded from product approval evidence.
 
 ## 34. Configuration to be authored
 
@@ -1593,7 +1641,7 @@ baseline version before accepting updated line references.
 | Startup and option constants | `../../GenData/AppGUI/modMainGUITemplate.bas:8-97`, `../AppShared/modMainShared.bas:33-46` |
 | Shell layout and declarations | `../../GenData/AppGUI/MainWindow.frm:1-542` |
 | Menu loading | `../../GenData/AppGUI/MainWindow.frm:544-738` |
-| Main initialization | `../../GenData/AppGUI/MainWindow.frm:851-995` |
+| Main initialization | `../../GenData/AppGUI/MainWindow.frm:851-995` and the older helper in `../../GenData/AppGUI/Back/MainWindow.frm:537-562` (DEF-020) |
 | Docking/tabs/resize | `../../GenData/AppGUI/MainWindow.frm:997-1274`, `1779-1819` |
 | Personal menu editing | `../../GenData/AppGUI/MainWindow.frm:1328-1776` |
 | Global toolbar/export/shutdown | `../../GenData/AppGUI/MainWindow.frm:1821-1902` |
@@ -1607,11 +1655,11 @@ baseline version before accepting updated line references.
 | Field and master-detail views | `../../GenData/AppGUI/frmGDGeneric.frm:2694-3142`, `3722-3874`, `7476-7652` |
 | Grid add/read/update events | `../../GenData/AppGUI/frmGDGeneric.frm:4086-4550`, `4800-4875` |
 | Modal screen contract | `../../GenData/AppGUI/frmGDGeneric.frm:4877-4985` |
-| Grid context/customization | `../../GenData/AppGUI/frmGDGeneric.frm:4993-5083`, `1871-1930` |
+| Grid context/customization | `../../GenData/AppGUI/frmGDGeneric.frm:4993-5083`, `1871-1930`, `../../GenData/AppGUI/frmGDGeneric.frm:6498-6500` |
 | Generic toolbar command routing | `../../GenData/AppGUI/frmGDGeneric.frm:5258-5362` |
 | Screen configuration lifecycle | `../../GenData/AppGUI/frmGDGeneric.frm:5364-5744` |
 | Report/cross-tab processing | `../../GenData/AppGUI/frmGDGeneric.frm:5837-6276` |
-| Toolbar generation and view selection | `../../GenData/AppGUI/frmGDGeneric.frm:6278-6702` |
+| Toolbar generation and view selection | `../../GenData/AppGUI/modMainGUITemplate.bas:21-23`, `../../GenData/AppGUI/modMainGUITemplate.bas:49-61`, `../../GenData/AppGUI/frmGDGeneric.frm:3994-3996`, `../../GenData/AppGUI/frmGDGeneric.frm:6278-6702` (command at 6416–6424, panel at 6498–6500) |
 | CRUD and refresh | `../../GenData/AppGUI/frmGDGeneric.frm:6740-7474` |
 | Personal screen configuration | `../../GenData/AppGUI/frmGDGeneric.frm:7938-8003`, `8146-8355` |
 | Client user/menu/layout persistence | `../AppClient/CAppClient.cls:997-1532` |
@@ -1619,6 +1667,8 @@ baseline version before accepting updated line references.
 | Client/server startup and security | `../AppClient/CAppClient.cls:1848-2284` |
 | Display configuration/security assembly | `../AppClient/CAppClient.cls:2294-2623` |
 | Server initialization and dataset catalog | `../AppServer/CAppServer.cls:653-1802` |
+| Dynamic parameter query (DEF-018) | `../AppServer/CAppServer.cls:1104` and `../AppShared/CAppServer.cls:1104` |
+| Simple Service connection and result (DEF-019) | `../AppServer/CDB.cls:489-535`, `../AppShared/CDB.cls:489-523`, `../AppServer/CDB.cls:1452-1548` and `../AppShared/CDB.cls:1508-1527` |
 | Server data facade | `../AppServer/CAppServer.cls:1817-2612` |
 | Connection/query/cache/transactions | `../AppServer/CDB.cls:296-1754` |
 | DML generation/execution | `../AppServer/CDataset.cls:993-1247`, `../AppServer/CDB.cls:1906-2510` |
