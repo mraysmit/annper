@@ -1,6 +1,7 @@
 # Test Design: Prototype Browser Tests — 13 December 2026
 
 **Date:** 2026-12-13\
+**Updated:** 2026-12-19\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Draft for approval\
 **Scope:** Stage A of [the browser test task list](TASKS-2026-12-13-browser-tests.md): what the replacement browser tests cover, as user journeys, and how sessions, stored state and configuration changes are handled
@@ -421,3 +422,107 @@ Where each old test is now:
 | Studio: publication gates, approvals, scheduling, rollback, retirement, cloning | S2, S6, S7 |
 | Studio: Studio roles and users, withdrawn proposals | S4, S7 |
 | Studio: import and export, narrow layout, applications | S5, S7 |
+
+## 12. Usability remediation — 19 December 2026
+
+The [original review](reviews/2026-12-19-usability/index.html) records the
+pre-change screens and reproduction steps. Finding IDs in the first column
+belong to the review. Journey IDs in the last column belong to this test
+design. The working acceptance cases are in functional specification
+section 33.1. Section numbers in the middle column refer to the
+[system design](docs/annper-modern-web-system-design.md).
+
+| Finding | Observable result to check | Design and acceptance coverage | Regression evidence |
+|---|---|---|---|
+| W1 | Keep a phone edit and the newer credit limit. For conflicting limits, cancel or choose a value before saving. | §22, WDES-005, AT-FR-ACC-011 | W12, RT-10 |
+| W2 | Enter leaves the draft intact. Cancel is the default for destructive reload. Confirm shows current data. | §22, AT-FR-ACC-011 | W12 record and stock cases |
+| W3 | A status lookup settles the original request. Retry guidance follows the draft across tabs. | §22, WDES-020, AT-FR-ACC-018 | W11, W12, RT-12 |
+| W4 | A full first order fits at 911 × 512, 960 × 540 and 683 × 384. Scroll to Owner with the key still visible. | §8.5, AT-NFR-UI-001 | W13 |
+| W5 | Remove a named criterion or clear a collapsed zero-match view. Focus returns to results. | §8.5, AT-FR-ACC-010 | W3 saved filters, W13 |
+| W6 | The named picker and Enter both open search. Escape returns to the form. | §8.7, AT-FR-ACC-005 | W3, W4, W11, W13 |
+| W7 | Tab reveals Skip to rows. Enter focuses the first selectable order. Sorting and paging remain available. | §8.5, AT-NFR-ACC-001 | W3, W11, W13 |
+| S1 | Rechecking an identical draft retains eligible reviews. Rule changes or a revoked and reissued grant cannot carry an old approval forward. | §11.2, WDES-019 | S2 and Studio 11.2 contract checks |
+| S2 | The drawer owns focus, wraps Tab both ways, restores the opener or focuses the chosen heading. | §11.4, AT-NFR-ACC-001 | S5, S8 |
+| S3 | Three approvals with no reason give a direct link to the missing input. Removing a reason updates readiness. Activation still requires confirmation. | §11.2, WDES-007, WDES-019 | S2 |
+| S4 | A refused release focuses the current requirement. Resolving it clears the obsolete notice. | §11.2, AT-FR-INV-008 | S2 |
+| S5 | Selecting a screen focuses its caption. Edit, undo, redo, preview and return to the same list item. | §11.4, AT-NFR-UI-001 | S8 |
+| S6 | Version and Publish stay legible at widths of 390, 683 and 960 CSS pixels. Confirmation names the environment. | §§11.2 and 11.4, AT-NFR-UI-001 | S2, S7, S8 |
+
+Run `node tools/Test-Mockups.cjs` and the full `node tools/ui/run.cjs`
+with `ANNPER_BROWSER` set. Use `--only usability` for W13 and S8 alone.
+These are prototype regressions with simulated service outcomes. Gate
+evidence still requires owner review, checks against the replacement
+service, the display matrix and manual assistive-technology testing.
+
+## 13. Accessibility and automatic demo
+
+On 19 December 2026 the browser harness delivered keyboard input in Chrome
+159.0.8154.59 on Windows. The evaluator inspected focus and accessibility
+trees between steps and checked screenshots under emulated forced colors
+and reduced motion. See the [results and captures](reviews/2026-12-19-usability/index.html#assistive).
+The browser exposed the lookup description, alert-dialog values, modal drawer,
+heading focus and publication reason. The accessible action names and Studio
+contrast were corrected during the review.
+
+The separate axe-core 4.14.1 scan used the tags `wcag2a`, `wcag2aa`,
+`wcag21a`, `wcag21aa` and `wcag22aa`. The player and each of the twelve
+examples were checked individually with nested-frame scanning disabled.
+After correction no violations were reported for this selection. Sampled
+CSS sizes included 683 × 384, 911 × 512, 960 × 540 and 1366 × 820.
+Automated scans alone cannot close AT-NFR-ACC-001.
+
+### Live browser journey
+
+Run `node tools/ui/run.cjs --demo` for the visible walkthrough or
+`node tools/ui/run.cjs --only "Live Workspace" --steps` for regression.
+Both use the same [journey](tools/ui/journeys/96-live-demo.cjs). The
+regression run skips presentation holds and intermediate mouse positions.
+Both use real browser timers, the ordinary application pages, a fresh
+profile and the same accessibility locators and expected outcomes.
+
+Check all 12 chapters, including sample response selection in Prototype
+tools, review reasons entered under each Studio identity, the unchecked
+confirmation and the unchanged version list after Cancel. The desktop path
+exercised 67 actions at 1280 × 650 and 1024 × 680. Verify the click ring
+tracks browser input and that the caption clears the next control. Check
+Pause, Next step, Resume and Take over. When the user takes control the
+page must stay open and automation must stop.
+See the [live captures](reviews/2026-12-19-usability/index.html#demo).
+
+### Earlier player retained for reference
+
+Run `node tools/ui/run.cjs --only "Automatic demo" --steps` with
+`ANNPER_BROWSER` set. The journey covers pause, manual navigation,
+the transcript, replay, narrow layout, reduced motion, conflict recovery,
+uncertain outcomes, validation and the unpublished candidate. The player
+clock runs under test control. Embedded previews run their own timers.
+The interactive states are checked separately through their public routes.
+
+The revised player journey measures the visible pointer before and after
+travel, checks the labelled press, verifies that Next step holds the result
+and tests Back, typing and keyboard focus. It follows all 33 actions at
+double speed, waits for the result after each, checks that the player stays
+in view and verifies Replay after cancellation. Preview error states stop
+the walkthrough. Chrome captures at 1366 × 768 and 390 × 844 exposed
+scrolling outside the preview and a pointer covering entered text. These checks apply only to the reference player.
+
+### Outstanding desktop screen-reader verification
+
+The desktop host did not connect after retries. Narrator speech was not
+observed. For each case below, record the screen-reader and browser versions,
+navigation mode, keys, actual words, repetitions, missing feedback and outcome.
+Open each interactive example in its own tab from the player.
+
+1. From the order register, follow both skip controls. Check that the first
+   checkbox announces the order ID and state. Sort a column and verify its
+   direction. Clear an empty result and listen for the new count.
+2. Open Add order. Verify the required Customer field and search instructions,
+   result count and focus return after Escape. In the shared-edit case,
+   check all three values and default Cancel without an unintended write.
+3. Check a pending save twice. Verify the distinction between pending,
+   committed and retryable responses, including after switching tabs.
+4. In narrow Studio verify that browse and focus modes stay in the drawer.
+   Check destination, caption and release-reason focus. Confirm the resolved
+   blocker stops being announced and no confirmation appears prematurely.
+5. Traverse the paused demo and transcript. Check that each manual scene is
+   announced once, embedded previews remain silent and playback stays paused.
