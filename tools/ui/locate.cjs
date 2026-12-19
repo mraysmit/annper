@@ -20,6 +20,7 @@ const prop = (node, name) => { const p = (node.properties || []).find(x => x.nam
 
 // Waits until check() reports ok, letting test time pass only while waiting.
 async function until(page, what, check, { within = 10000, real = 1500 } = {}) {
+  if (page.session.realTime) real = within;
   await page.front();
   const clock = page.session.clock, deadline = clock.now() + within, realEnd = Date.now() + real;
   let last;
