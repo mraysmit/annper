@@ -9,6 +9,9 @@ is annper Studio.
 annper is documentation-first. No implementation may be treated as conformant until the applicable functional requirements, decisions,
 and phase exit criteria have approved evidence.
 
+See the [original usability review](reviews/2026-12-19-usability/index.html)
+and [remediation and regression coverage](TEST-DESIGN-2026-12-13-browser-tests.md#12-usability-remediation--19-december-2026).
+
 ## Controlled document set
 
 The controlled set is five documents under `docs/`, in precedence order:
@@ -35,6 +38,25 @@ is a derived controlled artifact, not another source of policy.
 
 Superseded drafts are not kept in the working tree; git history is the archive
 (the 0.1 design and plan drafts were last present at commit `bb1991a`).
+
+## Live automatic demo
+
+On Windows, double-click [Start-Annper-Demo.cmd](Start-Annper-Demo.cmd)
+with Node.js 22 or newer and Chrome or Edge installed. From a terminal
+with `ANNPER_BROWSER` set, use `node tools/ui/run.cjs --demo`.
+
+The browser opens the ordinary Workspace and Studio pages in a temporary
+profile. Watch the pointer, click ring, typing and result captions. The
+journey uses the visible Prototype tools to simulate service failures and
+switches sample identities in Studio. It cancels at the publication dialog.
+The prototype uses in-memory sample data.
+
+Choose **Pause** (Alt+P), **Next step** (Alt+N), or the speed button.
+**Take over** (Alt+T) ends automation and leaves the application usable.
+Close the demo browser when finished. Run the launcher again to start over.
+The [earlier player](prototype/annper-demo.html) is preserved for reference.
+
+[Accessibility walkthrough and remaining checks](reviews/2026-12-19-usability/index.html#assistive)
 
 ## Reference implementations of the layouts
 
@@ -98,14 +120,15 @@ node tools/ui/run.cjs                      # user journeys through both prototyp
 
 ## Current status
 
-- Functional specification: Controlled working baseline 0.14; framework and
+- Functional specification: Controlled working baseline 0.19; framework and
   metadata-schema scope defined; applications are authored
-- Modern web system design: Controlled working baseline 0.13; complete,
+- Modern web system design: Controlled working baseline 0.17; complete,
   technology-neutral logical design
-- Migration master: Controlled working baseline 0.16
-- Architecture decision records: Controlled working baseline 0.2
-- Document control: Controlled working baseline 0.13
-- Phase 0: Started; source control and initial baseline artifacts established
+- Migration master: Controlled working baseline 0.21
+- Architecture decision records: Controlled working baseline 0.3
+- Document control: Controlled working baseline 0.18
+- Phase 0 remains active. All 300 reference files matched the baseline on
+  19 December 2026. Gate A awaits approval of [ADR-009](docs/annper-architecture-decisions.md#adr-009--canonical-reference-source-by-component).
 - Implementation code: Not started
 - Behavior decisions: all 38 defect dispositions, the browser-behavior
   decisions (D-017), and specialist scope (D-020, out of scope) are
