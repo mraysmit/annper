@@ -30,7 +30,7 @@ module.exports = ({ journey }) => {
     // Automatic refresh would take the simulated responses meant for the person's own requests, so it is switched off
     // for this journey (W3 covers it) and back on at the end: the choice is stored.
     await step('automatic refresh is switched off', async () => {
-      await $.role('button', 'Auto-refresh every 30 seconds').click();
+      await $.role('button', 'Pause auto-refresh every 30 seconds').click();
       await $.text('Auto-refresh is off').is('visible');
     });
 
@@ -73,7 +73,7 @@ module.exports = ({ journey }) => {
     await step('an order outside the person\'s region is refused, and the Region field says why', async () => {
       await toolbar.role('button', 'Add').click();
       const form = $.dialog('Add order');
-      await form.role('button', 'Look up Customer').click();
+      await form.role('button', 'Choose customer').click();
       const lookup = $.dialog('Look up customer');
       await lookup.label('Search by name or reference').type('Alpine');
       await lookup.role('button', /^Alpine Systems/).click();
@@ -110,7 +110,7 @@ module.exports = ({ journey }) => {
     const addOrder = async amount => {
       await toolbar.role('button', 'Add').click();
       const form = $.dialog('Add order');
-      await form.role('button', 'Look up Customer').click();
+      await form.role('button', 'Choose customer').click();
       const lookup = $.dialog('Look up customer');
       await lookup.label('Search by name or reference').type('Alpine');
       await lookup.role('button', /^Alpine Systems/).click();
@@ -272,7 +272,7 @@ module.exports = ({ journey }) => {
     await step('a customer lookup that finds nothing says so, and the browse selector picks a customer', async () => {
       await toolbar.role('button', 'Add').click();
       const form = $.dialog('Add order');
-      await form.role('button', 'Look up Customer').click();
+      await form.role('button', 'Choose customer').click();
       const lookup = $.dialog('Look up customer');
       await lookup.label('Search by name or reference').type('zzz');
       await lookup.role('status').shows(/^No /);
@@ -383,7 +383,7 @@ module.exports = ({ journey }) => {
     await step('after a reload the register is back, and automatic refresh is switched on again', async () => {
       await page.reload();
       await row('ORD-1041').is('visible');
-      await $.role('button', 'Auto-refresh every 30 seconds').click();
+      await $.role('button', 'Resume auto-refresh every 30 seconds').click();
       await $.text('Auto-refresh in 30 s').is('visible');
     });
   });
