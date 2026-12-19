@@ -8,7 +8,7 @@ const { simulateNext, settleOutcome } = require('../support/workspace.cjs');
 const { until } = require('../locate.cjs');
 
 module.exports = ({ journey }) => {
-  journey('W12 Records under contention', { passes: ['first', 'return'] }, async ({ open, step, ui, assert }) => {
+  journey('W12 Records under contention', { passes: ['first', 'return'] }, async ({ open, step, ui, assert, clock }) => {
     const page = await open('workspace', '#/ops/customers'), $ = ui(page);
     const nav = name => $.role('navigation', 'Application navigation').role('button', name).first().click();
     // The address the person sees, which follows the record shown.
@@ -53,7 +53,7 @@ module.exports = ({ journey }) => {
       await customer.label('Region').choose('European Union');
       await customer.label('Email').fill('accounts@zeta.example');
       await customer.label('Credit limit').fill('1000');
-      await customer.role('button', 'Look up Account manager').click();
+      await customer.role('button', 'Choose account manager').click();
       const lookup = $.dialog('Look up account manager');
       await lookup.label('Search by name or reference').type('Patel');
       await lookup.role('button', /^Jay Patel/).click();
@@ -74,16 +74,43 @@ module.exports = ({ journey }) => {
       await customerBar.role('button', 'Save').click();
       const conflict = customer.role('alert');
       await conflict.shows('Someone else changed this record');
+      await conflict.role('heading', 'Someone else changed this record').is('focused');
+      await page.press('Enter');
+      await customer.label('Telephone').hasValue('+44 1');
+      await customerBar.role('button', 'Save').is('disabled');
       await conflict.role('button', 'Keep editing').click();
       await customer.label('Telephone').hasValue('+44 1');
+      await customer.label('Credit limit').hasValue('275000');
       await customerBar.role('button', 'Save').click();
       await customerBar.role('button', 'Save').is('disabled');
       await simulateNext($, 'Conflict');
       await customer.label('Telephone').fill('+44 2');
       await customerBar.role('button', 'Save').click();
-      await conflict.role('button', 'Reload').click();
+      await conflict.role('button', 'Discard my changes and reload').click();
+      const confirm = $.role('alertdialog', 'Discard your changes?');
+      await confirm.role('button', 'Cancel').is('focused');
+      await page.press('Enter');
+      await customer.label('Telephone').hasValue('+44 2');
+      await conflict.role('button', 'Discard my changes and reload').click();
+      await confirm.role('button', 'Discard changes').click();
       await conflict.is('gone');
       await customer.label('Telephone').hasValue('+44 1');
+    });
+
+    await step('an overlapping change requires a field choice, including after a cancelled review', async () => {
+      await simulateNext($, 'Conflict');
+      await customer.label('Credit limit').fill('123456');
+      await customerBar.role('button', 'Save').click();
+      const keep = customer.role('button', 'Keep editing');
+      await keep.click();
+      const review = $.role('alertdialog', 'Review Credit limit');
+      await review.shows('£332,750.00');
+      await review.role('button', 'Cancel').click();
+      await customer.label('Credit limit').hasValue('123456');
+      await keep.click();
+      await review.role('button', 'Use latest').click();
+      await customer.label('Credit limit').hasValue('332750');
+      await customerBar.role('button', 'Save').is('disabled');
     });
 
     await step('an unknown outcome locks the form until a status check settles it (event)', async () => {
@@ -100,6 +127,12 @@ module.exports = ({ journey }) => {
       await customerBar.role('button', 'Save').click();
       await settleOutcome(customer);
       await $.text(/^Confirmed: nothing was saved\./).first().is('visible');
+      await $.text('Not saved. Your draft is ready to retry.').is('visible');
+      await clock.advance(10000);
+      await nav('Inventory by product');
+      await $.text('Not saved. Your draft is ready to retry.').is('gone');
+      await $.role('tab', 'Customer records unsaved changes').click();
+      await $.text('Not saved. Your draft is ready to retry.').is('visible');
       await customer.label('Telephone').hasValue('+44 4');
       await customerBar.role('button', 'Save').click();
       await customerBar.role('button', 'Save').is('disabled');
@@ -153,7 +186,11 @@ module.exports = ({ journey }) => {
       await stockBar.role('button', 'Save').click();
       const conflict = stock.role('alert');
       await conflict.shows('Someone else changed this record');
+      await conflict.role('heading', 'Someone else changed this record').is('focused');
+      await page.press('Enter');
+      await core.label('Available for Frankfurt').hasValue('70');
       await conflict.role('button', 'Reload').click();
+      await $.role('alertdialog', 'Discard your changes?').role('button', 'Discard changes').click();
       await core.label('Available for Frankfurt').hasValue('0');
       await simulateNext($, 'Conflict');
       await core.label('Available for Frankfurt').fill('71');
