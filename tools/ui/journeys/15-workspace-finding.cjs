@@ -9,7 +9,7 @@ module.exports = ({ journey }) => {
     const nav = $.role('navigation', 'Application navigation'), tabs = $.role('tablist', 'Open screens');
     const address = () => page.eval('location.hash');   // the address the person sees
     const base = (await page.eval('location.href')).split('#')[0];
-    const userMenu = $.role('button', 'User menu for Alex Smith');
+    const userMenu = $.role('button', /^User menu for .*Alex Smith/);
 
     await step('Tab first reaches the skip link, which takes the keyboard to the screen', async () => {
       await tabs.role('tab', 'Order register').is('selected');
@@ -36,7 +36,7 @@ module.exports = ({ journey }) => {
     });
 
     await step('Home shows the application\'s welcome page and keeps the tabs open', async () => {
-      await $.role('button', 'annper Workspace home').click();
+      await $.role('button', /^annper Workspace .* home$/).click();
       await $.text('Orders, customers, inventory and operational analytics. Choose a screen to begin.').is('visible');
       assert.equal(await address(), '#/ops');
       await tabs.role('tab').hasCount(3);
@@ -226,7 +226,7 @@ module.exports = ({ journey }) => {
 
     await step('support staff list the requests behind the screen and search them', async () => {
       const supportPage = await open('workspace', '#/ops/orders?support=1'), support = ui(supportPage);
-      await support.role('button', 'User menu for Alex Smith').click();
+      await support.role('button', /^User menu for .*Alex Smith/).click();
       await support.role('menuitem', 'Diagnostics (support)').click();
       const diagnostics = support.dialog('Diagnostics (support)');
       await diagnostics.shows('3 requests shown. Values, secrets and row contents are never shown here.');
@@ -236,7 +236,7 @@ module.exports = ({ journey }) => {
       await diagnostics.shows('0 requests shown');
       await supportPage.press('Escape');
       await diagnostics.is('gone');
-      await support.role('button', 'User menu for Alex Smith').is('focused');
+      await support.role('button', /^User menu for .*Alex Smith/).is('focused');
       await support.role('toolbar', 'Global commands').role('button', 'About').click();
       await support.dialog('About annper Workspace').role('button', 'Diagnostics').click();
       await diagnostics.is('visible');
