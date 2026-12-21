@@ -1,6 +1,6 @@
 # Workspace and Studio boundary spike
 
-This is the runnable experiment for [M03–M15](../../docs/tasks/TASKS-2026-12-20-ui-modularity.md). The [evidence record](../../docs/reviews/2026-12-20-modularity/spike.md) describes its scope and outstanding checks. It exercises the D-001 component boundary on Node 24.11.1, TypeScript 5.9.3, browser modules and the experimental Node SQLite binding. These choices apply only to this experiment.
+This is the runnable experiment for [M03–M15](../../docs/IMPLEMENTATION_PLAN.md#ui-acceptance-register). The [evidence record](../../docs/reviews/2026-12-20-modularity/spike.md) describes its scope and outstanding checks. It exercises the D-001 component boundary on Node 24.11.1, TypeScript 5.9.3, browser modules and the experimental Node SQLite binding. These choices apply only to this experiment.
 
 ## Run locally
 
