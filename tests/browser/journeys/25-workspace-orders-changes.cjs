@@ -127,7 +127,16 @@ module.exports = ({ change }) => {
       await $.role('table', 'Customer orders').label('Select order ORD-1041').check();
       await $.role('toolbar', 'Customer orders commands').role('button', 'Edit').click();
       await $.dialog(/^Edit order/).label('Account owner').hasValue('Alex Smith');
-      await $.dialog(/^Edit order/).role('button', 'Cancel').click();
+    });
+    await step('the copied validation script reports the changed field label', async () => {
+      const form = $.dialog(/^Edit order/);
+      await form.label('Account owner').fill('');
+      await form.role('button', 'Save changes').click();
+      await form.shows('Account owner is required');
+      await form.label('Account owner').is('invalid');
+      await form.label('Account owner').fill('Alex Smith');
+      await form.role('button', 'Cancel').click();
+      await form.is('gone');
     });
   });
 
