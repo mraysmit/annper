@@ -1,10 +1,10 @@
 # Workspace and Studio modularity evidence
 
-20 December 2026 · [Tasks](../../tasks/TASKS-2026-12-20-ui-modularity.md) · [Run the experiment](../../../spikes/modularity/README.md) · [Reviewed source ranges](index.md) · [Reference inventory changes](test-bridge.md)
+20 December 2026 · [Tasks](../../IMPLEMENTATION_PLAN.md#ui-acceptance-register) · [Run the experiment](../../../spikes/modularity/README.md) · [Reviewed source ranges](index.md) · [Reference inventory changes](test-bridge.md)
 
 ## Decision boundary
 
-The M03 boundary runs in an isolated experiment. M04–M15 each have executable work here. Production acceptance remains open for all twelve. The [migration master](../../controlled/annper-migration-master.md) records Phase 0, D-009 open at Gate A and production scaffolding after Gate C. The [first slice plan](../../plans/PLAN-2026-12-19-first-production-slice.md) also requires the design §35 readiness review and owner acceptance before D2 and D3. No decisions, controlled documents, verification statuses or release gates are changed by this record.
+The M03 boundary runs in an isolated experiment. M04–M15 each have executable work here. Production acceptance remains open for all twelve. The [migration master](../../controlled/annper-migration-master.md) records Phase 0, D-009 open at Gate A and production scaffolding after Gate C. The [first slice plan](../../IMPLEMENTATION_PLAN.md#operations-hub-backlog) also requires the design §35 readiness review and owner acceptance before D2 and D3. No decisions, controlled documents, verification statuses or release gates are changed by this record.
 
 The default launch exposes two screens with their lookup dependencies. The expanded launch uses a different database and exposes nine screens across seven families. Local assembly derives both from the reference sample. Test sign-in links and initial review identities belong to [local assembly](../../../spikes/modularity/local/catalogue.mjs). The client has no actor selector. The SQLite store combines business records and operation state so a single transaction covers both. Cross-store writes remain excluded under D-021. Neither the local approval roles nor the fixture field limits establish production policy.
 
