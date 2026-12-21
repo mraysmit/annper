@@ -6,7 +6,7 @@
 **Scope:** Moving the configuration and sample data out of the two prototype HTML files, and the test coverage that must exist first to prove the move changed nothing
 
 This note is not a controlled document. Where it differs from the controlled
-set listed in [document control](docs/annper-document-control.md), the
+set listed in [document control](../controlled/annper-document-control.md), the
 controlled documents govern.
 
 ## 1. Summary
@@ -32,15 +32,15 @@ The order is fixed:
 
 | Prototype | Embedded block | Size | Top-level content | Read at |
 |---|---|---|---|---|
-| [annper-web-mockup.html](prototype/annper-web-mockup.html) | `mock-datasources` | 31 KB | platform, session, applications, screenDefinitions, valueLists, lookups, dataSources, messages, serverStandIn | line 991 |
-| [annper-admin-mockup.html](prototype/annper-admin-mockup.html) | `admin-metadata` | 57 KB | configurations, platform, audit | line 810 |
-| [annper-admin-mockup.html](prototype/annper-admin-mockup.html) | `admin-fixtures` | 20 KB | deployment, operations, administration, providerCatalogue, objectCatalogue, extensionRegistry, warningRules, tests, datasets | line 811 |
+| [annper-web-mockup.html](../../prototype/annper-web-mockup.html) | `mock-datasources` | 31 KB | platform, session, applications, screenDefinitions, valueLists, lookups, dataSources, messages, serverStandIn | line 991 |
+| [annper-admin-mockup.html](../../prototype/annper-admin-mockup.html) | `admin-metadata` | 57 KB | configurations, platform, audit | line 810 |
+| [annper-admin-mockup.html](../../prototype/annper-admin-mockup.html) | `admin-fixtures` | 20 KB | deployment, operations, administration, providerCatalogue, objectCatalogue, extensionRegistry, warningRules, tests, datasets | line 811 |
 
 Each block is a `<script type="application/json">` element. Each page reads it
 once with `JSON.parse(document.getElementById(...).textContent)`. The rest of
 each file, about 270 KB, is logic and styling.
 
-[Test-Mockups.cjs](tools/Test-Mockups.cjs) reads the same blocks out of the
+[Test-Mockups.cjs](../../tests/contracts/Test-Mockups.cjs) reads the same blocks out of the
 HTML with its `json()` helper (lines 20–24). It extracts the logic by finding
 functions with four-space indentation.
 
@@ -65,7 +65,7 @@ existing tests cannot prove the move was safe. That is the gap Phase 1 closes.
 Commit the uncommitted prototype fixes, the new tests and the handover update.
 The baseline in Phase 1 is recorded against that commit.
 
-**Exit:** a clean working tree; `node tools/Test-Mockups.cjs` reports 107 passed.
+**Exit:** a clean working tree; `node tests/contracts/Test-Mockups.cjs` reports 107 passed.
 
 ## 5. Phase 1 — Coverage and baseline
 
@@ -77,21 +77,21 @@ added.
 ### 5.1 Configuration snapshot
 
 Record a canonical digest of each of the three configuration blocks, as
-parsed and re-serialised with sorted keys, in a baseline file under `tools/`.
+parsed and re-serialised with sorted keys, in [the configuration fixture](../../tests/fixtures/mockup-baseline.json).
 A test asserts that the configuration each page actually loads matches it.
 After the move, the same digests must come from the `.js` files.
 
 ### 5.2 Browser test suite
 
 *Update, 14 December 2026:* this suite proved the move, and was then replaced
-by the user journeys in `tools/ui/`, which test the prototypes as people use
-them ([task list](TASKS-2026-12-13-browser-tests.md),
-[test design](TEST-DESIGN-2026-12-13-browser-tests.md)). The snapshots of
+by the user journeys in `tests/browser/`, which test the prototypes as people use
+them ([task list](../tasks/TASKS-2026-12-13-browser-tests.md),
+[test design](../design/TEST-DESIGN-2026-12-13-browser-tests.md)). The snapshots of
 section 5.3 and the coverage gate of section 5.4 went with it. The
-configuration digests of section 5.1 remain, checked by `tools/Test-Mockups.cjs`.
+configuration digests of section 5.1 remain, checked by `tests/contracts/Test-Mockups.cjs`.
 
-Add `tools/Test-MockupsBrowser.cjs`, a dependency-free headless browser
-driver built from the one used in the 13 December review. Every run:
+The original plan called for `Test-MockupsBrowser.cjs`, a dependency-free
+headless driver based on the 13 December review. These were its requirements.
 
 - fixes the clock and time zone through the protocol, so dates, "due in 30
   days" tiles and audit times are repeatable;
@@ -188,7 +188,7 @@ Run the unchanged suites against the Phase 1 baseline:
 - the browser suite and every rendered-output snapshot match;
 - the 107 contract tests pass;
 - coverage is the same or higher;
-- `tools/Test-Documentation.ps1` reports Errors : 0.
+- `scripts/documentation/Test-Documentation.ps1` reports Errors : 0.
 
 A change to any baseline file during Phase 2 or 3 means the move changed
 behaviour, and it is investigated rather than re-recorded.
@@ -197,7 +197,7 @@ behaviour, and it is investigated rather than re-recorded.
 
 Item 8 is remediated as a change to the configuration files, with its own
 baseline update recorded as an intended change: the configuration digests are
-recorded again with `node tools/Test-Mockups.cjs --record-digests`. Done 14
+recorded again with `node tests/contracts/Test-Mockups.cjs --record-digests`. Done 14
 December 2026: Studio now publishes the versions annper Workspace runs. The handover's open item
 links here.
 
@@ -205,6 +205,6 @@ links here.
 
 | Decision | Recommendation |
 |---|---|
-| Browser location for the browser suite. CONTRIBUTING forbids machine-specific paths in build logic | An environment variable naming the Chrome or Edge executable. If it is unset, the suite reports itself skipped, as legacy source checks do without `LEGACY_SOURCE_ROOT` |
+| Browser location for the browser suite. CONTRIBUTING forbids machine-specific paths in build logic | `ANNPER_BROWSER` names the Chrome or Edge executable. If it is unset, the suite reports the skip and exits with code 2. |
 | File split for the first move | Three files, one per current block, as in section 6.1 |
 | Sharing the prototypes | They become a folder, not a single file. If a single shareable file is still needed, a small inlining step can produce one; not planned unless asked for |
