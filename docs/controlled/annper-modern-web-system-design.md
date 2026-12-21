@@ -1,7 +1,7 @@
 # annper Modern Web System Design
 
-**Version:** 0.19\
-**Date:** 2026-12-20\
+**Version:** 0.23\
+**Date:** 2026-12-21\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Target web architecture, component boundaries, interfaces, and verification
@@ -29,6 +29,10 @@
 | 0.17 | 2026-12-19 | Moved automatic playback to the tested browser journey in section 26.2. Preserved the former player for reference. |
 | 0.18 | 2026-12-19 | Added independently selectable topics and coverage boundaries to the live walkthrough in section 26.2. |
 | 0.19 | 2026-12-20 | Updated paths to the reference pages, browser journey, test design and traceability. |
+| 0.20 | 2026-12-21 | Repaired the link to the consolidated browser test design. |
+| 0.21 | 2026-12-21 | Applied B1 source findings to startup, navigation, lookup, data access, output, polling and diagnostics. Linked the acceptance cases in functional specification §33.2. |
+| 0.22 | 2026-12-21 | Applied D-025 to join compilation and execution, authorized export selection and host configuration. |
+| 0.23 | 2026-12-21 | Applied the Operations Hub write and adapter boundaries in ADR-011. |
 
 ## 1. Purpose and authority
 
@@ -308,6 +312,11 @@ mouse movement, or desktop window coordinates.
 
 ### 7.3 Navigation
 
+The preference service stores each personal item's own description, parent,
+sequence and stable ID under the authenticated subject, application group and
+application. Order siblings by sequence and then stable ID. Validate ownership
+and target access on changes and reload (FR-NAV-USER-008, DEF-007).
+
 The target navigation component replaces both legacy Outlook-bar and tree
 modes with one responsive semantic model supporting configured presentation
 variants:
@@ -386,6 +395,10 @@ keyboard behavior, authorization policy, enabled predicate, progress state, and
 result announcement. Position and caption never determine command identity.
 
 ### 7.6 Startup and shutdown
+
+Keep a default product image available during startup. A configured image
+replaces it only after successful loading. Keep the product identity and
+status accessible if the image is missing (FR-SPLASH-003).
 
 Startup proceeds as follows:
 
@@ -556,6 +569,14 @@ family. Run limit check is a plain Action DataClass demonstrating type 4,
 not specialist Limit Server behavior under D-020.
 
 ### 8.4 Field and column types
+
+Apply the [family-specific acceptance cases](annper-functional-specification.md#332-phase-1-behavior-review-and-acceptance-cases).
+Card and field presentations distinguish header and value fonts. Keep reserved
+card options inactive. A multi-select control retains ordered key and caption
+pairs. Convert to delimited output only at a binding that explicitly requires
+it. Ordinary lookup cancellation preserves the prior selection. In the
+calendar workflow, Cancel clears the bound date and its display, and validation
+uses the same path for dates in records and criteria (DEF-008, DEF-009).
 
 The component registry maps normalized metadata field types to accessible web
 controls. It shall support at minimum:
@@ -1347,8 +1368,14 @@ a controlled worker rather than mounted into the web tier.
 - Deployment configuration maps that ID to provider, endpoint/database, secret
   reference, pool, timeout, encryption, and availability policy.
 - Unknown, blank, inactive, or ambiguous IDs fail closed.
+- Reacquire an idle, expired connection for the same active logical source
+  before dispatch. Reacquisition failure returns a dependency error. An
+  uncertain commit follows §14.6 and cannot trigger automatic replay.
 - Pools are bounded per provider and workload; exhaustion is observable.
 - Read and write routing is explicit.
+- Route a single-target write to the configured write source, defaulting to
+  the read source only when no alternate is configured. Reject an unqualified
+  dual-target definition under D-021, including during publication.
 - Connections and transactions never cross public service boundaries.
 - Credential rotation does not require metadata republishing.
 
@@ -1367,6 +1394,17 @@ a controlled worker rather than mounted into the web tier.
 10. Return the typed envelope and version data.
 
 ### 14.5 Runtime joins
+
+Keep the child cache refresh setting independent of match cardinality.
+The legacy first option controls refresh in the approved source. Never infer
+a multiple-match rule from that option (FR-JOIN-005 and FR-JOIN-006).
+
+Under D-025 the compiler requires an explicit multiple-match policy for
+each join. Reject policy omissions, first-match ordering without a unique
+tie-breaker and expansion without a bound. At execution, compare all key
+columns. On duplicates, apply the declared rule to reject the result,
+select the first child in the declared total order or emit one row per
+matching child. Fail over-limit expansion without returning partial results.
 
 Legacy cross-source joins are supported in a bounded join engine when they
 cannot be moved safely to a database or service:
@@ -1456,7 +1494,7 @@ as rollback do not satisfy the default atomic change-set guarantee. Participant
 failure must produce a proven all-target rollback or an explicit `unknown`
 outcome with durable reconciliation; never claim success for a partial commit.
 Compilation blocks dual-source definitions while the scope decision or capability
-proof is missing. This gate neither retires FR-DC-004 nor approves D-021. Any
+proof is missing. ADR-011 limits Operations Hub to single-target writes through `ops-db`. Any
 alternative non-atomic workflow requires a separately approved behavior change.
 
 **Durable post-commit effects.** Record required invalidation/message intents
@@ -1816,9 +1854,16 @@ markers meet contrast and color-independence rules.
 ### 18.3 Export
 
 - Export current respects current authorized fields, filters, sort, and scope.
+- Bind the job to the active dataset and, for detail, the selected master key
+  at submission. The server validates the binding and enforces current access.
+  A later focus change cannot redirect the job. Tree output requires an
+  explicit report. Export transformed rows for reports (FR-EXCEL-002, D-025).
 - Export all reproduces the legacy workbook-style multi-screen/application
   workflow only for approved DataClasses and within the NFR-PERF-004 export
   profile.
+- Evaluate each open non-shell screen instance under current authorization.
+  Start the workbook with the first eligible export, append subsequent sheets
+  and surface generation failures through the job result (FR-SHELL-TB-005).
 - Files are generated server-side in supported open or workbook-compatible
   formats without Office automation.
 - Formula-injection protection is applied to spreadsheet-compatible output.
@@ -1851,7 +1896,7 @@ invalidation, application availability, and session/security notices.
 | Immediate client shutdown | `terminateSession` | Stop new work, terminate the targeted session, give the safest notice and discard under section 7.4 item 4; no Save/Cancel veto |
 | Dataset refresh | `invalidateDataset` | Mark the named cached DataClass stale for refresh on next access; this intent alone does not force immediate queries |
 | Form refresh | `refreshScreen` | Refresh open screens bound to the named master or detail DataClass, with dirty-state safeguards and request coalescing |
-| Polling-frequency change | `setPollingInterval` | Apply the configured interval; zero resolves to the ten-second runtime default under FR-SYSMSG-001 until its documented conflict is decided; reject negative/non-numeric values; retain the setting for fallback during live delivery |
+| Polling-frequency change | `setPollingInterval` | Use seconds at startup and on changes. Zero selects ten seconds (FR-SYSMSG-001). Reject negative or nonnumeric values. Retain the setting for fallback during live delivery. |
 | Generic message | `notification` | Route to scoped inbox/status presentation with severity and acknowledgement policy |
 
 All six types use the audience, timing, expiry, deduplication, and audit contract.
@@ -1992,6 +2037,10 @@ support correlation access.
 **Satisfies:** FR-LOG-*, FR-SYSINFO-* (spec §22); NFR-OBS-001, NFR-OBS-002.
 
 ### 23.1 Telemetry
+
+If the database log is unavailable or rejects a write, attempt one redacted
+host log event through an independent sink. Its failure must never re-enter the
+database logger or alter the business outcome (FR-LOG-007).
 
 Every operation emits a distributed trace from edge through application,
 provider/extension, job, and storage boundaries. Structured fields include
@@ -2151,7 +2200,7 @@ encounter previously saved preferences and should handle them through
 the visible controls.
 
 The full run covers seven Workspace screen families and the Studio pages
-listed in the [browser test design](../design/TEST-DESIGN-2026-12-13-browser-tests.md#live-browser-journey).
+listed in the [browser test design](../TECHNICAL_DESIGN.md#live-browser-journey).
 The customer lifecycle example checks the name before creating a record,
 checks the confirmation identifies that sample, and compares the resulting
 list with the original. Configuration, access and review examples use
@@ -2196,6 +2245,18 @@ moves with the rest of the configuration, is open decision D-024
   provider, and adapter versions.
 
 ### 27.3 Runtime configuration
+
+Resolve each host setting from the first source supplying it in this order
+under D-025.
+
+1. Approved deployment overrides.
+2. Environment settings.
+3. Administrative defaults.
+
+Validate the winning value against the schema and mandatory security policy.
+Reject invalid settings without falling through to a lower priority.
+Browser requests cannot set host configuration. Resolve secret
+references only on the server and redact diagnostics (FR-CMD-006, 008, 009).
 
 Environment configuration contains public endpoints, identity authority/client
 settings, the bootstrap platform administrators (section 15.7), logical
@@ -2399,6 +2460,7 @@ assumption.
 
 | Decision | Register ID and status | Evidence required or recorded |
 |---|---|---|
+| Join matches, export scope and host setting precedence | D-025 approved in [ADR-010](annper-architecture-decisions.md#adr-010--phase-1-behavior-decisions) | Functional specification §33.2 and design §§14.5, 18.3 and 27.3 |
 | Browser UI framework and design system | D-001 (framework ADR) | Accessibility and performance spike across grid/form/tree/dialog/splitter/chart workflows |
 | API language/runtime and hosting model | D-008 | Team support, lifecycle, async/streaming, identity, provider drivers, telemetry, scale, and cost |
 | Contract style and live channel | D-002, D-007 | HTTP/JSON baseline, schema generation, event proxy behavior, reconnect, security, and compatibility |
@@ -2411,12 +2473,13 @@ assumption.
 | Offline behavior | D-016 (default adopted: online-only, section 7.6) | Any offline editing requires an ADR with explicit encrypted storage, conflict, expiry, and support design |
 | Desktop-bound behavior and legacy control scope | D-017 (approved; ADR-002) | Every functional specification section 32.1 row approved as section 7.7 states, including Detach and Reattach and responsive layout; legacy control scope rows FR-CTL-API-005 and FR-CTL-USE-005..007 and navigation depth FR-NAV-008 decided (section 9) |
 | Format token model | D-018 | Technology-neutral display and output format tokens and their mapping from the legacy VBA-format semantics (FR-ELEM-008) |
-| Extension contract scope | D-019 | Which legacy helper contracts (section 20.1; spec §24) become registered adapter contracts and which are retired |
+| First application | D-026 approved in ADR-011 | Operations Hub with Order register and Customer records. Risk & Controls is a test fixture only |
+| Extension contract scope | D-019 | No legacy helpers in the first slice. Later registrations or retirements require a platform decision under section 20.1 and specification §24 |
 | Specialist component scope | D-020 (decided: out of scope; ADR-003) | PLM, aggregation, and limit processing (sections 20.3–20.4; spec §§27, 43) are excluded; reopening requires a new decision |
 | Application access model | D-022 (decided as revised: each application configuration owns its roles and users, published with it, sections 11.7 and 15.6; ADR-008 supersedes ADR-006) | WDES-027 |
 | Studio access | D-023 (decided: fixed Studio roles, unrelated to any application, granted in the authoring tool with second-person approval and deployment-configured bootstrap, section 15.7; ADR-007) | WDES-028; the approver areas follow the D-015 approval model |
 | Promotion of application configurations between environments | D-024 (open) | Whether a version is promoted unchanged or authored in each environment; whether the application user list is environment-specific; identity-provider subjects per environment; audit of the promotion |
-| Dual-source write scope and execution | D-021 | Gate B scope decision for FR-DC-004; atomicity domain, coordinator/provider capabilities, durable participant outcomes, and recovery proof before any admitted dual-source capability is implemented or published |
+| Dual-source write scope and execution | D-021 decided for Operations Hub | Single-target only. Future dual writes require separate scope and provider-pair recovery proof under §14.6 |
 
 None of these decisions may weaken the logical boundaries, functional
 requirements, or acceptance floors without controlled approval.
