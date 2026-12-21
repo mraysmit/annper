@@ -1,0 +1,658 @@
+# annper implementation plan
+
+**Read-only prototype.** Treat `prototype/` and `Start-Annper-Demo.cmd` as read-only visual and functional references. Preserve the prototype configuration, fixtures, demo, validation scripts and associated prototype tests. Build Workspace, Studio, the Java services and their tests independently of these files. Keep the existing modularity experiment separate from production.
+
+Do not edit, move, delete, refactor, regenerate or migrate prototype files. Keep formatters, dependency installation, build output and test updates away from them. Use observed behavior to write independent production code and tests. Do not import or package prototype code, assets or fixtures.
+
+**Version 1.6 · Phase 2 working plan · Updated 21 December 2026**
+
+The [controlled document register](controlled/annper-document-control.md#3-document-register) governs scope, precedence and approvals. Gates A and B passed on 21 December 2026. Continue with [Phase 2 qualification](#annper-qualification).
+
+**Contents**
+
+- [1. Architecture and build boundaries](#1-architecture-and-build-boundaries) · [2. Java core and processing](#2-java-core-and-processing) · [3. Java API and transaction contract](#3-java-api-and-transaction-contract) · [4. Production user interface](#4-production-user-interface)
+- [5. Implementation sequence](#5-implementation-sequence) · [6. Acceptance and production readiness](#6-acceptance-and-production-readiness) · [7. Decisions and immediate next step](#7-decisions-and-immediate-next-step) · [Operations Hub backlog](#operations-hub-backlog)
+- [UI acceptance register](#ui-acceptance-register)
+
+Build annper in three layers. **The Java server owns every business decision and all processing. The Java API exposes those capabilities to clients. Workspace and Studio provide the production browser experience.** A user must be able to close every browser and have an accepted job, scheduled publication or interrupted transaction reach a recoverable outcome.
+
+Deliver the first usable application through all three layers. A configurator publishes **Order register** and **Customer records** in Studio. An editor uses them in Workspace. A reader sees only permitted data. Support can establish the result of an interrupted save after a restart. The same software must render a new published caption without a UI build or a server code change.
+
+## 1. Architecture and build boundaries
+
+Start with a **modular Java application**. Package the core and HTTP API separately and assemble them into one server process. Run background work through a Java worker entry point built from the same core and released with the server. This keeps transactions local to the owning provider and lets scheduled work continue independently of web traffic. The deployment decision can place the worker alongside the server or run it separately.
+
+```text
+Workspace UI      Studio UI
+      └──────┬───────┘
+       typed web client
+             │ HTTPS
+             ▼
+        Java HTTP API              Java worker
+             │                         │
+             └───────────┬─────────────┘
+                         ▼
+           Java application services
+             domain rules and policy
+                         │ interfaces owned by core
+                         ▼
+               Java provider adapters
+              ┌──────────┼───────────┐
+       platform store    │      identity, files,
+                  application   messaging and
+                   databases    external services
+```
+
+**Target for qualification at Gate C.** Use the shared Java 25 and Quarkus baseline below for the HTTP host and worker, with React and strict TypeScript for both UI entry points. Keep D-001 and D-008 open until the required evidence and approvals are recorded.
+
+| Proposed location | Responsibility | Build rule |
+|---|---|---|
+| `server/core/` | Java domain types, rules, application services, use-case interfaces and interfaces for external systems | No web framework, transport objects, SQL, drivers or UI dependencies |
+| `server/adapters/` | Platform persistence, business database providers, identity, storage and integration implementations | Implement core interfaces. Confine engine and vendor types here |
+| `server/api/` | Java endpoints, HTTP request and response types, versioned schema, authentication integration and error translation | Invoke public core use cases. No driver or concrete persistence access |
+| `server/host/` and `server/worker/` | Wire dependencies, configuration, health checks, request handling and durable work dispatch | Only these entry points select concrete adapters. Both use the same business services |
+| `ui/client/`, `ui/components/` | Generated client and transport wrapper, shared accessible controls and design tokens | Components receive display state and emit user intent. Keep network access in the client |
+| `ui/workspace/`, `ui/studio/` | Independently composed applications, navigation and per-view state | Depend on shared UI packages. No cross-application imports or direct provider access |
+
+Create these paths only when implementation begins. Use Maven dependencies and architecture tests to reject cycles, direct API-to-database calls and leakage of framework types into core. Check UI imports, regenerate the client in CI, fail on contract drift and run a compatibility test with the previous supported client. A public contract change must include a migration or versioning decision.
+
+### Shared production baseline · 1
+
+Unify, Unify Query Studio and annper share this target. Each product builds, deploys and owns its data independently. Compare the build manifests and acceptance evidence before claiming implementation parity.
+
+| Area | Common decision |
+| --- | --- |
+| Prototype preservation | Keep each original prototype and its supporting files intact as a read-only reference. Build and test production functionality independently. Exclude prototype files from production dependencies, builds and deployment. |
+| Architecture | One modular Java application per product. A headless Java core owns rules, policy and transactions. A separate Java HTTP API calls public use cases. The browser handles interaction and presentation. Only the composition root selects concrete adapters. Workers call the same use cases. |
+| Java and hosting | Java 25, Maven multi-module build, Quarkus in JVM mode, CDI for wiring, Quarkus REST with Jackson, Quarkus OIDC and SmallRye Health. Keep framework dependencies outside domain logic. |
+| Persistence | JDBC behind adapters. Use Flyway for application-owned relational schemas where supported. Keep product data, databases and migration histories independent. |
+| API and identity | Same-origin HTTPS under `/api/v1`, SmallRye OpenAPI 3.1, generated TypeScript types, scoped authorization, revision checks, idempotent commands, correlation IDs and structured problems. Use OpenID Connect with the product's approved browser session model. Use authenticated server-sent events for live job progress where required. |
+| Browser | React, strict TypeScript, Vite, React Router, Ant Design and its icons. Use Recharts for charts. RTK Query owns cacheable server metadata, Zustand owns shared transient UI state and React owns local edit buffers. Durable state belongs to Java. |
+| Client boundary | Generate types with `openapi-typescript`. Centralize Fetch and stream handling in the API client. Validate incoming payloads with Zod. Exclude tokens, credentials and business rows from shared stores, logs and persistent browser storage. |
+| Build | Maven installs pinned Node.js and npm with `frontend-maven-plugin`, runs `npm ci`, generates types, checks the contract, runs strict type checking and ESLint, tests and packages Vite assets. Ship the UI with Quarkus. No Node.js runtime in production. |
+| Verification | JUnit and Quarkus tests, real databases and protocol fixtures, Vitest, React Testing Library, Java Playwright and axe-core. Verify desktop keyboard use and 200% zoom. Use no mocking framework. Require at least 80% branch coverage separately for frontend API and state code and retain stricter existing gates. |
+
+Start qualification with Query Studio's Quarkus 4.0.1 BOM and the PeeGeeQ Cache frontend toolchain as reference points. Pin the same tested versions in each product's Maven configuration and npm lockfile. Compare resolved versions at release time. Record any exception with its reason, owner, evidence and review date. Preserve product-specific workflows, themes and provider contracts.
+
+### annper qualification
+
+Use this baseline for the Gate C implementation trial under D-001 and D-008. The trial must cover Workspace and Studio with the same components and typed client. Test the Order register and Customer records grid, accessible lookups, role changes, lost acknowledgements, concurrent edits and independent tabs against the real Java host. Demonstrate an authorized caption change without rebuilding the UI.
+
+Retain D-005 server-side OIDC sessions, HttpOnly cookies and CSRF protection. Preserve the provider-neutral boundaries in D-004 and D-013, and allow the Java worker to run independently where required. Keep the prototype and the Node/SQLite experiment isolated from production. This working plan supplies a common candidate for qualification. Only the controlled decision process can record approval or close Gate C.
+
+**First trial · 21 December 2026.** The isolated [Java API probe](../spikes/qualification/src/main/java/annper/trial/WireProbe.java)
+built offline with OpenJDK 25, Maven 3.9.11 and the Query Studio reference
+BOM, Quarkus 4.0.1. The [HTTP test](../spikes/qualification/wire.test.mjs)
+starts the packaged JVM on a loopback port, checks readiness and the OpenAPI
+3.1 contract, posts B3 order values and stops the host. It preserved the
+decimal string `9007199254740993.01` and date `2028-02-29`. Eight invalid
+inputs returned field-specific 422 responses, including a JSON number in
+place of the decimal string. This trial performs no writes and has no
+production route, authentication or data access.
+
+Use a Java 25 shell with `JAVA_HOME` set and run from the project root.
+The offline build requires a populated Maven cache. Omit `-o` on a cold cache.
+
+```powershell
+mvn -o -f spikes/qualification/pom.xml package
+node --test spikes/qualification/wire.test.mjs
+```
+
+**Next trial.** Generate TypeScript types from the running API and check
+both UI entry points with the same client and controls. The PeeGeeQ Cache
+reference pins Node 22.22.2 and npm 10.9.4, with React 18.3.1, TypeScript
+5.7.2, Vite 6.4.3 and Ant Design 5.26.5 in its lockfile. The HTTP test used
+local Node 24.11.1. The reference frontend build, keyboard and zoom review,
+identity integration, provider and platform-store conformance, recovery and
+clean-checkout build on a pinned image remain outstanding.
+
+## 2. Java core and processing
+
+Divide the core by business capability. Each module exposes named use cases and owns its rules and state transitions. Calls between modules use those interfaces. Each persistence adapter implements the transaction and concurrency guarantees its module requires.
+
+| Core module | Decisions and processing owned by Java |
+|---|---|
+| Identity and access | Resolve the current subject, session, application, roles, data scope and field permissions. Recheck access on every use case, including downloads, status reads and worker execution |
+| Studio authoring | Own drafts by application, entity and revision. Validate edits, enforce concurrency, produce differences and impact reports, and isolate preview from live data and effects |
+| Compiler and release | Resolve metadata references, check types and provider capabilities, compile immutable versioned definitions, bind review to a digest, publish atomically, schedule, withdraw and roll back |
+| Workspace runtime | Resolve an admitted version, filter the shell, navigation, commands and screen definitions for the current user, and enforce version compatibility |
+| Query and lookup | Resolve trusted parameters, enforce scope before counts and paging, execute typed filters, sorting, grouping, joins and lookups, and own cache freshness and invalidation |
+| Changes and actions | Validate business rules, order parent, child and link changes, enforce row versions, execute registered procedures and actions, control transactions and reconcile outcomes |
+| Preferences and messages | Persist revisioned layouts, filters and shortcuts, resolve message eligibility and timing, and record acknowledgements |
+| Jobs, output and integrations | Execute reports, charts, cross-tabs, exports, print preparation and approved external exchanges. Own progress, cancellation limits, secure retrieval, expiry and cleanup |
+| Audit and support | Record actor, application, version, operation, result and correlation identifiers. Provide authorized diagnostics with sensitive values removed |
+
+Keep platform configuration and application records behind separate interfaces and credentials. Qualify the platform store independently of each application provider. Start with one write target per operation. Block definitions requiring dual writes until the scope and recovery mechanism for that provider pair are approved and proven under D-021.
+
+Application roles and users travel with each published application (D-022). Fixed Studio grants follow a separate second-person approval process (D-023). Studio access alone confers no business data access. At scheduled activation, recheck the candidate digest, active base version, approvals and current eligibility. A conditional update must allow only one worker to activate the candidate and record the release.
+
+## 3. Java API and transaction contract
+
+The API terminates the browser protocol, checks session and request integrity, validates payload shape and size, translates requests to typed Java commands and maps results to safe responses. The core makes the authorization and business decisions even when invoked by a worker. For example, the API maps an order save to a change command. The change service decides whether the editor can change that order and whether the whole batch can commit.
+
+Use OpenID Connect code flow with PKCE, server-side sessions shared across instances, secure HttpOnly cookies, CSRF protection and explicit sign-out. Keep identity tokens and credentials out of browser scripts. Derive the actor and protected region from trusted server state. Reject supplied policy overrides, SQL, executable metadata and unregistered action names.
+
+| Candidate operations under `/api/v1` | Client contract |
+|---|---|
+| `GET /session`, `POST /session/application` | Establish authorized application context, capabilities and locale |
+| `GET /applications/{id}/shell`, `GET /screens/{id}` | Return only authorized definitions with a version digest. Reauthorize before private cache reuse or HTTP 304 |
+| `POST /datasets/{id}/query` | Accept bounded typed criteria and continuation. Return permitted columns, rows, stable keys and versions |
+| `POST /datasets/{id}/validate`, `POST /datasets/{id}/changes` | Separate preflight from execution. Return per-row results, validation problems, conflicts and authoritative values |
+| `POST /actions/{id}/executions`, `GET /jobs/{id}`, `POST /jobs/{id}/cancel` | Execute registered actions, expose progress and request cancellation within safe boundaries |
+| `GET /operations`, `GET /operations/{id}`, `POST /operations/status` | Discover recent work or look up an outcome by ID or original key. All three are read-only |
+| `POST /admin/metadata/drafts`, `POST /admin/metadata/versions/{id}/publish` | Submit revisioned drafts and activate reviewed versions. Provide distinct preview, review, scheduling, rollback and grant operations |
+
+Version the API and definition independently. Carry application, screen, definition digest and correlation ID where applicable. Encode large integers and exact decimals losslessly, distinguish calendar dates from instants, and preserve absent, null, false, zero and empty text. Return stable error codes, field paths, safe explanations and retry guidance. Never expose hidden values through conflicts, counts, logs or errors.
+
+### Save and recover an interrupted request
+
+1. Workspace freezes the submitted values, original row versions, row tokens and one idempotency key for that intent. It keeps subsequent edits separate.
+2. Java authorizes the request and reserves a durable operation ID against the subject, application, operation scope, key and normalized input digest. A duplicate returns the existing operation. Reuse with different input fails.
+3. The core rejects repeated targets before execution. The adapter applies the ordered changes with scope and version checks, verifies exact affected counts and commits the business changes, outcome evidence and durable effect records together. Prove an equivalent transaction-linked recovery strategy for providers that require one.
+4. Return `committed`, `rejected`, `conflict`, `failed`, `inProgress` or `unknown` separately from effect delivery. A lost acknowledgement remains unresolved until provider evidence establishes the result. A Java worker reconciles it and delivers pending effects with deduplication.
+5. After reconnect or sign-in, Workspace retrieves authorized status with the original key or operation ID. Polling cannot execute a change. Disable resubmission while uncertain, preserve unsaved work and provide the correlation ID for support.
+
+## 4. Production user interface
+
+Use one design system with two distinct workspaces. UI code owns interaction, rendering, accessibility and unsaved input. It may flag input problems immediately. Java validates every submitted value and computes every business result. Production builds exclude sample identities, embedded records, simulated services and browser-driven publication.
+
+| Surface | Required experience |
+|---|---|
+| Workspace | Authorized deep links, keyboard navigation, independent tabs and detached views, grids, typed forms, scoped lookups, search, commands, conflict review and recent operations |
+| Studio | Visible application and revision, catalogue, inspector, undo and redo, path-specific validation, isolated preview, version comparison, review, release history and rollback |
+| Shared controls | Consistent typography, density, spacing, focus and contrast. Support light, dark and forced colors, reduced motion, localization, zoom and compact navigation |
+| Failure and recovery | Distinct loading, empty, no matches, forbidden, stale, offline, conflict and unknown-outcome states. Explain the safe next action, preserve valid edits and restore focus |
+
+Key each view by application, definition and instance. Cancel superseded reads and check the response generation **before** changing state, focus, messages or display. Guard preference responses by revision. Clear private data on identity or application changes. On publication, check compatibility and guide users through any required reload without silently abandoning drafts. Keep the first release online-only.
+
+## 5. Implementation sequence
+
+The milestones below use the existing A–F gates. D1–D9 are delivery packages. Hyphenated IDs such as D-008 are architecture decisions.
+
+| Order and owner | Work and dependency | Evidence required to advance |
+|---|---|---|
+| A · Legacy technical and test owners | Verify the read-only reference inventory and component lineage. Resolve D-009 | [A1 comparison passed](#a1-reference-verification). A2 complete with ADR-009 approved and Gate A passed on 21 December 2026 |
+| B · Product and database owners | Confirm Operations Hub behavior, owner, scope, catalogue and fixtures | Gate B passed on 21 December 2026 with B1–B3 complete |
+| C · Technical, UI, security and operations owners | After B, qualify the proposed Java stack, UI controls, API encoding, first engine and provider. Exercise real identity, concurrent updates and lost acknowledgements | Reproducible qualification build, CI, least-privilege environment, versioned contracts and recorded decisions or permitted safe deferrals under design §35 |
+| D1 · Platform | After C, establish production packages, migrations, CI, deployment, telemetry and recovery checks | Clean checkout deploys. Complete the implementation-readiness review before D2 and D3 |
+| D2 and D3 · Security, metadata and database | In parallel after D1, implement session and policy services, provider catalogue, compiler and store | Revocation works across hosts. Identical inputs yield identical digests. Invalid definitions fail with precise paths |
+| D4 · Studio | After D2 and D3, deliver the Java authoring and release services, API and editors together | Publish both screens and their lookups from an empty application list. Race two releases and verify one activation |
+| D5 · Workspace | After D4, deliver the authorized shell, definitions, data and lookup services, API, grid and form | Separate sessions see the correct rows and fields. A caption change appears from a newly published definition |
+| D6 and D7 · Database and operations | After D5, implement transactional changes, then operation discovery, reconciliation and durable effects | Insert, update and logically delete. Drop a reply, restart, sign in again and establish exactly one change |
+| D8 and D9 · UI, test and operations | Complete the workflows after D5–D7, then deploy the same artifacts to test | Keyboard, speech, compact layout, security, performance, recovery and rollback evidence passes Gate D |
+| E · Capability owners | Expand the proven path across the approved catalogue | Each capability passes core, API, provider and browser acceptance before release |
+| F · Operations and release owners | Rehearse restoration, decide environment promotion and user scope under D-024, approve and deploy immutable artifacts | Signed release record, observed service levels, support ownership and exercised rollback |
+
+### Gate D demonstration
+
+Start with empty platform storage and a seeded business database. Author both screens, customer, product and employee lookups, and the region, segment and order status lists. Publish with distinct identities. In a separate Workspace session, filter scoped orders, select a customer and save an order. Verify the generated key and audit stamp. Try to read customer credit as a restricted reader and access a second application without permission, including through conditional requests. Verify the server withholds both.
+
+Edit the same customer in two sessions. Resolve a stale version explicitly. Drop the successful save response, restart the service and recover its result. Publish a caption change with all browsers closed at the scheduled time. Reopen Workspace, verify the version, then roll the configuration back. Confirm that committed customer data and operation history survive.
+
+### Gate E expansion
+
+Use the [journey mapping](reviews/2026-12-20-modularity/baseline.md) to select regression cases for each package.
+
+| Package | Owner and scope | Acceptance evidence |
+|---|---|---|
+| E1 | Technical and UI leads · typed data, formatting (D-018), joins and refresh | Exercise duplicates, reordered rows and changed cells with two source types |
+| E2 | Database owner · editing variants, relationships and qualified writes | Prove key generation, ordering and recovery for each admitted write path |
+| E3 | Technical and product leads · Studio editors and governance | Block stale drafts and revoked approvals at activation |
+| E4 | Security and UI leads · application switching, permissions, preferences and messages | Verify isolation, session termination, all six message types and failed log destinations |
+| E5 | UI and database leads · screen renderers and controls | Exercise the nine sample screens across seven families and approved controls absent from the sample |
+| E6 | Database and technical leads · registered actions, procedures and durable jobs | Test duplicate requests, progress, cancellation and recovery |
+| E7 | Operations and UI leads · reports, charts, cross-tabs, printing and exports | Inspect workbook cells and types, rendered output and download revocation |
+| E8 | Integration owner · approved XML and extension adapters (D-019) | Exercise serialization, transport, parsing, failure isolation and cleanup |
+| E9 | Database and test owners · further providers and a second platform-store engine | Run the same conformance suite and trace each catalogue item to a test or scope decision |
+
+Keep PLM, aggregation and specialist limit processing outside scope under D-020.
+
+## 6. Acceptance and production readiness
+
+Carry forward the [M01–M15 scenarios](IMPLEMENTATION_PLAN.md#ui-acceptance-register), [source review](reviews/2026-12-20-modularity/index.md) and [experiment results](reviews/2026-12-20-modularity/spike.md) as test inputs. Keep the prototype and Node/SQLite experiment isolated. Their passing tests establish reference behavior only. Reproduce all eight findings against the delivered layers.
+
+| Regression | Required production test |
+|---|---|
+| Duplicate deletion | Submit the same key twice. Reject the batch and compare every row before and after |
+| Shared screen state | Submit from tab A, edit the same screen in B and complete A. Only A's frozen values commit |
+| Late refresh | Reverse two responses and repaint. Only the current result affects stored state and display |
+| Status polling executes work | Poll an unresolved operation repeatedly with reconciliation paused. Business rows, receipts and effects stay unchanged |
+| Duplicate action | Submit the same key concurrently. Observe one operation ID and one execution. Change the payload and verify rejection |
+| Preference race | Fail an older save after a newer success. The newer revision survives a reload |
+| Lossy conversion | Round-trip false, null, absent, zero, empty text, exact decimals and `9007199254740993` through browser, API and provider |
+| Browser-dependent release | Close every browser and race two workers at the due time. Verify one activation. Repeat with revoked approval and verify none |
+
+Test Java rules directly, run HTTP contract tests against a running host and exercise real database transactions with failure injection. Use protocol fixtures for external serialization, transport, parsing, errors and cleanup. Qualify live providers wherever compatibility depends on the product. Run browser journeys with separate authenticated users and the deployed API. Attach results to the applicable FR, NFR and WDES acceptance IDs.
+
+| Release evidence | Pass condition under the specified workload and display profiles |
+|---|---|
+| Interaction and scale | Read p95 ≤2 s and p99 ≤5 s. Change p95 ≤2 s. First usable screen ≤3 s after a successful response. Input remains responsive during work over 500 ms. Under concurrency, fewer than 1% unexpected failures and zero data leakage |
+| Accessibility and layout | Keyboard and manual screen-reader review, visible focus, localized feedback, zoom and compact layouts. No unreachable controls or critical/serious WCAG 2.2 AA-equivalent findings |
+| Reliability and output | Zero partial atomic commits. No sustained resource growth over 1,000 failure and cancellation cycles. Large export ≤60 s with at most 1 GB additional memory under the provisional limit |
+| Security and operations | Independent penetration test has no open high or critical findings. Trace a request through the operation, provider and worker. Alert on stuck outcomes, failed effects and delayed releases |
+| Recovery and service | Host restart ≤5 minutes. Demonstrate platform restore within 4 hours with ≤15 minutes of data loss. Apply approved application database objectives separately. Report monthly availability against 99.9% excluding approved maintenance |
+
+Rehearse configuration rollback separately from software rollback. Retain compatible schemas and operation records across deployments. Stop new work on incompatible versions, drain or safely reclaim worker jobs, restore the previous compatible build and verify outstanding operations before reopening writes. Never replay uncertain changes as part of rollback.
+
+## 7. Decisions and immediate next step
+
+**B1 complete · 21 December 2026.** The [source findings and acceptance cases](controlled/annper-functional-specification.md#332-phase-1-behavior-review-and-acceptance-cases) cover all 18 requirements. Source review resolved 15. Mark Raysmith approved the remaining three under [D-025](controlled/annper-architecture-decisions.md#adr-010--phase-1-behavior-decisions) as Product/domain owner. The production tests remain to be implemented.
+
+| Decision | Approved behavior | Consequence to test |
+|---|---|---|
+| FR-JOIN-006 · Multiple child matches | Require an explicit policy to reject duplicates, select the first by a stable total order or expand within declared limits. Keep cache refresh separate. | Reordering two matching children must give the same result. Reject a first-match policy without a unique tie-breaker and fail expansion beyond the bound. |
+| FR-EXCEL-002 · Detail export | Use the active authorized dataset. Require an explicit report for tree output and use transformed rows for reports. | With order A selected, exporting its lines must not export all orders or lines belonging to order B. |
+| FR-CMD-006 · Host configuration | Resolve approved deployment overrides first, environment settings second and administrative defaults last. Enforce mandatory security controls throughout and keep secrets server-side. | Supply three distinct values. Remove the winner twice and check each fallback. Browser inputs cannot change host settings. |
+
+**B2 complete · 21 December 2026.** [ADR-011](controlled/annper-architecture-decisions.md#adr-011--operations-hub-scope) records Mark Raysmith’s approval of the [Operations Hub scope](#b2-operations-hub-scope), ownership, single business write target per mutation and exclusion of legacy helpers from the slice.
+
+**B3 complete · 21 December 2026.** Mark Raysmith approved the [B3 catalogue](#b3-acceptance-catalogue), all 14 acceptance scenarios and `ops-b3.1` fixtures. [Gate B passed](controlled/annper-migration-master.md#gate-b--behavior-decided). Continue [Phase 2 qualification](#annper-qualification), review overdue risks with their owners and settle D-010 before physical database design.
+
+At Gate C, record the Java toolchain (D-008), UI framework and design system (D-001), first application provider (D-004) and first platform engine (D-013). Verify the approved interactive identity model (D-005). Record decisions or permitted safe defaults for transport, hosting, encoding, infrastructure, publication approval and connectivity (D-002, D-003, D-007, D-014–D-016). Production scaffolding follows Gate C.
+
+This plan applies the [functional specification](controlled/annper-functional-specification.md), [web system design](controlled/annper-modern-web-system-design.md), [architecture decisions](controlled/annper-architecture-decisions.md) and [migration gates](controlled/annper-migration-master.md) to the requested three-layer architecture. The [first slice backlog](IMPLEMENTATION_PLAN.md#operations-hub-backlog) details D1–D9. This plan changes no controlled decision or approval status.
+
+### A1 reference verification
+
+**21 December 2026 · Read-only comparison by Codex · [Gate A passed](controlled/annper-migration-master.md#gate-a--reference-baseline-trustworthy)**
+
+The two [reviewed source trees](controlled/annper-migration-master.md#91-evidence-root) matched the [inventory](../baseline/legacy-file-inventory.csv) and [checksum list](../baseline/legacy-source.sha256). No legacy code was built or run. The committed baseline was left intact.
+
+| Check | Observed result |
+|---|---|
+| Files | 220 of 220 core and 80 of 80 GUI files matched by relative path, extension, size and SHA-256. No missing or extra files under the baseline generator's selection rules |
+| Reconstructed manifest | `fc29779b9588a41cb9da10c486f1f0b35ca2108baf50fb8892086587ee320027` matched the recorded identity |
+| Specification references | 93 exact source references checked, zero missing paths or invalid line ranges |
+| Catalogue | All 16 project manifests and 18 dependency families are represented in the [component and dependency register](controlled/annper-migration-master.md#10-reference-catalog-pointers) and functional specification §§37–38. D-011 remains approved. Document control §7 names all eight owners |
+
+**Project selection.** The approved primary GUI, client, server, controls and interfaces projects resolve all 28, 22, 20, 15 and 9 source members respectively. The two nested client variants have 11 unresolved member links in the standard project and 10 in the older build. This supports excluding both copies. The standard GUI uses `ERR_ON = 0`, while the standard client and both server projects use `ERR_ON = -1`.
+
+| ADR-009 review point | Source evidence and consequence |
+|---|---|
+| Dynamic parameters | At line 1104 of `CAppServer.cls`, the shared copy projects the sequence with the set ID. The server copy places the sequence in the table list. Use the shared projection for DEF-018 characterization |
+| Inactive connection | The server's `CDB.cls` line 489 guards helper creation at 491. The shared branch lacks that guard. Verify no session starts for an inactive connection |
+| Service result | Server `CDB.cls` stops at 1452 and ends the function at 1548 without assigning the result of the call at 1546. The shared assignment at 1527 remains a repair candidate pending D-019 and integration evidence |
+| Startup | `MainWindow.frm` line 880 passes an argument. The backup helper at line 537 takes none. Leave command precedence for Gate B |
+| Display options | `modMainGUITemplate.bas` lines 21 and 23 define separate positions 7 and 9. `frmGDGeneric.frm` uses them separately at 4207, 6416 and 6498. Cover all four combinations under FR-TOOL-007 and FR-GRID-009 |
+
+To repeat the check, set `LEGACY_SOURCE_ROOT` to the reviewed core directory and run both commands from the repository root. Require `SourceReferenceCheck` to report `run`. A source difference reopens the affected selection for review.
+
+```powershell
+pwsh -NoProfile -File scripts/documentation/Test-LegacyBaseline.ps1
+pwsh -NoProfile -File scripts/documentation/Test-Documentation.ps1
+```
+
+## Operations Hub backlog
+
+**User outcome.** A configurator publishes two screens. An authorized editor opens **Daily work → Order register**, chooses a customer, saves an order and sees the server key and audit stamp. A customer edit survives a concurrent update and an interrupted reply. A reader sees only permitted fields. Support can determine the actual result of a save after a restart.
+
+Use this backlog to prepare scope and fixtures in Phase 1. Establish the production foundation after Gate C. Before D2 and D3, complete the design §35 review and obtain product, security, database, UI/workflow, operations and test owner acceptance. Work IDs such as D1 below are local to this plan. Hyphenated IDs such as D-001 refer to the controlled decision register.
+
+### B2 Operations Hub scope
+
+**21 December 2026 · Approved under ADR-011.** The [owner register](controlled/annper-document-control.md#7-approval-record)
+names Mark Raysmith for product, database and migration responsibilities.
+The sample's application label and draft author are illustrative. They confer
+no production ownership or access.
+
+| Decision | Approved boundary | Accountable role |
+|---|---|---|
+| First application | Mark Raysmith owns Operations Hub (`ops`) in the Business Operations group. The initial Workspace route is Daily work → Order register. Customer records is the second screen and the order customer picker can open it. Studio authors, reviews, publishes and rolls back this application. | Product/domain owner |
+| Isolation | Use Risk & Controls (`risk`) only as a separately permissioned test application. Omit its routes, actions, connections, users and data from the production package. | Product/domain owner |
+| D-021 | Operations Hub permits a single business write target per mutation on `ops-db`. No dual-source definitions. Require a separate scope decision and qualified atomic recovery before any later application uses dual writes. | Product/domain, database and migration owners |
+| D-019 | Admit no legacy helper contracts for the two-screen slice. Keep platform-wide extension decisions open for later use cases. | Migration technical lead |
+
+**Dependency review.** The two screen bindings in the [reference metadata](../prototype/config/studio-metadata.js)
+lead to four DataClasses and six value lists. Only orders and customers allow
+mutations. A DataClass and a value list can share a name. Resolve references by
+kind and ID so the static region list cannot pull in the regional hierarchy.
+
+| Entry point | Required reads and bindings | Permitted business writes |
+|---|---|---|
+| Order register | `orders-view`, customer and product lookups, `regions` and `order-status` lists | Insert, update and logically delete through `orders-table` |
+| Customer records | `customers-query`, employee lookup, `regions` and `segments` lists | Insert, update and logically delete through `customers-table` |
+| Lookup controls | The `customers`, `products` and `employees` lists resolve to their authorized query projections. Products and employees use `products-view` and `employees-view`. | None through lookup endpoints. Editing a customer requires a separate authorized customer change. |
+
+Keep the other five sample Operations Hub screens out of the first slice.
+Author editor and reader grants only for orders and customers. Apply region
+scope to orders and suppress customer credit for readers in every projection.
+The approved slice defers the optional `order-export` report and printing to E7.
+Omit their commands and reject direct requests in the first slice.
+
+**Transaction boundary.** A single business target still requires atomic
+version checks, generated keys, logical deletion, outcome evidence and durable
+effect recording. The platform store holds configuration and sessions.
+Its operation record alone cannot prove an application commit. Test recovery
+against the selected business provider under WDES-020 and WDES-021.
+
+**Extension review.** The [four legacy contracts](controlled/annper-functional-specification.md#24-external-extension-contracts)
+have no required caller in this slice. Java handles validation and typed field
+bindings. The customer read procedure is a registered provider operation.
+Neither it nor the lookups require a function helper, validation helper,
+Simple Service or database helper. Reject undeclared helper references during
+compilation. Provider selection, physical schema and access credentials remain
+separate decisions under D-004 and D-010.
+
+| B3 fixture scenario | Required observation |
+|---|---|
+| Scope and isolation · AT-WDES-023, AT-WDES-027 | Publish the two screens. Verify excluded routes and lookups are inaccessible by direct request. Change the test application's roles and verify Operations Hub data, digest and grants remain unchanged. |
+| Write admission · AT-FR-DC-004, AT-WDES-024 | Attempt a second write target or dual-write flag. Reject the candidate before activation or mutation. Verify zero provider writes and an unchanged active digest. |
+| Extension admission · AT-WDES-004 | Supply one unsupported reference for each helper family. Reject each at its definition path without invoking it. Verify the approved customer query still compiles. |
+| Least privilege · AT-FR-ACC-008 | A reader cannot write or obtain credit through a picker, output or cached result. An authorized editor can save a scoped order. Neither role can write products or employees. |
+
+### B3 acceptance catalogue
+
+**Approved by Mark Raysmith · 21 December 2026 · `ops-b3.1`.**
+The [versioned fixture](../tests/fixtures/operations-hub.mjs) defines the
+screen fields, logical bindings, lists, commands, role grants, synthetic
+subjects, records and expected observations for the 14 cases below. Run
+`node --test tests/contracts/Test-OperationsHub.mjs` from the repository root.
+The [checks](../tests/contracts/Test-OperationsHub.mjs) verify fixture
+consistency and links to controlled acceptance IDs. Browser, API, identity and
+provider behavior must be demonstrated in Phase 3.
+
+| Subject or role | Allowed observations and operations | Limit |
+|---|---|---|
+| Editors `east` and `west` | Read and change EU orders and maintain customers, including credit. Use independent sessions to edit the same record. | No changes to orders outside the subject's scope or to products and employees |
+| Readers `visitor` and `observer` | Read UK and EU orders respectively. Browse customers and use permitted lookups. | Omit credit from all results. Deny create, update and delete. Use `observer` to test cache separation from the EU editors |
+| Inactive, roleless, unknown or Risk-only subject | No Operations Hub business response | Deny shell, route, direct data access, changes and cached revalidation |
+| Studio-only identities | Two platform administrators manage grants with second-person review. The registrar binds objects, security assigns users, the maker edits and publishes, the checker reviews, and support reads redacted diagnostics. | No inherited business access. The maker cannot approve their own change. D-015 sets the production review model |
+
+**Navigation and data rules.** Under `business-operations/ops`, Daily work
+opens the orders grid by default and links to the customer form. The customer
+picker requests only ID and display name. Exclude inactive customers from new
+choices while preserving the existing C43 binding on O52. Only the customer
+form may change a customer. Products and employees supply read-only lookups.
+
+Use the fixture field IDs as logical column names unless a mapping is supplied.
+Generated fields and audit values are read-only. Editors may set other fields
+subject to field rules and server scope. Reject blank required text after
+trimming, unknown codes, invalid email syntax, invalid dates and unmapped keys.
+Apply the declared defaults on creation. Leave other fields unset until
+entered. Optional empty values become null. Preserve false and zero. Validate
+both money fields as nonnegative exact decimals with up to 17 integer digits
+and two fractional digits. Reject excess precision. Render GBP in en-GB,
+dates as day/month/year and instants in the user's zone.
+
+Combine the six optional order criteria with AND. Apply exact codes and
+customer ID, inclusive lower date, exclusion of cancelled orders and
+case-insensitive text search over order ID and customer name. The customer
+procedure is read-only with no application parameters. Enforce projection
+and row policy before paging, including in lookups. Use ID as the ordering
+tie-breaker. Exclude logically deleted rows. A write increments the version
+and invalidates dependent lists, including order customer labels. Reject
+customer deletion while live orders reference the customer.
+
+**Messages and administration.** Exercise a scoped notice with required
+acknowledgement, a generic notification, customer dataset invalidation,
+order screen refresh, polling interval change and session termination.
+Send a future notification and a repeated delivery ID. Observe no early or
+duplicate delivery. Preserve dirty edits on refresh and clear protected
+state on termination. Use cases 01–05 for Studio grants, authoring, review,
+publication and rollback. The fixture declares no action procedures or
+enabled reports. The customer query is a data read.
+
+The reference versions are Operations Hub `ops` 2026.09.2 and Risk & Controls `risk` 2026.08.3. Observe their behavior and author independent synthetic identities, data and definitions for production tests. Do not import or package prototype fixtures. The production compiler issues the actual definition digest.
+
+| Review input | Extract and reconcile |
+|---|---|
+| [Studio metadata](../prototype/config/studio-metadata.js) | Application version line, entity IDs, bindings, parameter types, data access, commands, lists, roles, users and report references |
+| [Studio fixtures](../prototype/config/studio-fixtures.js) | Example object catalogue, preview datasets, warning rules and grant scenarios. Qualify real provider capabilities separately. |
+| [Workspace sample](../prototype/config/workspace-sample.js) | Routes, displayed values, input constraints, scoped rows, lookups, navigation, messages and expected effects |
+| [Mockup tests](../tests/contracts/Test-Mockups.cjs) and [journeys](../tests/browser/journeys) | Reuse observable expectations. Replace extracted functions and simulated service events with production APIs, concurrent sessions and controlled integration failures. |
+
+### Data and UI contracts
+
+| Entity | Approved logical input | Production proof |
+|---|---|---|
+| `orders` | Logical connection `ops-db`, view `orders-view`, target `orders-table`, key `id`, version `version`. Scope `user_region` from the trusted session. Bind optional status and search text. | Page and sort deterministically with a stable key. Apply scope before filtering, counting and paging. Reject an attempt to move a row outside scope. |
+| `customers` | `customers-query` procedure, `customers-table` target, same key/version conventions. Account manager uses `employees`. | Return authorized fields only. Keep identifiers distinct from captions. A renamed customer appears on affected order rows after invalidation. |
+| Shared read dependencies | `products-view`, `employees-view` and customer lookup. Coded lists `regions`, `segments`, `order-status`. | Recheck lookup authorization, preserve inactive existing values when required, distinguish an empty result from a failed request. |
+| Shared write contract | Sample single target, server-generated key, `updated_at` and `updated_by`, logical delete through `deleted_at`. | Prove generated keys, audit values and row counts in the real store. Remove logically deleted rows from subsequent reads and preserve required history. |
+| Order register | Read-only ID and updated time. Required customer, region, product, order date, amount, status and owner. Customer picker and browse subscreen. | Preserve date-only `orderDate → order_date`, instant `updatedAt → updated_at` and lossless currency. Check zero, negative and empty amount separately. |
+| Customer records | Read-only ID. Required name, segment, region, email, credit limit and account manager. Telephone, active flag, notes and guidance. | Bind `creditLimit → credit_limit` and `accountManager → account_manager`. Confirm sample name/notes limits of 80/400, email rule, nonnegative credit and empty versus zero. |
+| Commands and filters | Orders use New, Edit, Save, Delete, Refresh, Filter, Search, GroupBy and Detach. Customers use Previous, Next, New, Save, Delete, Refresh and Detach. | Use stable command keys. Test text, status, region, customer, lower date bound and hide-cancelled criteria. Keep protected scope independent of every visible filter. |
+
+### UI construction and review
+
+Build these components in the D-001 spike and carry the selected approach into D4, D5 and D8. Use the [Workspace journeys](../tests/browser/journeys/20-workspace-orders.cjs), [Studio authoring journeys](../tests/browser/journeys/85-studio-authoring.cjs) and [compact regression cases](../tests/browser/journeys/95-usability.cjs) to review each change with the UI owner.
+
+| Build in order | Mockup details to retain | Review against the running implementation |
+|---|---|---|
+| Shared controls | Define type, spacing, colors, density, icons and focus styles for light, dark and forced colors. Share buttons, fields, lookups, menus, dialogs, banners and status announcements. | Inspect normal, focused, disabled, read-only, invalid, busy and empty states. Check names against visible words, reduced motion and keyboard alternatives to dragging. |
+| Studio workbench | Keep application, version, editing state and labelled Publish visible. Use the wide list, preview and inspector panes. At ≤1100 CSS px offer List, Preview and Edit. At ≤760 px use modal navigation. | At 390, 683 and 960 px, select a screen and focus its caption, edit, undo, redo, preview and return to the selected item. Traverse the drawer both ways. Dismiss to its opener or select a page and focus its heading. |
+| Workspace shell | Skip link, header, global commands, two-level navigation, personal shortcuts, keyboard-resizable splitter, keyed tabs, contextual dialogs and live status. Use a drawer on narrow displays. | Open a permitted deep link, move a shortcut and resize the splitter. Verify server preference persistence across sessions and undo a failed preference update. Protect dirty tabs during navigation, detachment, sign-out and version changes. |
+| Compact grid | At height ≤650 or width ≤760 CSS px, collapse summary cards and move secondary commands under More. Keep the row key visible when scrolling and applied criteria removable when collapsed. | At 911×512, 960×540 and 683×384 check the first complete order, scroll to Owner, skip to the first selector, sort, clear no matches and verify count announcement and focus. |
+| Record form and picker | Render by group and order with one-column reflow. Connect help and field problems to controls. Offer a named picker and Enter, retain the key separately from the caption. | Navigate and correct errors by keyboard. Escape returns focus without changing the value. Verify Save, Discard and Cancel and prevent a stale lookup response from replacing a later result. |
+
+Keep route-safe state in URLs, unsaved edits in the screen instance and saved layouts, filters and shortcuts in the Preference service. Give each instance its own cancellation scope. Discard superseded read responses, coalesce overlapping refreshes and allow only one save in flight per change set. Compare screenshots and keyboard paths on both sides of each breakpoint as well as the full release display matrix.
+
+### Approved B3 decisions
+
+1. **Scope and cache.** Bind `user_region` exclusively from the authenticated application's `session.region`. Reject missing scope. A visible region filter can narrow that scope only. For every cached result bind subject, application, definition digest, current policy revision, field permissions, row scope, parameters, paging, sort and locale. Invalidate on relevant writes, policy changes and publication. Reauthorize conditional requests. Apply design §14.7.
+2. **Data semantics.** Use the logical types below for fixtures. Set physical types, version generation and database constraints under D-010. Use 50-row pages and the catalogue cache durations as test inputs. Verify each with the selected provider before publication.
+3. **Output.** The approved slice has no enabled reports, exports, print commands or registered actions. Test direct refusals. Qualify workbook, printing, retention and the 100,000-row export profile separately in E7.
+4. **Approvals.** The demo's Product, Security and Test reviews illustrate the workflow. Configure the approved D-015 rules and independent identities for production. Keep the D-023 two-person Studio grant procedure separate.
+
+### 2. Ordered delivery backlog
+
+The first three packages establish a working foundation. Once D1 is complete the team can develop D2 and D3 together. D4 brings them together in one published application. Deliver a usable secured read before enabling writes. Design the transaction and recovery proof with the provider spike and ship D6 and D7 together.
+
+| ID and lead | Depends on | Deliverable | Demonstration and trace |
+|---|---|---|---|
+| D1 · Technical and operations | Gate C | Carry the pinned build and versioned contracts into production packages and CI. Provision isolated integration resources with separate platform and business schemas. | Build and deploy from clean checkout. Reject invalid settings and unqualified engines. Run upgrade, downgrade/recovery and store conformance. Complete the readiness review. NFR-BUILD-001, WDES-018, 025. |
+| D2 · Security | D1 | Host OIDC code flow with PKCE, shared server sessions, protected cookie, CSRF, expiry, session termination, policy evaluation and Studio bootstrap. Model threats across browser, host, provider and support access. | No token available to browser script. A revoked session fails on the next request on another instance. A Studio grant cannot open business data. WDES-003, 017, 026–028. |
+| D3 · Metadata and database | D1 | Implement logical store operations and provider catalogue. Parse drafts without executing them, resolve references, validate typed inputs and capabilities, compile immutable bundles and compatibility data. | Identical inputs produce the same digest. Invalid references, unknown options, unsafe substitutions and ambiguous security fail with precise paths. WDES-001, 004, 024–025. |
+| D4 · Studio and product | D2, D3 | Author the catalogue with separated responsibilities. Add bounded preview, compare, impact, review, audit, atomic publish, rollback and withdrawal. | Publish from an empty application list. Two competing revisions cannot both activate. Verify the active digest in a separate Workspace session. WDES-007, 019, 022, 027–028. |
+| D5 · Workspace and query | D4 | Load authorized shell, routes, definitions, preferences and scoped data. Render grid and form, lookup, commands, dialogs, loading, empty, retry and refused states. Implement bounded cache, forced refresh and conditional responses. | Two users see the correct data and controls. A cached response or 304 cannot bypass access. Render a caption change without a client release. WDES-002, 006, 008, 013, 016, 023. |
+| D6 · Change service and provider | D5 | Validate on the server, reserve operation identity, check authoritative versions and exact affected counts, transact changes, record outcomes and durable effects. | Exercise insert, update and logical delete through the browser. Prove rollback, row scope and deduplication in the provider. WDES-005, 011, 020–021. |
+| D7 · Workspace and operations | D6 | Implement conflict review, status-only reconciliation, authorized recent operations, durable effect delivery, recovery and support diagnostics. | Drop replies, restart services, reopen the browser and resolve the same operation. Confirm exactly one business change. WDES-012, 017, 020–022. |
+| D8 · UI/workflow and test | D5–D7 | Complete keyboard, compact layout, zoom, localized feedback, tab/window handling, interruption, preference and message workflows. | Review first and returning sessions, manual speech, visual evidence and cross-window recovery. AT-FR-ACC-004, 005, 010, 011, 018 and AT-NFR-ACC-001. |
+| D9 · Test and operations | D1–D8 | Deploy the same artifacts to test, measure the change profile, exercise rollback, collect traces and demonstrate runbooks. | Present test results, failures, recovery times, access checks and owner decisions against master §5 Gate D. WDES-010, 012, 018 and AT-NFR-PERF-003. |
+
+### 3. Executable acceptance cases to implement
+
+Use separate test identities, a real provider, an isolated identity environment and disposable data. Run each case with a known initial application digest. Record the resulting operation IDs, audit entries, provider state and browser observations as applicable. Reset between independent cases and preserve state within returning journeys.
+
+### Author, publish and consume
+
+| Case | Exercise | Required observation |
+|---|---|---|
+| 01 · Studio grants · AT-WDES-028 | Configure at least two bootstrap administrators. Propose a grant for a third person. Try self-approval, approve independently and then revoke. | Pending grants confer nothing. Revocation takes effect on the next request. Enforce the two-administrator floor. No application draft or digest changes. |
+| 02 · Draft boundary · AT-WDES-004, AT-WDES-019 | Configurator creates `ops`. Database owner registers `ops-db` and approved objects. Security administrator sets roles and synthetic users. Submit a bad binding, duplicate code and cross-application role. | Validation identifies each path without executing a submitted definition. Runtime cannot use the draft. A separate authorized preview reaches only the isolated preview environment. |
+| 03 · Review · AT-WDES-007, AT-WDES-019 | Correct the draft, inspect impact and comparison, resolve warnings, record independent reasons and revalidate. Repeat after edit/undo and after revoking and reissuing a reviewer's grant. | Identical eligible validation retains original approvals. Edits and lost eligibility invalidate the affected reviews. Missing reason links to the correct input. Cancel leaves the active version unchanged. |
+| 04 · Publication · AT-WDES-022, AT-WDES-027 | Confirm environment, application, version, scope, digest and reason. Publish. Rename Order register in a second draft, preview and republish while another user has a dirty form. | New screens use the new caption and digest. Compatible edits survive. An incompatible edit needs explicit revalidation or discard. A second application's digest, permissions and data remain unchanged. |
+| 05 · Withdrawal · AT-WDES-022 | Roll back while a request is admitted, a publication is queued and a form is open. | Known-good configuration and access return together. Block new work against the withdrawn version. Report the admitted transaction accurately, retain status lookup and recheck publication eligibility. Audit the boundary. |
+
+### Read, edit and recover
+
+| Case | Exercise | Required observation |
+|---|---|---|
+| 06 · Identity · AT-FR-ACC-002, AT-WDES-026 | Sign in as an active editor, reader, absent subject, inactive subject and subject with no active role. Sign out or revoke during use. | Only eligible users start. Record login/logout separately from definitions. Clear sensitive client state and close message channels. A new sign-in can recover authorized unresolved operations. |
+| 07 · Authorization · AT-FR-ACC-008, AT-WDES-023 | Use an EU editor and UK reader. Try a restricted order ID, direct change, hidden field, removed command, stale policy and another user's conditional request. | Editor receives O51 and O52, excluding UK order O53 and deleted order O54. Reader receives no credit limit in records, responses or lookup projections. No unauthorized execution or confirming 304. Exercise combinations and screen overrides. |
+| 08 · Orders · AT-FR-ACC-005, AT-FR-ACC-010, AT-FR-ACC-012 | Check O51 shows Harbour Mill and £1,420.05 under en-GB. Filter Confirmed, save, collapse, clear zero matches and remove a saved field in a later publication. | O52 remains for Confirmed. Clearing returns both scoped rows and focus. Stale settings are reported. Check cached read, expiry, forced refresh and invalidation without losing a draft. |
+| 09 · CRUD · AT-FR-ACC-011, AT-FR-DML-006 | Add, edit and delete temporary orders and customers. Cancel deletion first. Test zero, one, multiple and indeterminate target counts and a failing row in a 100-row set. | Generated key and stamps match persisted data. Zero expected updates report conflict. Multiple targets roll back the set. An unproved outcome stays indeterminate. No partial commits or reused reservations. |
+| 10 · Concurrent changes · AT-FR-ACC-011 | Two editors open C41 at version 4. One changes telephone to 0202 while the other changes credit from £6,000 to £6,600. Then have both edit credit. | Reject the stale version. Preserve independent edits through explicit review and resubmission with the latest version. Show original, latest and proposed values. Enter and Cancel preserve the draft. Test Use latest and Use mine separately, save and refresh. A third intervening update must trigger another version check. |
+| 11 · Lost reply · AT-WDES-020 | Interrupt acceptance, then commit acknowledgement, in separate runs. Issue concurrent duplicates and reuse a key with a changed input. Close and sign in again. | Resolve by original key, operation ID or authorized list. No fresh submission while uncertain. Confirm committed or proven non-commit before proceeding. Reject changed input and expired keys. Retain unresolved evidence. |
+| 12 · Crash after commit · AT-WDES-021 | Stop delivery after provider commit, restart and redeliver the same event. Check a previously cached order and a dependent customer label. | Durable intents recover under stable IDs. The committed write stays committed. Bypass unprovably fresh data, reconcile invalidation and avoid duplicate business effects. |
+| 13 · Interaction · AT-FR-ACC-004, AT-NFR-UI-001, AT-NFR-ACC-001 | Use W7, W13 and S8 with keyboard and screen reader. Exercise compact layouts, picker Escape, skip to rows, drawer focus, undo, preview, release readiness and closing the opener of a detached window. | Preserve row identity and visible controls, trap and restore focus, announce status accurately, and recover navigation in the remaining window. Capture speech separately from browser semantics. |
+| 14 · Operational failure · AT-FR-ACC-018, AT-NFR-OBS-002 | Interrupt connectivity, fail a query, expire a session and withdraw a definition. Ask support to diagnose from the displayed reference. | Isolate the affected screen. Keep drafts only while permitted. Never queue offline writes. Support can determine actor, operation, provider, duration and outcome from redacted evidence. |
+
+### 4. Review packet
+
+Attach the approved catalogue, fixtures, threat model, versioned contracts, generated test-ID mapping, browser and provider results, access matrix, recovery traces, performance measurements, deployment manifest and rollback record. Keep unresolved findings visible with an owner and disposition. Link to the [original usability review](reviews/2026-12-19-usability/index.html) and [regression design](TECHNICAL_DESIGN.md#browser-verification) for comparison.
+
+**Acceptance demonstration.** Start clean, grant access, author, approve, publish, sign in, change data, interrupt a response, recover after restart, republish and roll back. Ask the reviewer to verify the active digest and the persisted row at each boundary. Configuration rollback must leave previously committed business data intact.
+
+## UI acceptance register
+
+Record desktop screen-reader observations, review findings with the affected owners and repeat the checks on the packaged application. Use the [browser verification cases](TECHNICAL_DESIGN.md#browser-verification).
+
+**Goal.** A component can display every supported state and report input with only frozen display data and an event collector. The same workflow can finish without a browser. All state changes, policy decisions and external effects have named owners and independent tests.
+
+### How to deliver
+
+The [M01 baseline](reviews/2026-12-20-modularity/baseline.md) and [M02 test bridge](reviews/2026-12-20-modularity/test-bridge.md) are in place. The [M03 experiment](../spikes/modularity/README.md) now runs. All twelve M04–M15 packages have [local code and evidence](reviews/2026-12-20-modularity/spike.md). Production acceptance remains open. Checked boxes below record observed work at the stated boundary. M numbers are local work IDs. D1–D9 and E1–E9 refer to the existing delivery plans. Keep the [migration master](controlled/annper-migration-master.md) gates and [readiness review](controlled/annper-modern-web-system-design.md#35-definition-of-implementation-ready) in force.
+
+| Order | Deliverable | Completion point |
+|---|---|---|
+| 1 · Reference and contracts | M01, M02, then M03. Agree intents, ownership and failure cases. Demonstrate the boundary in the D-001 spike. | Baseline and test bridge before any file moves. Keep framework and host selection open through the applicable decisions. |
+| 2 · Shared foundation | M04 and M05. Draft contracts early. Establish production packages and checks with D1 after Gate C. Use D2 and D3 for authoritative identity, store and compiler dependencies. | A field and dialog render in isolation. A refused request discloses no protected value. |
+| 3 · First publication | M06 shell contract, M13 and M14 for D4. Limit the first candidate to the two planned screens and their dependencies. | Studio authors, previews and activates the reviewed candidate. |
+| 4 · Workspace slice | M06–M08 for D5, M09 for D6, M10 for D7. Finish the applicable M04, M06 and M12 cases for D8. Run M15 at D9. | Order and customer journeys, session isolation and real recovery pass together. |
+| 5 · Remaining scope | Extend M05–M10 and M13–M14 as required by E1–E4. Complete M11 and M12 for E5–E7. Repeat M15 for each admitted adapter and store under E8–E9. | All admitted families and Studio pages have evidence. Unapproved commands stay absent from candidate definitions. |
+
+For each move, identify the source range, its replacement module, a public behavior test and the obsolete path to remove. Characterize first, move one responsibility, switch one entry point, run parity and delete the superseded wiring. Preserve the reference demo. A production-only module need not be backported into the reference HTML. Record intentional differences, especially where a stand-in simulates authority or time.
+
+### Foundation
+
+### M01 · Record the baseline and open decisions
+
+**Lead** Test and product · **Depends on** source review · **Evidence** WDES-002, 013, 018
+
+- [x] Match the [inventory](reviews/2026-12-20-modularity/index.md) to the working tree. Recheck changed ranges and record the commit or working snapshot used for comparison. Capture runner versions, configuration digests, browser matrix, failing cases and screenshots.
+- [x] Map W1–W13, S1–S8, configuration variants, combined journey and demo to the slice or an E increment. Confirm sample differences in the [slice catalogue](IMPLEMENTATION_PLAN.md#operations-hub-backlog) including scope, precision, cache, output and review policy.
+- [x] Turn the [eight reproduced cases](reviews/2026-12-20-modularity/index.md#reproduced-behavior) into repeatable regression tests. Mark each expected failure against the current implementation and require the corrected behavior in the replacement.
+- [x] **Pass when** each surface and high-priority finding has a named owner, baseline example and expected outcome. Distinguish reproduced behavior from static risks and unresolved product decisions.
+
+[M01 evidence and comparison matrix](reviews/2026-12-20-modularity/baseline.md) · [Eight executable cases](../tests/contracts/modularity.cjs). The reference run reports eight expected failures separately from the 112 passing contracts. Chrome passed all journeys. Edge stopped during date and time entry in S2 and S7. The M02 keyboard change addresses both cases.
+
+### M02 · Make tests independent of inline source layout
+
+**Lead** Test and client engineering · **Depends on** M01
+
+- [x] Catalogue the indentation extractor, inline script anchors, VM contexts and synthetic globals in [Test-Mockups](../tests/contracts/Test-Mockups.cjs). Provide a public test entry for each extracted responsibility. Keep legacy assertions running during migration. Reuse the same data and compare observable outcomes.
+- [x] Change the configuration-copy harness to include any newly required local scripts. Preserve missing and altered configuration cases. Keep browser locators tied to visible controls and accessible names.
+- [x] **Pass when** a moved or reformatted pilot function still passes its behavior cases, an intentional behavior fault fails, and no migrated case relies on function source text. Retire each extraction helper only after its final consumer has moved.
+
+[M02 evidence and fixture catalogue](reviews/2026-12-20-modularity/test-bridge.md) · [Validator](../prototype/workspace-validation.js) · [Standalone behavior checks](../tests/contracts/Test-Validation.cjs). The remaining inline extractions live in [reference fixtures](../tests/fixtures/reference.cjs).
+
+### M03 · Establish composition and enforce dependencies
+
+**Lead** Client architecture and build · **Depends on** M02 · **Evidence** WDES-016, 018
+
+- [x] Define the [allowed dependencies](TECHNICAL_DESIGN.md#3-module-boundaries), closed display and intent types, read-only snapshots and owned ports. Bind presenters, views, controllers and adapters in the entry point. Keep the three configuration globals and demonstration controls confined to local assembly.
+- [x] Add import graph, source and build-output checks. Prove they reject a view importing a store through a re-export, an ambient fixture read, a view calling storage or transport, a controller touching the DOM and a production build including demo code. Cover dynamic imports. Exercise negative cases in isolated fixtures.
+- [ ] **Pass when** a clean production dependency graph excludes all demo paths, the negative cases fail for the expected reasons and the standalone demonstration still opens from the local launcher without a server.
+
+### M04 · Extract presentation primitives and layout
+
+**Lead** UI and accessibility · **Depends on** M03 · **Evidence** WDES-002, 006, 013
+
+- [ ] Separate tokens and shared controls from shell, family, editor, print and demo styles. Extract labelled inputs, lookup, toolbar, More menu, dialogs, banners and live regions. Keep focus, pointer, keyboard, resizing and measurement local. Remove business checks from DOM enhancement.
+- [x] Build the component test host around frozen display data and collected intents. Cover loading, empty, busy, disabled, hidden, invalid, read-only, refused, stale, conflict and recovery states where applicable. Include text resembling markup, long translations, focus return and repeated disposal.
+- [ ] **Pass when** rendering twice emits no command, the same action by keyboard or pointer emits one equivalent intent, unmount releases handlers and remount preserves the supplied draft. Verify Studio Version visibility, forced colors and reduced motion.
+
+### M05 · Separate policy from display
+
+**Lead** Security, metadata and services · **Depends on** M03, D2–D3 for integration · **Evidence** WDES-003, 016, 017, 023, 026–028
+
+- [ ] Deliver server sessions and a scoped definition and data projection. Move role, row, field, lookup, command and cache decisions behind services. Use one application policy evaluator for production and authorized simulation with distinct inputs. Reauthorize each command and conditional read.
+- [x] Separate published application grants from live Studio grants. Exercise independent approval, no self-change, immediate revocation, bootstrap minimum and audit. Ensure actor and support switches are fixture-only.
+- [ ] **Pass when** an inactive or role-less user, a crafted command and an out-of-scope lookup all fail closed. Show that restricted customer credit is absent from responses, display data, diagnostics and output. Switch between Operations and Risk, change policy and repeat a conditional read. Verify no cross-application or cross-user reuse.
+
+### Workspace
+
+### M06 · Own shell, commands, navigation and preferences
+
+**Lead** Client application · **Depends on** M03–M05 · **Evidence** W1, W2, W7, W10, W13, WDES-006, 008, 017
+
+- [ ] Bind every menu, toolbar and shortcut to the same stable command key. Replace element context and active-screen fallback with explicit instance and target IDs. Define Save, Discard and Cancel transitions and prompt identity. Bind browser history, detach, preference storage and session effects through ports.
+- [ ] Scope settings by subject and application. Serialize saves per setting and keep the newest intended value. Revoke subscriptions and purge private state on sign-out. Recheck the draft guard when a navigation resumes.
+- [ ] **Pass when** duplicate tabs and detached windows stay independent, Cancel preserves edits, a failed earlier resize save cannot undo a later one, and late callbacks after logout cannot repaint protected data.
+
+### M07 · Coordinate all reads before applying results
+
+**Lead** Client application and query · **Depends on** M06 · **Evidence** W7, W8, W12, WDES-017, 022, 023
+
+- [ ] Replace in-place family loaders with returned values. Apply the [request identity rules](TECHNICAL_DESIGN.md#4-state-and-execution) to definition, page, lookup, detail, validation and refresh. Check success, error and cleanup. Centralize the refresh scheduler and cancellation.
+- [ ] **Pass when** request B wins after A finishes last, even if cancellation was ignored. Check rows, changed flags, busy state, selection, error, focus and the next redraw. Repeat with parent change, tab close and reopen, session expiry, withdrawal and two simultaneous lookup fields.
+
+### M08 · Deliver grid, lookup and record reads
+
+**Lead** Workspace and query · **Depends on** M04–M07 and D4 activation for integration · **Evidence** W3, W4, W6, W11, WDES-002, 004, 023
+
+- [ ] Move criteria, search, protected scope, ordering, grouping, count, paging and calculated projections out of widgets. Keep responsive layout and virtualization local. Return permitted labels, options, keys and selection state. Support keyboard selection, clear criteria, subscreen return and authorized refresh.
+- [ ] **Pass when** paging and reordering keep stable keys, zero matches differs from failure, duplicate captions select the correct ID and a late picker cannot populate another field. Change one published caption and verify the same renderer picks it up.
+
+### M09 · Implement typed drafts and changes
+
+**Lead** Workspace, change service and database · **Depends on** M08 · **Evidence** W3, W4, W12, WDES-004, 005, 011, 020
+
+- [ ] Replace form scans with input deltas. Own raw text, typed original, draft revision, defaults, dirty comparison, validation and focus target outside the widget. Use exact decimal, date-only and instant codecs. Freeze one versioned submission with a stable token for each changed row.
+- [ ] Integrate authorized insert, update and logical delete. Prove exact counts, version conflicts, generated keys, audit values, relationship constraints, provider rollback and durable operation identity. Keep dual writes blocked under D-021 until qualified.
+- [x] Reject duplicate target keys and repeated row tokens before applying a batch. Repeat the two deletes of ORD-1041 from the review. Verify rejection, unchanged versions and a byte-for-byte unchanged business snapshot, including ORD-1035. Include update plus delete of the same key and a composite-key junction case.
+- [ ] **Pass when** false, zero, null, omitted, empty, invalid dates and a precise amount round-trip according to the defined type. Failed validation preserves typed input. Concurrent changes cannot silently overwrite another user's edit.
+
+### M10 · Reconcile changes and actions independently of the view
+
+**Lead** Change service, operations and client application · **Depends on** M09 · **Evidence** W8, W9, W12, WDES-012, 020–022
+
+- [ ] Replace retained callbacks with serializable operation state. Implement every transition in the [outcome table](TECHNICAL_DESIGN.md#4-state-and-execution). Share the identity and duplicate-payload rules across change, action and other mutations. Keep status read-only.
+- [x] Strengthen [RT-12](../tests/contracts/Test-Mockups.cjs#L1691-L1699) in the [replacement protocol suite](../spikes/modularity/test/protocol.test.mjs). Hold settlement separately, poll repeatedly and assert zero business changes. Release settlement independently, restart and recover the same operation. Confirm exactly one commit and one logical effect.
+- [ ] **Pass when** a lost response, malformed receipt, cancellation race, key reuse with different input, effect failure and reopen in another session all give accurate outcomes. No blind replay, false failure or stale callback can clear a newer draft.
+
+### M11 · Complete the other families and atomic detail changes
+
+**Lead** Workspace, action service and providers · **Depends on** M07–M10 · **Evidence** W4–W7, W12, E5–E6, WDES-002, 005, 009, 020
+
+- [ ] Build Inventory by product from keyed detail drafts. Eliminate DOM scans, rule bypasses and commit callbacks. Delay A's response while B opens the same screen on a different master. Prove the exact submitted values commit to A alone. Fail one version check and verify the entire batch rolls back.
+- [ ] Test stale hierarchy detail, expansion restoration and atomic junction edits with distinct add and remove permissions. Reuse the grid for Risk. Compare Sales performance chart and table from the same projection.
+- [ ] Bind Repricing and any admitted Run limit check to typed action contracts. Exercise validation, confirmation, progress, duplicate submit, cancellation before and after the commit boundary and recovered results.
+- [ ] **Pass when** all seven families use the same component boundary, no renderer reads source rows or executes a business rule, and every admitted command has a fixture case and a service-backed test.
+
+### M12 · Move output, messages and support effects to adapters
+
+**Lead** Reporting, operations and browser integration · **Depends on** M05–M07, M10 for durable operations · **Evidence** W5, W8, W11, E4, E7, WDES-009, 012, 022
+
+- [ ] Separate file selection and browser print or download from job creation, format conversion and protected retrieval. Requery authorized results at the requested scope. Use server-owned job status, expiry and withdrawal checks. Release windows, file handles, object URLs and subscriptions.
+- [ ] Move message delivery, deduplication, read state, time and diagnostics to their owners. Present redacted support references. Limit D delivery to enabled commands and applicable messages.
+- [ ] **Pass when** exported row counts and types match the authorized query across pages, print is readable, expired or revoked files are refused, delayed messages appear once and a failed diagnostic sink leaves the transaction outcome intact.
+
+### Studio
+
+### M13 · Make authoring explicit and preview isolated
+
+**Lead** Studio and metadata · **Depends on** M04–M05 and the shell contract from M06 · **Evidence** S1–S8, WDES-019, 027–028
+
+- [ ] Replace global application swaps and callback checkpoints with named draft operations. Include application, draft, expected revision and entity identity. Scope selection, history and undo/redo. Return diagnostics and allowed commands in projections. Keep live administration in a separate controller.
+- [ ] Bind all [Studio destinations](TECHNICAL_DESIGN.md#5-component-allocation) to projected fields and explicit intents. Begin with the two slice screens. Use the shared control contract with bounded preview data and a restricted event sink. Keep connection checks behind a privileged service.
+- [ ] **Pass when** edits, undo, redo and denied changes leave the other application untouched. Two editors cannot silently replace the same revision. No preview can call a live write, release, grant, action or report service. Preserve selection and focus across pane changes.
+
+### M14 · Isolate compilation, approval and release
+
+**Lead** Metadata, release and operations · **Depends on** M05, D3 for compiler, M13 for UI integration · **Evidence** S1–S8, WDES-001, 007, 019, 022, 024
+
+- [ ] Run structural and semantic checks, canonicalization, dependency analysis and impact comparison on immutable inputs. Return paths and reasons. Stage import and reject invalid or cross-application references without changing the draft. Prove a late validation result cannot enable Publish.
+- [ ] Implement digest-bound independent reviews under the approved policy, contributor checks, atomic activation, audit, rollback and withdrawal. Retain valid reviews after identical successful checks. Invalidate on edit. Distinguish publication from live platform grant approval.
+- [x] For E3, move scheduled work to a durable worker. Close all browsers, advance an injected clock and race two workers. Repeat with an edited candidate and a revoked reviewer or scheduler. Record the result and recheck on restart.
+- [ ] **Pass when** identical inputs compile identically, unsafe candidates never execute, only an eligible candidate activates once, and Workspace observes the new version through its normal authorized load. Withdrawal stops new execution and preserves permitted status recovery.
+
+### Acceptance and rollout
+
+### M15 · Verify each increment and remove superseded paths
+
+**Lead** Test, accessibility, operations and product · **Depends on** all tasks applicable to the increment · **Evidence** D9, E9, WDES-010, 011, 013, 018, 025
+
+- [ ] Run dependency checks and headless application suites, isolated browser components, protocol tests and full journeys. Use real implementations, controlled protocol fixtures or lightweight purpose-built fakes. No mocking frameworks. Exercise actual serialization, transport, response parsing, failure and cleanup. Run live integration for provider and identity compatibility.
+- [ ] Keep [coexistence](../tests/browser/journeys/90-together.cjs) and [guided demo](../tests/browser/journeys/96-live-demo.cjs) evidence separate from the production test. Publish in Studio, read in a different authorized Workspace session, edit an order, interrupt a customer save, restart, recover once and verify audit, durable effects, the reader's restrictions and Risk isolation.
+- [ ] Check Workspace compact mode at height ≤650 or width ≤760 CSS pixels and either side of both boundaries. Verify the first row, sticky identifier, More, clear criteria, count announcement and focus at 911×512, 960×540 and 683×384. Check Studio List, Preview and Edit at ≤1100 and modal navigation at ≤760 including 390, 683 and 960 widths. Include keyboard, zoom, manual speech and both themes.
+- [ ] Remove migrated source extraction, direct globals, redundant listeners and superseded paths. Rehearse reverting the feature's wiring and compatible modules without losing an operation or substituting demo data. Recheck the source inventory and link test results, screenshots, traces, incident references and open decisions to the relevant task.
+- [ ] **Pass when** every shipped component works with inert inputs alone, every workflow runs headlessly, dependency checks have no forbidden edges, all applicable acceptance cases pass and remaining decisions or exclusions are recorded against the governing gate.
+
+### Repeatable checks
+
+Run from the repository root. The browser command requires `ANNPER_BROWSER` configured for the test browser. These commands cover the existing repository. Add the new boundary, service and provider suites to CI as their modules land.
+
+```powershell
+pwsh -NoProfile -File scripts/documentation/Test-Documentation.ps1
+node tests/contracts/Test-Mockups.cjs
+node tests/contracts/Test-Validation.cjs
+node tests/browser/run.cjs --coverage
+Set-Location spikes/modularity
+npm.cmd ci --ignore-scripts --no-audit --no-fund
+npm.cmd test
+npm.cmd run browser
+```
+
+On 20 December the contract suite passed all 112 checks against the reference files. The [existing browser record](TECHNICAL_DESIGN.md#browser-verification) covers the mockups. Neither result verifies the proposed production modules. Record pass, failure or skipped status separately for each environment, along with any unavailable legacy source check.
