@@ -19,6 +19,8 @@ jobs:
         run: node tests/contracts/Test-Validation.cjs
       - name: Documentation
         run: ./scripts/documentation/Test-Documentation.ps1
+      - name: Operations Hub fixture contracts
+        run: node --test tests/contracts/Test-OperationsHub.mjs
       - name: Configure Chrome
         run: |
           $browser = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe').'(default)'
