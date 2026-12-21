@@ -1,6 +1,6 @@
 # M01 · Workspace and Studio reference baseline
 
-**20 December 2026** · [Backlog](../../tasks/TASKS-2026-12-20-ui-modularity.md) · [Source review](index.md) · [Design](../../design/DESIGN-2026-12-20-ui-modularity.md)
+**20 December 2026** · [Backlog](../../IMPLEMENTATION_PLAN.md#ui-acceptance-register) · [Source review](index.md) · [Design](../../TECHNICAL_DESIGN.md#component-boundaries)
 
 This record preserves the pre-migration results. [M02](test-bridge.md) tracks the validator move, the test fixtures and the subsequent Edge results.
 
@@ -76,7 +76,7 @@ The [source review](index.md#reproduced-behavior) records the original inputs. C
 
 ## Journey ownership
 
-The [journeys](../../../tests/browser/journeys) supply reference examples. D numbers refer to the [first slice](../../plans/PLAN-2026-12-19-first-production-slice.md) and E numbers to the [remaining increments](../../plans/PLAN-2026-12-19-production-implementation.md). Each owner carries the observable outcome into the indicated scope. The slice is limited to Order register and Customer records with their Studio dependencies.
+The [journeys](../../../tests/browser/journeys) supply reference examples. D numbers refer to the [first slice](../../IMPLEMENTATION_PLAN.md#operations-hub-backlog) and E numbers to the [remaining increments](../../IMPLEMENTATION_PLAN.md#gate-e-expansion). Each owner carries the observable outcome into the indicated scope. The slice is limited to Order register and Customer records with their Studio dependencies.
 
 | Journey | Owner and delivery | Baseline example and expected outcome |
 |---|---|---|
@@ -117,7 +117,7 @@ The [journeys](../../../tests/browser/journeys) supply reference examples. D num
 
 ## Static risks and open decisions
 
-The following checks come from inspection and the [slice catalogue](../../plans/PLAN-2026-12-19-first-production-slice.md#resolve-these-sample-differences-before-freezing-the-fixture). The examples identify what to verify. They give no approval to change policy or ship a command.
+The following checks come from inspection and the [slice catalogue](../../IMPLEMENTATION_PLAN.md#b3-acceptance-catalogue). The examples identify what to verify. They give no approval to change policy or ship a command.
 
 | Finding | Owner | Evidence and outstanding decision or proof |
 |---|---|---|
