@@ -12,10 +12,13 @@ module.exports = ({ journey }) => {
       for (const [width, height] of [[911,512],[960,540],[683,384]]) {
         await page.resize(width, height);
         await button(/Show summary/).is('visible');
-        const bottom = await page.eval('document.querySelector("tbody tr").getBoundingClientRect().bottom');
-        assert.ok(bottom <= height, 'First row ends at ' + bottom + ' in ' + width + ' x ' + height);
+        await grid.role('rowheader', 'ORD-1041').is('in-view');
+        await grid.role('checkbox', /ORD-1041/).is('in-view');
+        const row = await page.eval('document.querySelector("tbody tr").getBoundingClientRect().toJSON()');
+        assert.ok(row.top >= 0 && row.bottom <= height, 'First order must fit vertically at ' + width + ' x ' + height);
       }
       await grid.role('button', /^Owner/i).focus();
+      await grid.role('rowheader', 'ORD-1041').is('in-view');
       assert.ok(await page.eval(`(() => {
         const key = document.querySelector('tbody th'), scroller = key.closest('.table-wrap');
         return scroller.scrollLeft > 0 && key.getBoundingClientRect().left >= scroller.getBoundingClientRect().left - 1;
@@ -80,8 +83,11 @@ module.exports = ({ journey }) => {
     await step('version and the Publish label remain visible on narrow displays', async () => {
       for (const width of [390,683,960]) {
         await page.resize(width,540);
-        await $.label('Version').is('visible');
-        await $.role('button','Publish configuration').shows('Publish');
+        await $.label('Application').is('in-view');
+        await $.label('Version').is('in-view');
+        const publish = $.role('button','Publish configuration');
+        await publish.is('in-view');
+        await publish.text('Publish').is('in-view');
         assert.equal(await page.eval('document.documentElement.scrollWidth - document.documentElement.clientWidth'),0);
       }
     });
