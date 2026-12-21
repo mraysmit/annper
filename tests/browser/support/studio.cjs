@@ -28,6 +28,16 @@ function london(ms) {
   const p = type => parts.find(x => x.type === type).value;
   return { date: p('day') + p('month') + p('year'), time: p('hour') + p('minute'), value: `${p('year')}-${p('month')}-${p('day')}T${p('hour')}:${p('minute')}` };
 }
+// The native year segment can accept six digits. ArrowRight advances within the
+// control in both browsers, while Tab can leave the time unfilled in Edge.
+async function enterSchedule(page, main, ms) {
+  const when = main.label('Schedule publication (optional)'), at = london(ms);
+  await when.type(at.date);
+  await page.press('ArrowRight');
+  await page.type(at.time);
+  await when.hasValue(at.value);
+}
+
 // Studio commits a field's change when the field is left.
 const commit = async (field, text) => { await field.fill(text); await field.press('Tab'); };
 
@@ -67,4 +77,4 @@ const publication = ($, s) => {
   return { note, changeCaption, approve, validate, approvedCandidate };
 };
 
-module.exports = { studio, chooseMatching, london, commit, publication };
+module.exports = { studio, chooseMatching, enterSchedule, commit, publication };
