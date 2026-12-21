@@ -4,10 +4,10 @@
 **Updated:** 2026-12-19\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Draft for approval\
-**Scope:** Stage A of [the browser test task list](TASKS-2026-12-13-browser-tests.md): what the replacement browser tests cover, as user journeys, and how sessions, stored state and configuration changes are handled
+**Scope:** Stage A of [the browser test task list](../tasks/TASKS-2026-12-13-browser-tests.md): what the replacement browser tests cover, as user journeys, and how sessions, stored state and configuration changes are handled
 
 This note is not a controlled document. Where it differs from the controlled
-set listed in [document control](docs/annper-document-control.md), the
+set listed in [document control](../controlled/annper-document-control.md), the
 controlled documents govern.
 
 ## 1. Sources
@@ -112,7 +112,9 @@ Limit check: run it and read the result. *FR-ACC-005.*
 
 **W7. Working across windows.** Four screens open as tabs; move between them
 by pointer and keyboard. Detach a screen into its own window, work in it,
-reattach. A modal dialog keeps focus until closed. Narrow the window: the
+reattach. Close the main window first and reattach in the surviving window.
+Check that the selected product remains open and navigation works.
+A modal dialog keeps focus until closed. Narrow the window: the
 layout changes and nothing is lost; widen it again. *FR-ACC-004, 006, 007,
 019.*
 
@@ -154,7 +156,10 @@ the printed document alone under print media, and the print address.
 
 **W12. Records under contention.** Customer records: wrapping, addresses,
 unsaved changes when moving on, a new customer's key, *(event)* conflicts and
-unknown outcomes, and a renamed customer on the order register. Inventory:
+unknown outcomes, and a renamed customer on the order register. For a
+shared edit, verify the original, latest and proposed limits. Check Cancel
+and Use latest. Choose Use mine in a second conflict, check that Save is
+enabled, then save and refresh to verify the limit and telephone. Inventory:
 stock checks, unsaved stock, *(event)* conflicts and unknown outcomes.
 Customer products: the junction's rules, filtering, changing customer with
 unsaved items, *(event)* a rejection and an unknown outcome. Regions: Space,
@@ -265,14 +270,40 @@ instead.
   text.
 - Steps: `step('saves the filter', async () => …)` inside a journey; one
   behaviour each.
-- Time: advanced explicitly with `clock.advance(ms)`.
+- Advance test time with `clock.advance(ms)`. The live demo and its
+  controls use browser time.
+
+### Browser errors, visibility and coverage
+
+The runner checks exceptions, console errors and browser errors from
+initial navigation through page cleanup, including events between steps.
+Each missing-file case allows only the file-not-found network error for
+the configuration URL it deliberately removed.
+
+Use `is('in-view')` for controls that must be visible without scrolling.
+It checks opacity, viewport bounds and hit testing at the centre and four
+edges. W13 checks the first order and S8 checks Application, Version and
+the Publish button and label. These samples supplement visual inspection.
+
+Coverage combines identical page scripts from configuration copies with
+the originals. The reference player total includes `demo-actions.js` and
+`demo-player.js`. Live journeys contribute to Workspace and Studio.
+Function counts describe execution only. A missing `ANNPER_BROWSER`
+returns exit code 2 so automation can distinguish a skip from a pass.
+
+On 19 December 2026, the full Chrome run passed 60 journey passes and
+485 steps in 204 seconds with four workers. All 112 contract checks passed.
+Separate runs against temporary copies confirmed three failures that the
+previous checks missed. W12 detected Use mine returning the latest limit
+on both visits. W13 reported a startup console error and exception. S8
+rejected a transparent Version control when Version and Publish were hidden.
 
 ## 8. Corrections to the task list
 
 - Task C4 is replaced with: "Workspace and Studio open together in one
   session" (section 5). Agreement between the two prototypes' configurations,
   including item 8, is checked by the contract tests in
-  `tools/Test-Mockups.cjs`, which read both configurations directly.
+  `tests/contracts/Test-Mockups.cjs`, which read both configurations directly.
 
 ## 9. Findings and decisions
 
@@ -394,7 +425,7 @@ Dropped deliberately:
 | Message boxes of each severity open over Prototype tools | The severities differ only in their icon; W8 checks every button set |
 
 Moved: the check that each configuration file holds the data recorded for it
-is now a contract test in `tools/Test-Mockups.cjs`.
+is now a contract test in `tests/contracts/Test-Mockups.cjs`.
 
 Where each old test is now:
 
@@ -425,12 +456,12 @@ Where each old test is now:
 
 ## 12. Usability remediation — 19 December 2026
 
-The [original review](reviews/2026-12-19-usability/index.html) records the
+The [original review](../reviews/2026-12-19-usability/index.html) records the
 pre-change screens and reproduction steps. Finding IDs in the first column
 belong to the review. Journey IDs in the last column belong to this test
 design. The working acceptance cases are in functional specification
 section 33.1. Section numbers in the middle column refer to the
-[system design](docs/annper-modern-web-system-design.md).
+[system design](../controlled/annper-modern-web-system-design.md).
 
 | Finding | Observable result to check | Design and acceptance coverage | Regression evidence |
 |---|---|---|---|
@@ -448,7 +479,7 @@ section 33.1. Section numbers in the middle column refer to the
 | S5 | Selecting a screen focuses its caption. Edit, undo, redo, preview and return to the same list item. | §11.4, AT-NFR-UI-001 | S8 |
 | S6 | Version and Publish stay legible at widths of 390, 683 and 960 CSS pixels. Confirmation names the environment. | §§11.2 and 11.4, AT-NFR-UI-001 | S2, S7, S8 |
 
-Run `node tools/Test-Mockups.cjs` and the full `node tools/ui/run.cjs`
+Run `node tests/contracts/Test-Mockups.cjs` and the full `node tests/browser/run.cjs`
 with `ANNPER_BROWSER` set. Use `--only usability` for W13 and S8 alone.
 These are prototype regressions with simulated service outcomes. Gate
 evidence still requires owner review, checks against the replacement
@@ -459,7 +490,7 @@ service, the display matrix and manual assistive-technology testing.
 On 19 December 2026 the browser harness delivered keyboard input in Chrome
 159.0.8154.59 on Windows. The evaluator inspected focus and accessibility
 trees between steps and checked screenshots under emulated forced colors
-and reduced motion. See the [results and captures](reviews/2026-12-19-usability/index.html#assistive).
+and reduced motion. See the [results and captures](../reviews/2026-12-19-usability/index.html#assistive).
 The browser exposed the lookup description, alert-dialog values, modal drawer,
 heading focus and publication reason. The accessible action names and Studio
 contrast were corrected during the review.
@@ -473,25 +504,56 @@ Automated scans alone cannot close AT-NFR-ACC-001.
 
 ### Live browser journey
 
-Run `node tools/ui/run.cjs --demo` for the visible walkthrough or
-`node tools/ui/run.cjs --only "Live Workspace" --steps` for regression.
-Both use the same [journey](tools/ui/journeys/96-live-demo.cjs). The
+Run `node tests/browser/run.cjs --only "Live walkthrough controls" --steps`
+to operate the presentation through browser input. This separate journey
+checks pause, speed selection, holding one result, resuming, menu dismissal,
+replay with refresh paused and switching to topics 3, 8 and 10. After Take
+over it verifies that automation stops and the viewer can navigate Studio.
+
+Run `node tests/browser/run.cjs --demo` for the visible walkthrough or
+`node tests/browser/run.cjs --only "Live Workspace" --steps` for regression.
+Both use the same [journey](../../tests/browser/journeys/96-live-demo.cjs). The
 regression run skips presentation holds and intermediate mouse positions.
 Both use real browser timers, the ordinary application pages, a fresh
 profile and the same accessibility locators and expected outcomes.
 
-Check all 12 chapters, including sample response selection in Prototype
-tools, review reasons entered under each Studio identity, the unchecked
-confirmation and the unchanged version list after Cancel. The desktop path
-exercised 67 actions at 1280 × 650 and 1024 × 680. Verify the click ring
+Check all 35 chapters across the [ten topics](../../README.md#live-automatic-demo).
+Append `--topic stock` to the focused regression command to run only stock.
+With `--demo`, the same option starts there and continues to the end.
+Open Topics with Alt+G, check that playback stops, press Escape to return,
+then choose 3, 8 and 0 in successive menus. Check that a fresh page opens
+for inventory, data configuration and release respectively. Verify that
+restarting orders while refresh is paused resumes the normal order path.
+
+| Area | Journey evidence |
+|---|---|
+| Workspace grid and field | Select and edit an order, restore an empty grid, choose a customer, create and remove a temporary local customer, compare the entire remaining customer list. |
+| Workspace tools | Pin and unpin, return from Home, save and reapply a filter, search, sort, group, reset, read and acknowledge notices. |
+| Workspace master-detail, junction and tree | Change product, save and refresh stock, assign a customer product, verify permissions and inspect a region and its parent. |
+| Workspace action and chart | Reject and correct a rate, confirm the local action, change the chart period, inspect three data rows and wait for a download link. |
+| Risk & Controls | Edit a rating, check a position below the desk limit and repeat above the limit. Verify the headroom and excess. |
+| Recovery | Arm conflict and unknown outcomes through Prototype tools, merge independent edits, resolve overlapping changes and confirm non-commit before retrying. |
+| Studio design | Application, Navigation, Screen designer and Audit history. Undo a shell change, add and preview a navigation item, rename a field and trace redo. |
+| Studio data | Connections, DataClasses, Reports & export, Value lists, Validation, Impact analysis and Versions & publish. Correct a duplicate, inspect impact and verify the timeout diff. |
+| Studio administration | Application roles, Application users, Studio roles, Studio users, All applications and System. Create and assign a draft role, inspect separate administrative rights and review system boundaries. |
+| Studio release | Revalidate, inspect Overview, enter each sample review under a distinct identity, check the confirmation remains unchecked and compare versions after cancellation. |
+
+Count coverage by the nine configured Workspace screens, their seven
+screen families and the 18 Studio destinations. A visit does not establish
+coverage of every command or production requirement. The tour omits
+detached windows, printing, complete export file verification, many
+interruption paths, actual publication, scheduling, rollback and retirement.
+The specialist regression journeys retain their own checks for these paths.
+
+Verify the click ring
 tracks browser input and that the caption clears the next control. Check
 Pause, Next step, Resume and Take over. When the user takes control the
 page must stay open and automation must stop.
-See the [live captures](reviews/2026-12-19-usability/index.html#demo).
+See the [live captures](../reviews/2026-12-19-usability/index.html#demo).
 
 ### Earlier player retained for reference
 
-Run `node tools/ui/run.cjs --only "Automatic demo" --steps` with
+Run `node tests/browser/run.cjs --only "Automatic demo" --steps` with
 `ANNPER_BROWSER` set. The journey covers pause, manual navigation,
 the transcript, replay, narrow layout, reduced motion, conflict recovery,
 uncertain outcomes, validation and the unpublished candidate. The player
