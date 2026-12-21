@@ -1,0 +1,186 @@
+{
+  "Start-Annper-Demo.cmd": {
+    "lines": 14,
+    "sha256": "1523b25ec38e78636f8cebde99ffd8baa106e8346781ffd1057d0faaffa46866"
+  },
+  "docs/reviews/2026-12-19-usability/index.html": {
+    "lines": 212,
+    "sha256": "521867e47cbb6089fa1582cc5f9ff9947d180b0083be9e1368d031542c366af2"
+  },
+  "prototype/annper-admin-mockup.html": {
+    "lines": 2388,
+    "sha256": "17a3fecdaffe5d3bbb8a4bbba273ae64a949ae2238cc983620c0a60567438034"
+  },
+  "prototype/annper-demo.html": {
+    "lines": 123,
+    "sha256": "7bd8a07b77b807634303c354f52c9bc90394a4568dc4d26a04ab38d5bfb0775c"
+  },
+  "prototype/annper-web-mockup.html": {
+    "lines": 3908,
+    "sha256": "f1836270fd8ab8fc0e38efd7224ccc5e6e3bb19b5abc7ba8bc352e0dc5a2469a"
+  },
+  "prototype/config/studio-fixtures.js": {
+    "lines": 213,
+    "sha256": "51d8ca6897c20fa425398383a151fa3124294fbfa99ac45f86232ec9e04d3cf3"
+  },
+  "prototype/config/studio-metadata.js": {
+    "lines": 475,
+    "sha256": "de9f3ee93c70e4984ece08c9d867031972bfbf3c31248856f3afe1e5181123f7"
+  },
+  "prototype/config/workspace-sample.js": {
+    "lines": 369,
+    "sha256": "8640a6eb38a1b8d1fe00cec791b55802940427a68dee6f4cd42423160f6f5580"
+  },
+  "prototype/demo-actions.js": {
+    "lines": 201,
+    "sha256": "4675c84f41bf7c0584b76b7bbd84d3279e4c3964d92469f13e0d679a7aa1e540"
+  },
+  "prototype/demo-player.js": {
+    "lines": 250,
+    "sha256": "663f6cad4aee46ec6645d22e0a50a3bfdb77cb029f017bb4d4a90567f91251a6"
+  },
+  "prototype/workspace-validation.js": {
+    "lines": 34,
+    "sha256": "2ebbe5c30cb7242d1a2dc7df2e4cecf0a99d6acd2e7dda1b2dc87c1279dfeb82"
+  },
+  "scripts/documentation/Build-ControlledArtifacts.ps1": {
+    "lines": 275,
+    "sha256": "f80b0c993b76a0a195087662ec7f9e3c4995edc6f5289f391b7319b222f3ecf7"
+  },
+  "scripts/documentation/Test-Documentation.ps1": {
+    "lines": 324,
+    "sha256": "969cc7a7337c3a98b5f7d3822255ec36cc5c2cb009b8119f7dd9fbddb1aa5804"
+  },
+  "tests/browser/browser.cjs": {
+    "lines": 420,
+    "sha256": "3978445167492f981b9883c121f8f22024f26ff6d629de66955ca34572bca96a"
+  },
+  "tests/browser/harness/fixture.html": {
+    "lines": 86,
+    "sha256": "2d13379aabf240b786e99f7361569da42cbecf8347245db123f6988ef0b72ff2"
+  },
+  "tests/browser/harness/harness.cjs": {
+    "lines": 188,
+    "sha256": "cb22fcb7f7b04ad247eb97deb401827b8ce38d49fcc055c6a29153557c8c9dd5"
+  },
+  "tests/browser/journeys/10-workspace-start.cjs": {
+    "lines": 216,
+    "sha256": "629327c532a50705cc1e9bde0ea98a09aab9e14ff19e064bbd766681e620fadd"
+  },
+  "tests/browser/journeys/15-workspace-finding.cjs": {
+    "lines": 251,
+    "sha256": "ae537e1f8c2568575aea243c7750db5fcf985050f1645b16fd9b2ddfc85e1328"
+  },
+  "tests/browser/journeys/20-workspace-orders.cjs": {
+    "lines": 241,
+    "sha256": "3697af15ea42484042f5046b5859ec939e24bfefd65b69665d3d9d9688fd30d5"
+  },
+  "tests/browser/journeys/22-workspace-orders-depth.cjs": {
+    "lines": 390,
+    "sha256": "aa3a3444b59ee0ca51f5a1b371e2495af9f93f3c9c9c9c50e0aa37df9a82d463"
+  },
+  "tests/browser/journeys/25-workspace-orders-changes.cjs": {
+    "lines": 213,
+    "sha256": "8a181451a4b514f21707df99c1ccc19be83eb0eb23ab934d057a0fde3cc3602f"
+  },
+  "tests/browser/journeys/30-workspace-records.cjs": {
+    "lines": 143,
+    "sha256": "562bac1fb3686bea1b5d942fb3f7f1b462e27b7b14df2d52415d8c657a5ae601"
+  },
+  "tests/browser/journeys/35-workspace-records-contention.cjs": {
+    "lines": 326,
+    "sha256": "7bd25ecbd59068043636077feb795ae1fddc94d28a8dcabe8cded4f50d796a1d"
+  },
+  "tests/browser/journeys/40-workspace-actions.cjs": {
+    "lines": 132,
+    "sha256": "02bc9ab4605948615ce5139ddc77aa94f7b449ced545420852293b9b8acd24e1"
+  },
+  "tests/browser/journeys/50-workspace-risk.cjs": {
+    "lines": 113,
+    "sha256": "bfc7d8b2dc13e00e35a49c9be1bc7dfd3d4633d8c2065a76976698e508686e66"
+  },
+  "tests/browser/journeys/60-workspace-windows.cjs": {
+    "lines": 164,
+    "sha256": "54841bf0ee0722d6f11ca907a47f8078af25e13f18b9419b9505623d3bf31abe"
+  },
+  "tests/browser/journeys/70-workspace-interruptions.cjs": {
+    "lines": 196,
+    "sha256": "46249d23c04c38c85cc311cb094bd4568a20bcca63af037d4a64f50f52cf6de1"
+  },
+  "tests/browser/journeys/80-studio.cjs": {
+    "lines": 477,
+    "sha256": "ac35f34c9114fd0217d581e432cd331b74cb85066e4230a8298645ed5e76be54"
+  },
+  "tests/browser/journeys/85-studio-authoring.cjs": {
+    "lines": 620,
+    "sha256": "de25e4e44a95df10ead4fb38f20342552cf3be53a90c5d5b8dd1306780401b46"
+  },
+  "tests/browser/journeys/90-together.cjs": {
+    "lines": 48,
+    "sha256": "72a3c6277e8d35e29d8a574f2bac4889bbec89599cb08ea88cb97716f843adaf"
+  },
+  "tests/browser/journeys/95-usability.cjs": {
+    "lines": 111,
+    "sha256": "54fd3bd1bcf22aef40c071e2d0c0b8c9abcc4314ece73f476ffa8bdb2a6cbf90"
+  },
+  "tests/browser/journeys/96-live-demo.cjs": {
+    "lines": 353,
+    "sha256": "d99262b8f76a92b2a3287f53006643a19aa6955dfb962d2e5271ad7fca248f00"
+  },
+  "tests/browser/journeys/97-demo.cjs": {
+    "lines": 133,
+    "sha256": "4b3e29699beff48737a9ef6167253b8081c9a45acf86968f57744c81a667aaa1"
+  },
+  "tests/browser/locate.cjs": {
+    "lines": 290,
+    "sha256": "4d3c0b89ce6cf023f26d73ce0abab254fcabbe9389a6cc50efc29e52aabc16a4"
+  },
+  "tests/browser/run.cjs": {
+    "lines": 199,
+    "sha256": "de026cc5f332ffecff2c7987c93522978162247d26eaedfc365d660b21abedfe"
+  },
+  "tests/browser/support/annotations.cjs": {
+    "lines": 148,
+    "sha256": "3d2c182316a53555508fc69fdb238d13ef32026ddcff7240c94431ebfef8a5c8"
+  },
+  "tests/browser/support/guide.cjs": {
+    "lines": 137,
+    "sha256": "0e9d55bb35070520d4aa4fd149e19d66fdfd348a49d1ddb8789e149ea00e548d"
+  },
+  "tests/browser/support/studio-topics.cjs": {
+    "lines": 122,
+    "sha256": "5300c48ca963498446cf70f9414b377eb983f076f6c0095670bb9ccc529cd5e9"
+  },
+  "tests/browser/support/studio.cjs": {
+    "lines": 80,
+    "sha256": "66bc044eb8a8fda53901f3ea3493504867eae0fedbac36b208bd2424a205fbbf"
+  },
+  "tests/browser/support/workspace-topics.cjs": {
+    "lines": 153,
+    "sha256": "61cb5f0d8c5809fcdac69fa75936e8feb4c5579ed8facbd8a3c7526b9978457e"
+  },
+  "tests/browser/support/workspace.cjs": {
+    "lines": 49,
+    "sha256": "548dd84212bf0480f96f4e6d18af8cea9f01e2e32f0842d5f7e22aaa0943b2c5"
+  },
+  "tests/contracts/Test-Mockups.cjs": {
+    "lines": 1758,
+    "sha256": "6acfff94b8688c7c12e28bfbccd4c34e8e6e1bc25a437821c2872a36a8cc4fd7"
+  },
+  "tests/contracts/Test-Validation.cjs": {
+    "lines": 47,
+    "sha256": "d19ddb14b13ce95c4b8ea71b37b738f0b7985cdda604916a64ec5f3d6df446dc"
+  },
+  "tests/contracts/modularity.cjs": {
+    "lines": 187,
+    "sha256": "faea6aab9a1bd5663e7e96a1c30d5fcb148d53781434e8eee4bc7578c4cee61d"
+  },
+  "tests/fixtures/mockup-baseline.json": {
+    "lines": 7,
+    "sha256": "eca640bed1a044538b9ce51f5a7a24e0eca7be4ea920a9c3dde0035b5133403e"
+  },
+  "tests/fixtures/reference.cjs": {
+    "lines": 192,
+    "sha256": "f9d935b8a4e2f087f190fc7fb15b9104552ba9414963cd5f464bdebec2dee3ba"
+  }
+}
