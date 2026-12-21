@@ -143,5 +143,22 @@ module.exports = ({ journey }) => {
       await tabs.role('tab', /^Customer records/).is('gone');
       await tabs.role('tab').hasCount(2);
     });
+
+    await step('after the main window closes, Reattach restores navigation in the surviving window', async () => {
+      await tabs.role('tab', 'Inventory by product').click();
+      const before = page.popups.length;
+      await $.role('toolbar', 'Inventory by product commands').role('button', 'Detach').click();
+      const window = await page.nextPopup(before), w = ui(window);
+      const toolbar = w.role('toolbar', 'Inventory by product commands');
+      await w.role('region', 'Inventory by product').role('button', 'Data Gateway Integration').click();
+      await w.role('table', 'Data Gateway').is('visible');
+      await page.close({ keepPopups: true });
+      await toolbar.role('button', 'Reattach').click();
+      await w.role('tab', 'Inventory by product').is('selected');
+      await w.role('table', 'Data Gateway').is('visible');
+      await toolbar.role('button', 'Detach').is('enabled');
+      await w.role('navigation', 'Application navigation').role('button', 'Order register').first().click();
+      await w.role('tab', 'Order register').is('selected');
+    });
   });
 };
