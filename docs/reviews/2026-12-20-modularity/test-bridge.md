@@ -1,6 +1,6 @@
 # M02 · Testing across file moves
 
-**20 December 2026** · [Backlog](../../tasks/TASKS-2026-12-20-ui-modularity.md) · [Original review](index.md) · [M01 baseline](baseline.md)
+**20 December 2026** · [Backlog](../../IMPLEMENTATION_PLAN.md#ui-acceptance-register) · [Original review](index.md) · [M01 baseline](baseline.md)
 
 Workspace and the Node contracts now call the same [field validator](../../../prototype/workspace-validation.js). It accepts field definitions and a values object and returns problems in field order. The page loads a classic script for local `file://` use. The Node entry exports `validate` directly. This move preserves the sample’s conversion and date rules. Exact decimals and calendar semantics remain in M09.
 
