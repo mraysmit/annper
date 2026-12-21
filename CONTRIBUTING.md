@@ -5,10 +5,9 @@
 Keep the project overview, contributing guide and Windows launcher at the root.
 Use the [repository map](README.md#repository-map) when adding files.
 Keep the five controlled sources in `docs/controlled/` and generated traceability
-in `docs/generated/`. Place dated working documents under `docs/plans/`,
-`docs/design/`, `docs/tasks/` or `docs/handover/` according to purpose.
-Put guides in `docs/guides/` and keep each review and its evidence together
-under `docs/reviews/YYYY-MM-DD-topic/`.
+in `docs/generated/`. Maintain the four working documents and keep superseded
+guides in `docs/archive/YYYY-MM-DD/`. Keep each review and its evidence together under
+`docs/reviews/YYYY-MM-DD-topic/`.
 
 Use `scripts/documentation/` for generation and validation. Reference contracts
 live in `tests/contracts/`, shared fixtures in `tests/fixtures/` and browser
