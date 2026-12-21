@@ -1,5 +1,5 @@
 'use strict';
-// Tests of the harness itself, against fixture.html. Each covers a mechanism of tools/ui or a defect the earlier
+// Tests of the harness itself, against fixture.html. Each covers a mechanism of tests/browser or a defect the earlier
 // browser suite had: punctuation lost in typing, a drive-letter mismatch hiding coverage, real-time waits.
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -13,6 +13,16 @@ const rejects = async (action, pattern) => {
 };
 
 module.exports = ({ journey }) => {
+  journey('Harness: errors before the first step', {}, async ({ open, session, step, assert }) => {
+    await open(fixture, '#startup-errors');
+    // Consume only the two failures deliberately raised by this fixture.
+    assert.throws(() => session.checkProblems(), error => {
+      assert.match(error.message, /^console error: fixture startup message\npage exception: Error: fixture startup exception(?:\n +at [^\n]+)*$/);
+      return true;
+    });
+    await step('startup errors are collected once and in event order', async () => session.checkProblems());
+  });
+
   journey('Harness: input, time, windows and locators', { passes: ['first', 'return'] }, async ({ open, step, ui, clock, visit, assert, download, session }) => {
     const page = await open(fixture), $ = ui(page);
 
@@ -45,6 +55,7 @@ module.exports = ({ journey }) => {
     });
 
     await step('a covered control is reported, not clicked', async () => {
+      await rejects(() => $.role('button', 'Behind the overlay').is('in-view', { within: 0 }), /covered by/);
       await rejects(() => $.role('button', 'Behind the overlay').click({ within: 500 }), /covered by/);
       await $.role('button', 'Remove the overlay').click();
       await $.role('button', 'Behind the overlay').click();
@@ -107,6 +118,15 @@ module.exports = ({ journey }) => {
   journey('Harness: the browser, files and pointer', { passes: ['first'] }, async ({ open, step, ui, assert, session }) => {
     const page = await open(fixture), $ = ui(page), url = pathToFileURL(fixture).href;
     const ran = name => [...(session.chrome.coverage.get(coverageKey(url)) || new Map()).values()].some(f => f.name === name && f.run);
+
+    await step('in-view checks opacity, clipping and the viewport without scrolling', async () => {
+      const top = await page.eval('scrollY');
+      for (const [name, reason] of [['Transparent', /transparent/], ['Clipped', /clipped/], ['Offscreen', /outside the viewport/]]) {
+        await rejects(() => $.role('button', name).is('in-view', { within: 0 }), reason);
+      }
+      await $.role('button', 'Save later').is('in-view');
+      assert.equal(await page.eval('scrollY'), top);
+    });
 
     await step('opening a pop-up does not lose the coverage of what opened it', async () => {
       const before = page.popups.length;
