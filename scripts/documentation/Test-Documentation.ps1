@@ -49,7 +49,7 @@ $reserved = ($controlled + $TraceabilityPath) | ForEach-Object { [IO.Path]::GetF
 foreach ($file in $files) {
     $relative = [IO.Path]::GetRelativePath($ProjectRoot, $file.FullName).Replace('\','/')
     if ($relative -match '^docs/' -and $file.FullName -cnotin $required) {
-        if ($file.Name -in $reserved -or $relative -cnotmatch '^docs/((design|guides|handover|plans|tasks)/.+\.md|reviews/.+\.(md|html|png))$') {
+        if ($file.Name -in $reserved -or $relative -cnotmatch '^docs/((FUNCTIONAL_DESIGN|TECHNICAL_DESIGN|IMPLEMENTATION_PLAN|USER_GUIDE)\.md|archive/\d{4}-\d{2}-\d{2}/[^/]+\.md|reviews/.+\.(md|html|png))$') {
             $errors += "Unclassified or misplaced document: $relative"
         }
     }
