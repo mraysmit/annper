@@ -4,10 +4,14 @@
 **Updated:** 2026-12-19\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Draft for approval\
-**Scope:** Stage A of [the browser test task list](../tasks/TASKS-2026-12-13-browser-tests.md): what the replacement browser tests cover, as user journeys, and how sessions, stored state and configuration changes are handled
+**Scope** — Browser journeys, session handling, stored state and configuration changes.
+
+**Remaining checks** — Record desktop screen-reader feedback using the script in section 13.
+Review the changes with the affected owners and repeat the display and assistive
+technology checks against the production implementation.
 
 This note is not a controlled document. Where it differs from the controlled
-set listed in [document control](../controlled/annper-document-control.md), the
+set listed in [document control](../../controlled/annper-document-control.md), the
 controlled documents govern.
 
 ## 1. Sources
@@ -456,12 +460,12 @@ Where each old test is now:
 
 ## 12. Usability remediation — 19 December 2026
 
-The [original review](../reviews/2026-12-19-usability/index.html) records the
+The [original review](../../reviews/2026-12-19-usability/index.html) records the
 pre-change screens and reproduction steps. Finding IDs in the first column
 belong to the review. Journey IDs in the last column belong to this test
 design. The working acceptance cases are in functional specification
 section 33.1. Section numbers in the middle column refer to the
-[system design](../controlled/annper-modern-web-system-design.md).
+[system design](../../controlled/annper-modern-web-system-design.md).
 
 | Finding | Observable result to check | Design and acceptance coverage | Regression evidence |
 |---|---|---|---|
@@ -490,7 +494,7 @@ service, the display matrix and manual assistive-technology testing.
 On 19 December 2026 the browser harness delivered keyboard input in Chrome
 159.0.8154.59 on Windows. The evaluator inspected focus and accessibility
 trees between steps and checked screenshots under emulated forced colors
-and reduced motion. See the [results and captures](../reviews/2026-12-19-usability/index.html#assistive).
+and reduced motion. See the [results and captures](../../reviews/2026-12-19-usability/index.html#assistive).
 The browser exposed the lookup description, alert-dialog values, modal drawer,
 heading focus and publication reason. The accessible action names and Studio
 contrast were corrected during the review.
@@ -512,12 +516,12 @@ over it verifies that automation stops and the viewer can navigate Studio.
 
 Run `node tests/browser/run.cjs --demo` for the visible walkthrough or
 `node tests/browser/run.cjs --only "Live Workspace" --steps` for regression.
-Both use the same [journey](../../tests/browser/journeys/96-live-demo.cjs). The
+Both use the same [journey](../../../tests/browser/journeys/96-live-demo.cjs). The
 regression run skips presentation holds and intermediate mouse positions.
 Both use real browser timers, the ordinary application pages, a fresh
 profile and the same accessibility locators and expected outcomes.
 
-Check all 35 chapters across the [ten topics](../../README.md#live-automatic-demo).
+Check all 35 chapters across the [ten topics](../../../README.md#live-automatic-demo).
 Append `--topic stock` to the focused regression command to run only stock.
 With `--demo`, the same option starts there and continues to the end.
 Open Topics with Alt+G, check that playback stops, press Escape to return,
@@ -549,7 +553,7 @@ Verify the click ring
 tracks browser input and that the caption clears the next control. Check
 Pause, Next step, Resume and Take over. When the user takes control the
 page must stay open and automation must stop.
-See the [live captures](../reviews/2026-12-19-usability/index.html#demo).
+See the [live captures](../../reviews/2026-12-19-usability/index.html#demo).
 
 ### Earlier player retained for reference
 
