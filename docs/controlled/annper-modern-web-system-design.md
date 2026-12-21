@@ -1,7 +1,7 @@
 # annper Modern Web System Design
 
-**Version:** 0.17\
-**Date:** 2026-12-19\
+**Version:** 0.19\
+**Date:** 2026-12-20\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Target web architecture, component boundaries, interfaces, and verification
@@ -27,6 +27,8 @@
 | 0.15 | 2026-12-19 | Specified accessible names, forced colors, reduced motion and isolated demonstration playback in section 26. No change to publication authority. |
 | 0.16 | 2026-12-19 | Documented the guided pointer, click and typing cues, outcome checks and manual playback in section 26.2. |
 | 0.17 | 2026-12-19 | Moved automatic playback to the tested browser journey in section 26.2. Preserved the former player for reference. |
+| 0.18 | 2026-12-19 | Added independently selectable topics and coverage boundaries to the live walkthrough in section 26.2. |
+| 0.19 | 2026-12-20 | Updated paths to the reference pages, browser journey, test design and traceability. |
 
 ## 1. Purpose and authority
 
@@ -544,7 +546,7 @@ An indeterminate status remains blocked; it is not permission to use a new key.
 An unsupported or internally inconsistent type is rejected during metadata
 publication. The runtime shall not silently substitute a grid.
 
-The [runtime prototype](../prototype/annper-web-mockup.html) implements
+The [runtime prototype](../../prototype/annper-web-mockup.html) implements
 each family with sample data and is the
 layout reference: Order register (grid), Customer records (field), Inventory
 by product (master-detail), Repricing action and Run limit check (action),
@@ -906,7 +908,7 @@ validation pipeline as programmatic submission or promotion of newly authored co
 - scheduled publication and one-action rollback; and
 - complete audit history with reasons.
 
-The [annper Studio prototype](../prototype/annper-admin-mockup.html) is the
+The [annper Studio prototype](../../prototype/annper-admin-mockup.html) is the
 reference implementation of this workflow:
 applications, navigation, screens, fields, commands, DataClasses, connections,
 value lists, reports, security, validation results, version history, draft
@@ -2114,11 +2116,11 @@ cannot establish what a particular screen reader announces.
 
 ### 26.2 Live automatic demo
 
-[Start-Annper-Demo.cmd](../Start-Annper-Demo.cmd) launches the
-[browser journey](../tools/ui/journeys/96-live-demo.cjs) in a temporary
+[Start-Annper-Demo.cmd](../../Start-Annper-Demo.cmd) launches the
+[browser journey](../../tests/browser/journeys/96-live-demo.cjs) in a temporary
 profile. Both About dialogs explain how to start it. The old Workspace
 `do=demo` address opens those instructions. Keep the
-[earlier player](../prototype/annper-demo.html) available for reference.
+[earlier player](../../prototype/annper-demo.html) available for reference.
 The live journey opens the normal Workspace and Studio documents without
 demo parameters, preview frames, a test clock or changes to stored user data.
 
@@ -2136,6 +2138,24 @@ application fields and outlines verified results. Keep captions away from
 their targets. Provide pause, single-step, speed and takeover commands.
 Reduced motion starts paused and skips animated travel. Taking control
 removes guidance and stops further automated input.
+
+The journey registers topics with stable IDs, application names and ordered
+chapters. Generate the Topics menu from that list. Alt+G opens the menu
+and suspends playback. Escape restores the previous playback state.
+Choosing a topic by name or number starts a fresh sample page in the
+temporary profile. Retire the previous annotations and close the old
+sample page. Do not continue sending clicks to a page after a jump.
+Retain playback speed. If Workspace remembers the other application,
+switch back through the application selector. Re-entering a topic can
+encounter previously saved preferences and should handle them through
+the visible controls.
+
+The full run covers seven Workspace screen families and the Studio pages
+listed in the [browser test design](../design/TEST-DESIGN-2026-12-13-browser-tests.md#live-browser-journey).
+The customer lifecycle example checks the name before creating a record,
+checks the confirmation identifies that sample, and compares the resulting
+list with the original. Configuration, access and review examples use
+separate local drafts. The walkthrough never needs production services.
 
 Workspace uses its visible Prototype tools to arm each service event. Studio
 switches the sample identity to each reviewer and records the reason and
@@ -2264,7 +2284,7 @@ provider, security, accessibility, and performance evidence is reused.
 
 Every applicable functional requirement, NFR, and approved defect disposition maps to one
 or more acceptance tests in the generated
-[requirements traceability matrix](annper-requirements-traceability.md)
+[requirements traceability matrix](../generated/annper-requirements-traceability.md)
 from the FR-*/NFR-*/DEF-* rows of the functional specification and the
 `WDES-*` rows of section 33 of this document.
 
