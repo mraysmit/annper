@@ -236,6 +236,8 @@ $traceBlock = @(
     '',
     'Every requirement, non-functional requirement, defect, and design-verification ID has a deterministic acceptance-test ID `AT-<ID>`. A row is complete only when direct evidence and an executable test result replace its pending status. Source areas refer to the functional specification §36 index.',
     '',
+    'The [Operations Hub catalogue](../IMPLEMENTATION_PLAN.md#b3-acceptance-catalogue) and [versioned fixture](../../tests/fixtures/operations-hub.mjs) map the first 14 scenarios to the IDs below. The [fixture checks](../../tests/contracts/Test-OperationsHub.mjs) validate that mapping. Production acceptance remains separate.',
+    '',
     '| ID | Location | Classification/disposition | Source evidence | Metadata/runtime evidence | Acceptance test | Delivery phase | Status |',
     '|---|---|---|---|---|---|---|---|'
 )
