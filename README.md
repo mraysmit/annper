@@ -1,5 +1,7 @@
 # annper
 
+[User guide](docs/USER_GUIDE.md) · [Functional design](docs/FUNCTIONAL_DESIGN.md) · [Technical design](docs/TECHNICAL_DESIGN.md) · [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
+
 This repository is the planning and implementation workspace for annper,
 a metadata-driven web platform.
 
@@ -13,10 +15,9 @@ and phase exit criteria have approved evidence.
 
 | Location | Contents |
 |---|---|
+| [docs/](docs/) | Four working documents plus controlled sources, generated traceability and review evidence |
 | [docs/controlled/](docs/controlled/) | Five authoritative documents in the [document register](docs/controlled/annper-document-control.md#3-document-register) |
 | [docs/generated/](docs/generated/) | Requirements traceability generated from the controlled sources |
-| [docs/guides/](docs/guides/) and [docs/handover/](docs/handover/) | Practical guidance and project handover |
-| [docs/plans/](docs/plans/), [docs/design/](docs/design/) and [docs/tasks/](docs/tasks/) | Implementation plans, working designs and backlogs |
 | [docs/reviews/](docs/reviews/) | Dated findings, verification records and screenshots |
 | [baseline/](baseline/README.md) | Legacy source inventory and checksums |
 | [prototype/](prototype/) | Offline Workspace and Studio reference pages and sample data |
@@ -26,14 +27,15 @@ and phase exit criteria have approved evidence.
 
 ## Production implementation
 
-The [working implementation plan](docs/plans/PLAN-2026-12-19-production-implementation.md)
-maps the design and both mockups to work packages, decisions and release
-evidence. The [first slice backlog](docs/plans/PLAN-2026-12-19-first-production-slice.md)
+Start with the [Java server, API and production UI plan](docs/IMPLEMENTATION_PLAN.md)
+for the three layers, their responsibilities and the delivery sequence.
+
+The [first slice backlog](docs/IMPLEMENTATION_PLAN.md#operations-hub-backlog)
 details the proposed Order register and Customer records implementation
 and its acceptance cases.
 
-The [UI modularity design](docs/design/DESIGN-2026-12-20-ui-modularity.md) defines what
-Workspace and Studio components may do. The [delivery tasks](docs/tasks/TASKS-2026-12-20-ui-modularity.md)
+The [UI modularity design](docs/TECHNICAL_DESIGN.md#component-boundaries) defines what
+Workspace and Studio components may do. The [delivery tasks](docs/IMPLEMENTATION_PLAN.md#ui-acceptance-register)
 link the [source review](docs/reviews/2026-12-20-modularity/index.md) to implementation
 steps and acceptance checks. See the [baseline](docs/reviews/2026-12-20-modularity/baseline.md)
 and [test entry points](docs/reviews/2026-12-20-modularity/test-bridge.md) for M01 and M02.
@@ -42,7 +44,7 @@ Its [verification record](docs/reviews/2026-12-20-modularity/spike.md) separates
 local results from outstanding production work and approvals.
 
 See the [original usability review](docs/reviews/2026-12-19-usability/index.html)
-and [remediation and regression coverage](docs/design/TEST-DESIGN-2026-12-13-browser-tests.md#12-usability-remediation--19-december-2026).
+and [remediation and regression coverage](docs/TECHNICAL_DESIGN.md#12-usability-remediation--19-december-2026).
 
 ## Controlled document set
 
@@ -68,8 +70,18 @@ The five documents in `docs/controlled/` have the following order of precedence.
 The generated [requirements traceability matrix](docs/generated/annper-requirements-traceability.md)
 is a derived controlled artifact, not another source of policy.
 
-Superseded drafts are not kept in the working tree; git history is the archive
-(the 0.1 design and plan drafts were last present at commit `bb1991a`).
+## Document archive
+
+Git history holds the 0.1 design and plan drafts at `bb1991a`. The following
+working documents are available at `422dff7`. Read one with
+`git show 422dff7:docs/handover/HANDOVER-2026-11-24.md`, substituting its path below.
+
+| Archived path at `422dff7` | Current reference |
+|---|---|
+| `docs/handover/HANDOVER-2026-11-24.md` | [Current status](#current-status) and [migration master](docs/controlled/annper-migration-master.md) |
+| `docs/plans/PLAN-2026-12-13-prototype-configuration.md` | [Prototype configuration](prototype/config/) |
+| `docs/tasks/TASKS-2026-12-13-browser-tests.md` | [Browser test design and outstanding checks](docs/TECHNICAL_DESIGN.md#browser-verification) |
+| `docs/plans/PLAN-2026-12-19-production-implementation.md` | [Java delivery plan](docs/IMPLEMENTATION_PLAN.md) |
 
 ## Live automatic demo
 
@@ -105,7 +117,7 @@ For example, `node tests/browser/run.cjs --demo --topic stock` starts at
 inventory and continues through the remaining topics. The 35 chapters
 exercise all nine sample Workspace screens and visit all 18 Studio pages.
 Printing, detached windows, scheduling, rollback and retirement remain
-outside the tour. See the [coverage notes](docs/design/TEST-DESIGN-2026-12-13-browser-tests.md#live-browser-journey).
+outside the tour. See the [coverage notes](docs/TECHNICAL_DESIGN.md#live-browser-journey).
 
 Choose **Pause** (Alt+P), **Next step** (Alt+N), or the speed button.
 **Take over** (Alt+T) ends automation and leaves the application usable.
@@ -141,9 +153,9 @@ HTML file that loads its metadata and representative data from
 and edit the configuration there. Workspace also loads
 [`workspace-validation.js`](prototype/workspace-validation.js) from beside its HTML file.
 The prototypes are the reference
-implementations of the target layouts and of the authoring workflow. The
-sample application inside the runtime mockup (Operations Hub and Risk &
-Controls) is the proposed first application, pending Gate B confirmation. They are
+implementations of the target layouts and of the authoring workflow.
+Operations Hub is the first application. Risk & Controls is reserved for
+isolation tests. The prototypes are
 non-normative for behavior: where they and the design differ, the design
 governs (delivery and governance plan, section 2.3).
 
@@ -153,7 +165,7 @@ Working guides restate part of the controlled set for the people who use it.
 They are not controlled documents; where a guide and a controlled document
 differ, the controlled document governs.
 
-- [Deployment guide](docs/guides/annper-deployment-guide.md): how an application
+- [Deployment guide](docs/USER_GUIDE.md): how an application
   configuration, with its application roles and application users, is
   published from annper Studio to annper Workspace, for the first time and afterwards.
 
@@ -174,6 +186,8 @@ Run these commands from the repository root. The generator reuses the committed 
 ```powershell
 pwsh scripts/documentation/Build-ControlledArtifacts.ps1 -SkipBaseline  # regenerate traceability
 pwsh scripts/documentation/Test-Documentation.ps1          # validate the controlled document set
+pwsh scripts/documentation/Test-LegacyBaseline.ps1         # read-only comparison, requires LEGACY_SOURCE_ROOT
+node --test tests/contracts/Test-OperationsHub.mjs    # independent B3 fixture and traceability checks
 node tests/contracts/Test-Mockups.cjs                # contract regressions for both prototypes, that they agree, and the configuration digests
 node tests/contracts/Test-Validation.cjs             # relocated validator and a deliberately missing rule
 node tests/browser/run.cjs --coverage       # prototype journeys in Chrome or Edge
@@ -187,16 +201,19 @@ switching and takeover separately from the 35 chapters.
 
 ## Current status
 
-- Functional specification: Controlled working baseline 0.21; framework and
+- Functional specification: Controlled working baseline 0.25; framework and
   metadata-schema scope defined; applications are authored
-- Modern web system design: Controlled working baseline 0.19; complete,
+- Modern web system design: Controlled working baseline 0.23; complete,
   technology-neutral logical design
-- Migration master: Controlled working baseline 0.23
-- Architecture decision records: Controlled working baseline 0.4
-- Document control: Controlled working baseline 0.20
-- Phase 0 remains active. All 300 reference files matched the baseline on
-  19 December 2026. Gate A awaits approval of [ADR-009](docs/controlled/annper-architecture-decisions.md#adr-009--canonical-reference-source-by-component).
+- Migration master: Controlled working baseline 0.29
+- Architecture decision records: Controlled working baseline 0.7
+- Document control: Controlled working baseline 0.26
+- Gate A passed on 21 December 2026 after [all 300 reference files matched](docs/IMPLEMENTATION_PLAN.md#a1-reference-verification)
+  and the legacy technical owner approved [ADR-009](docs/controlled/annper-architecture-decisions.md#adr-009--canonical-reference-source-by-component).
+- [Gate B](docs/controlled/annper-migration-master.md#gate-b--behavior-decided) passed on 21 December 2026 with approval of the [Operations Hub catalogue, scenarios and fixtures](docs/IMPLEMENTATION_PLAN.md#b3-acceptance-catalogue).
+- [Phase 2 architecture qualification](docs/IMPLEMENTATION_PLAN.md#annper-qualification) is active.
 - Production implementation awaits Gate C. The [modularity experiment](spikes/modularity/README.md) runs locally.
+- Verify the Windows workflow on a hosted runner after the first push.
 - Behavior decisions: all 38 defect dispositions, the browser-behavior
   decisions (D-017), and specialist scope (D-020, out of scope) are
   approved; see `docs/controlled/annper-architecture-decisions.md`
