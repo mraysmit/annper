@@ -4,7 +4,7 @@
 // once, and the theme's return is checked by 'Workspace and Studio together'.
 // System design §11.2, §11.4, §15.6, §15.7.
 
-const { studio, london, commit, publication, chooseMatching } = require('../support/studio.cjs');
+const { studio, enterSchedule, commit, publication, chooseMatching } = require('../support/studio.cjs');
 
 module.exports = ({ journey, change }) => {
   journey('S1 Configuring a change', { passes: ['first'] }, async ({ open, step, ui }) => {
@@ -205,12 +205,8 @@ module.exports = ({ journey, change }) => {
     await step('a scheduled publication runs when it falls due, as the person who scheduled it', async () => {
       await approvedCandidate('Order register — night release');
       await commit(s.main.label('Publication reason'), 'Night release');
-      const due = Math.ceil((clock.now() + 3600000) / 60000) * 60000, at = london(due);
-      const when = s.main.label('Schedule publication (optional)');
-      await when.type(at.date);   // the year takes up to six digits, so Tab moves on to the time
-      await page.press('Tab');
-      await page.type(at.time);
-      await when.hasValue(at.value);
+      const due = Math.ceil((clock.now() + 3600000) / 60000) * 60000;
+      await enterSchedule(page, s.main, due);
       await s.main.role('button', 'Schedule').click();
       await s.main.shows(/Scheduled for/);
       await s.signIn('Priya Raman');
@@ -256,10 +252,8 @@ module.exports = ({ journey, change }) => {
     await step('a scheduled publication is cancelled when it falls due if its scheduler has lost the role', async () => {
       await approvedCandidate('Order register — weekend release');
       await commit(s.main.label('Publication reason'), 'Weekend release');
-      const due = Math.ceil((clock.now() + 3600000) / 60000) * 60000, at = london(due);
-      await s.main.label('Schedule publication (optional)').type(at.date);
-      await page.press('Tab');
-      await page.type(at.time);
+      const due = Math.ceil((clock.now() + 3600000) / 60000) * 60000;
+      await enterSchedule(page, s.main, due);
       await s.main.role('button', 'Schedule').click();
       await s.main.shows(/Scheduled for/);
       await s.signIn('Sam Okafor');
