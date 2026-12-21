@@ -1,0 +1,21 @@
+button,summary,input,select,textarea{background:var(--paper);color:var(--ink);font:inherit;border:1px solid var(--line);border-radius:6px;padding:.42rem .7rem;max-width:100%}
+button,summary{cursor:pointer;overflow-wrap:anywhere}
+button:disabled,input:disabled,select:disabled{cursor:default;opacity:.74}
+button:hover:enabled,button[aria-pressed=true],summary:hover{color:var(--accent);background:var(--tint)}
+button[aria-pressed=true]{font-weight:650}
+:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
+summary{display:block}
+details{position:relative}
+.menu{position:absolute;top:100%;right:0;min-width:11rem;padding:.45rem;display:grid;gap:.2rem;z-index:4;max-height:min(42vh,24rem);overflow:auto;background:var(--paper);box-shadow:0 8px 18px #09152d24}
+.field{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.field span,small,.version,.status{font-size:.86rem}
+small,.invalid,.refused,.conflict{color:var(--warn)}
+[aria-invalid]{border-color:var(--warn)}
+input[type=checkbox]{width:1.5rem;height:1.5rem}
+textarea{min-height:6rem}
+.status{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);max-width:min(30rem,96%);overflow-wrap:anywhere}
+dialog::backdrop{background:#112d5270}
+dialog button{margin:.15rem}
+@media(forced-colors:active){[aria-pressed=true],.selected{outline:2px solid Highlight}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
