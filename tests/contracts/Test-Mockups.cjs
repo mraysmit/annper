@@ -1,94 +1,34 @@
-/* Run: node tools/Test-Mockups.cjs
- * Pure contract regressions extracted from the real single-file implementations.
+/* Run: node tests/contracts/Test-Mockups.cjs
+ * Contract regressions for the two local reference implementations.
  * UI dialogs/rendering are purpose-built protocol fixtures, not a browser or a
  * mocking framework. Browser interaction/reflow/focus checks remain separate.
  * UI-01..12: WDES-007/019/022, NFR-ACC-001, NFR-UI-001, design §§7,10,11.
- *
- * Layout contract: implementation() locates each top-level function in the
- * prototypes by its four-space indentation ("    function name(" ... "    }").
- * Reformatting the prototype scripts (for example with a code formatter) breaks
- * extraction; keep that indentation or update implementation() with it.
+ * Inline compatibility fixtures live in reference.cjs. Migrated cases import the public module.
  */
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const root = path.resolve(__dirname, '..');
-const runtime = fs.readFileSync(path.join(root, 'prototype/annper-web-mockup.html'), 'utf8');
-const admin = fs.readFileSync(path.join(root, 'prototype/annper-admin-mockup.html'), 'utf8');
-// Each prototype loads its configuration from prototype/config/<file>.js: one assignment of a pure JSON value to a
-// global, so the file stays plain configuration and can later be fetched as JSON unchanged.
-const configFiles = {
-  'mock-datasources': ['workspace-sample.js', 'ANNPER_WORKSPACE_SAMPLE'],
-  'admin-metadata': ['studio-metadata.js', 'ANNPER_STUDIO_METADATA'],
-  'admin-fixtures': ['studio-fixtures.js', 'ANNPER_STUDIO_FIXTURES'],
-};
-function json(html, id) {
-  const [file, global] = configFiles[id];
-  assert.ok(html.includes('<script src="config/' + file + '"></script>'), 'the page loads config/' + file);
-  const text = fs.readFileSync(path.join(root, 'prototype/config', file), 'utf8');
-  const match = text.match(new RegExp('^window\\.' + global + ' = ([\\s\\S]*);\\r?\\n?$'));
-  assert.ok(match, 'config/' + file + ' is one assignment to window.' + global);
-  return JSON.parse(match[1]);
-}
+const root = path.resolve(__dirname, '..', '..');
+const reference = require('../fixtures/reference.cjs');
+const { studio, validCandidate, inventory } = reference;
+const { runtime, admin, configFiles, json, fixtures, initial, rt, bootstrapSource } = reference.legacy;
+const { validate } = require('../../prototype/workspace-validation.js');
+const { checkValidation } = require('./Test-Validation.cjs');
 for (const [name, html] of [['runtime', runtime], ['Studio', admin]]) {
   const scripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)];
   const logic = scripts.findIndex(m => m[2].includes("'use strict'"));
   for (const [index, match] of scripts.entries()) {
     assert.ok(!match[1].includes('application/json'), name + ' embeds no configuration');
-    const src = match[1].match(/src="(config\/[^"]+)"/);
-    if (src) assert.ok(index < logic && fs.existsSync(path.join(root, 'prototype', src[1])), name + ' loads ' + src[1] + ' before its logic');
-    else new vm.Script(match[2], { filename: name });
+    const src = match[1].match(/src="([^"]+)"/);
+    if (src) {
+      assert.ok(index < logic, name + ' loads ' + src[1] + ' before its logic');
+      new vm.Script(fs.readFileSync(path.join(root, 'prototype', src[1]), 'utf8'), { filename: src[1] });
+    } else new vm.Script(match[2], { filename: name });
   }
 }
-for (const [id] of Object.entries(configFiles)) json(id.startsWith('mock') ? runtime : admin, id);
-function implementation(html, name) {
-  const lines = html.split('\n');
-  const start = lines.findIndex(line => new RegExp('^    (?:async )?function ' + name + '\\(').test(line));
-  assert.ok(start >= 0, name + ' implementation exists');
-  // Functions use a four-space declaration and either a one-line body or a
-  // four-space closing brace; nested function bodies are further indented.
-  if (lines[start].trimEnd().endsWith('}')) return lines[start];
-  let end = start + 1;
-  while (end < lines.length && !/^    }\s*$/.test(lines[end])) end++;
-  assert.ok(end < lines.length, name + ' closes');
-  return lines.slice(start, end + 1).join('\n');
-}
-const fixtures = json(admin, 'admin-fixtures');
-const initial = json(admin, 'admin-metadata');
-function studio() {
-  const controls = { confirmPublish: { checked: true }, rollbackConfirm: { checked: true }, rollbackReason: { value: 'Export regression in the failed version' },
-    retireConfirm: { checked: true }, retireReason: { value: 'Retention period expired' }, sideNav: { innerHTML: '' } };
-  const messages = [], dialogs = [];
-  const context = vm.createContext({
-    structuredClone, Intl, Date, Object, Number, Set, JSON,
-    document: { getElementById: id => controls[id] },
-    toast: (...args) => messages.push(args), status: () => {},
-    render: () => {}, updateChrome: () => {}, closeModal: () => {},
-    showModal: (title, body, buttons) => dialogs.push({ title, body, buttons }),
-  });
-  // Every top-level Studio function is extracted, except the six the fixture replaces with protocol stubs.
-  const stubbed = ['toast','status','render','updateChrome','closeModal','showModal'];
-  const names = admin.split('\n').map(line => /^    (?:async )?function (\w+)\(/.exec(line)?.[1]).filter(name => name && !stubbed.includes(name));
-  const bootstrap = admin.slice(admin.indexOf('    const configKeys='), admin.indexOf('    const titles='));
-  vm.runInContext(`const initial=${JSON.stringify(initial)},model={},fixtures=${JSON.stringify(fixtures)};
-    const state={module:'overview',appId:'ops',selectedScreen:'orders',selectedField:'amount',selectedCommand:'New',selectedDataClass:'orders',
-      selectedConnection:'ops-db',selectedList:'order-status',selectedReport:'order-export',selectedRole:'operations-editor',navSelection:null,
-      inspectorTab:'properties',detailTab:'definition',securityTab:'permissions',systemTab:'settings',actor:'Jordan Lee',viewVersion:null,
-      validated:false,validation:null,compiling:false,approvals:{},acceptedWarnings:{},schedule:null,history:[],future:[],dirty:0,
-      publicationNote:'',previewRole:'',compareBase:'',compareOther:'',inspectorVisible:true,publicationRevision:7,focusPath:''};
-    ${admin.split('\n').find(line=>line.startsWith('    const esc='))}
-    const host={innerHTML:''};
-    const app=()=>model.applications.find(a=>a.id===state.appId);
-    const dc=()=>model.dataClasses.find(d=>d.id===state.selectedDataClass);
-    const list=()=>model.valueLists.find(v=>v.id===state.selectedList);
-    const dcFor=s=>model.dataClasses.find(d=>d.id===s.dataClassId);
-    const screen=()=>model.screens.find(s=>s.id===state.selectedScreen);
-    ${names.map(name => implementation(admin, name)).join('\n')}
-    ${bootstrap}`, context);
-  return { run: code => vm.runInContext(code, context), messages, dialogs };
-}
+
 let passed = 0;
 const failed = [];
 // A failing check is reported and the run continues, so one regression does not hide the others.
@@ -97,16 +37,16 @@ function test(name, fn) {
   catch (error) { failed.push(name); console.log('FAIL ' + name + '\n  ' + String((error && error.message) || error).split('\n').join('\n  ')); }
 }
 
-// The configuration digests in tools/mockup-baseline.json record the data each configuration file holds. They proved
+// The configuration digests in tests/fixtures/mockup-baseline.json record the data each configuration file holds. They proved
 // that moving the configuration out of the HTML changed nothing (13 December), and they still catch a change nobody
 // meant, such as a formatter rewriting a file. After a deliberate, reviewed change, record them again with
-// node tools/Test-Mockups.cjs --record-digests
+// node tests/contracts/Test-Mockups.cjs --record-digests
 {
   const crypto = require('node:crypto');
   const canonical = value => Array.isArray(value) ? '[' + value.map(canonical).join(',') + ']'
     : value && typeof value === 'object' ? '{' + Object.keys(value).sort().map(k => JSON.stringify(k) + ':' + canonical(value[k])).join(',') + '}'
     : JSON.stringify(value);
-  const baselineFile = path.join(__dirname, 'mockup-baseline.json');
+  const baselineFile = path.join(__dirname, '..', 'fixtures', 'mockup-baseline.json');
   const digests = Object.fromEntries(Object.keys(configFiles).map(id => [id, crypto.createHash('sha256').update(canonical(json(id.startsWith('mock') ? runtime : admin, id))).digest('hex')]));
   if (process.argv.includes('--record-digests')) {
     fs.writeFileSync(baselineFile, JSON.stringify({ configuration: digests }, null, 1) + '\n');
@@ -123,10 +63,7 @@ function summary() {
   for (const name of failed) console.log('  FAIL ' + name);
   process.exitCode = 1;
 }
-function validCandidate(s) {
-  s.run(`state.validated=true;state.validation={serialized:canonical(configuration()),digest:digest()};
-    state.acceptedWarnings=Object.fromEntries(validationIssues().filter(i=>i.severity==='warning'&&warningRule(i.code)).map(i=>[i.code,true]));`);
-}
+
 test('UI-02: seed catalogue validates without blocking errors', () => {
   assert.equal(studio().run("validationIssues().filter(i=>i.severity==='error').length"), 0);
 });
@@ -202,17 +139,15 @@ test('UI-11: fixture values follow binding and type, not column position', () =>
   assert.equal(typeof fixtures.datasets.orders[0].amount,'number');
 });
 test('UI-06: empty required number remains empty; zero remains valid', () => {
-  const ctx=vm.createContext({Number});
-  vm.runInContext(implementation(runtime,'collectForm')+'\n'+implementation(runtime,'validate'),ctx);
-  const form={querySelectorAll:()=>[{dataset:{field:'limit'},type:'number',value:''}]};ctx.form=form;
-  assert.equal(vm.runInContext('collectForm(form).limit',ctx),'');
-  assert.equal(vm.runInContext("validate([{id:'limit',label:'Limit',type:'number',required:true}],collectForm(form)).length",ctx),1);
-  form.querySelectorAll=()=>[{dataset:{field:'limit'},type:'number',value:'0'}];
-  assert.equal(vm.runInContext("validate([{id:'limit',label:'Limit',type:'number',required:true}],collectForm(form)).length",ctx),0);
+  const { collectForm } = reference.form();
+  const fields = [{ id: 'limit', label: 'Limit', type: 'number', required: true }];
+  const collect = value => collectForm({ querySelectorAll: () => [{ dataset: { field: 'limit' }, type: 'number', value }] });
+  assert.equal(collect('').limit, '');
+  assert.equal(validate(fields, collect('')).length, 1);
+  assert.equal(validate(fields, collect('0')).length, 0);
 });
 test('UI-06: non-finite numeric input is rejected', () => {
-  const ctx=vm.createContext({Number});vm.runInContext(implementation(runtime,'validate'),ctx);
-  assert.equal(vm.runInContext("validate([{id:'x',label:'X',type:'number'}],{x:Infinity}).length",ctx),1);
+  assert.equal(validate([{ id: 'x', label: 'X', type: 'number' }], { x: Infinity }).length, 1);
 });
 test('UI-11: each seeded DataClass fixture conforms to its result schema', () => {
   const s=studio();assert.equal(s.run("model.dataClasses.flatMap(d=>fixtureRows(d).flatMap(row=>d.resultFields.filter(f=>!(f.name in row)))).length"),0);
@@ -289,7 +224,7 @@ test('Pass 2: report previews follow JSON bindings, order and currency format', 
 /* ---- Studio conformance pass (design 0.8, shared reference-application contract) ---- */
 const errorCodes = s => s.run("validationIssues().filter(i=>i.severity==='error').map(i=>i.code+'@'+i.path)");
 const hasIssue = (s, code, pathPrefix) => s.run(`validationIssues().some(i=>i.code===${JSON.stringify(code)}&&i.path.startsWith(${JSON.stringify(pathPrefix)}))`);
-const bootstrapSource = admin.slice(admin.indexOf('    const configKeys='), admin.indexOf('    const titles='));
+
 // Whole-file checks report only the offending fragment, never the file.
 function absent(text, pattern, what) { const m = pattern.exec(text); assert.equal(m ? m[0].slice(0, 120) : null, null, what || String(pattern)); }
 function present(text, pattern, what) { assert.ok(pattern.test(text), what || 'expected ' + String(pattern)); }
@@ -1473,15 +1408,6 @@ test('Owner flow: the security administrator changes an application user, three 
   assert.deepEqual([start('alex.smith','risk'),start('ken.ito','risk'),s.run("lines.risk.releases.map(v=>v.label+' '+v.status).join()")],['ok','Not a user of this application','2026.08.3 Published,2026.08.2 Superseded,2026.07.1 Superseded']);
 });
 
-function inventory() {
-  const source=json(runtime,'mock-datasources'),messages=[];
-  const context=vm.createContext({structuredClone,Number,Object,Set,JSON,
-    renderAll:()=>{},renderTabs:()=>{},toast:(...args)=>messages.push(args)});
-  vm.runInContext(`const db=${JSON.stringify(source.dataSources)},metadata=${JSON.stringify(source.screenDefinitions)};
-    const state={screens:{},tabs:[{key:'inventory:ops',screenId:'inventory'}],activeTab:'inventory:ops'};
-    ${['screenState','clearRetryStatus','discardDraft','saveStock'].map(name=>implementation(runtime,name)).join('\n')}`,context);
-  return {run:code=>vm.runInContext(code,context),messages};
-}
 
 test('Pass 2: stock change set validates every row before any mutation', () => {
   const s=inventory(),before=s.run('JSON.stringify(db.stock)');
@@ -1504,13 +1430,6 @@ test('Pass 2: zero stock commits and clears the in-memory dirty state', () => {
 });
 
 // ---- runtime prototype (annper Workspace)
-const rt = json(runtime, 'mock-datasources');
-function rtContext(names, prelude = '', globals = {}) {
-  const context = vm.createContext({ structuredClone, Date, Error, setTimeout, URLSearchParams, ...globals });
-  vm.runInContext(`const source=${JSON.stringify(rt)},session=source.session,metadata=source.screenDefinitions,db=structuredClone(source.dataSources);${prelude}
-    ${names.map(name => implementation(runtime, name)).join('\n')}`, context);
-  return code => vm.runInContext(code, context);
-}
 
 test('RT-01: canonical identifiers; roles, users and version belong to each application', () => {
   assert.deepEqual(rt.applications.map(a => [a.id, a.defaultScreen, a.version]), [['ops', 'orders', '2026.09.2'], ['risk', 'risks', '2026.08.3']]);
@@ -1584,7 +1503,7 @@ test('RT-03: screens declare their fields, criteria and canonical command keys',
 });
 
 test('RT-04: access comes from the screen\'s application: its entry for the person, its roles, then its override', () => {
-  const make = () => rtContext(['applicationAccess', 'permissionsFor', 'canOpen', 'may', 'currentRecord', 'commandState'], "const state={view:'workspace',detached:{},connection:'online',support:false};");
+  const make = () => reference.access().run;
   let run = make();
   const visible = id => run(`(() => { const def=metadata[${JSON.stringify(id)}], s={life:'ready',selected:new Set(),rows:[{},{}],dirty:false};
     return def.commands.filter(k => commandState(k,{key:def.id+':x'},def,s).visible).join(' '); })()`);
@@ -1628,7 +1547,7 @@ test('RT-04: access comes from the screen\'s application: its entry for the pers
 });
 
 test('RT-05: routes restore application, screen and record; state belongs to a tab key', () => {
-  const run = rtContext(['parseRoute', 'routeHash', 'parseRouteKey', 'screenState'], "const state={tabs:[{key:'orders:ops',screenId:'orders'},{key:'orders:ops:2',screenId:'orders'}],activeTab:'orders:ops:2',screens:{}};");
+  const { run } = reference.navigation();
   assert.deepEqual(JSON.parse(run("JSON.stringify(parseRoute('#/ops/customers/CUS-003?view=detached'))")), { appId: 'ops', screenId: 'customers', subkey: 'CUS-003', params: { view: 'detached' } });
   assert.equal(run("routeHash({appId:'ops',screenId:'customers',subkey:'CUS-003',view:'detached'})"), '#/ops/customers/CUS-003?view=detached');
   assert.equal(run("routeHash({appId:'risk',screenId:'',view:'workspace'})"), '#/risk');
@@ -1639,19 +1558,11 @@ test('RT-05: routes restore application, screen and record; state belongs to a t
 });
 
 test('RT-06: validation problems name the field and code; optional empty numbers are not range-checked', () => {
-  const ctx = vm.createContext({ Number });
-  vm.runInContext(implementation(runtime, 'validate'), ctx);
-  const v = (fields, values) => JSON.parse(vm.runInContext(`JSON.stringify(validate(${JSON.stringify(fields)},${JSON.stringify(values)}))`, ctx));
-  assert.deepEqual(v([{ id: 'name', label: 'Name', type: 'text', required: true }], { name: '' }).map(p => [p.field, p.code, p.severity]), [['name', 'REQUIRED', 'error']]);
-  assert.equal(v([{ id: 'n', label: 'N', type: 'number', min: 5 }], { n: '' }).length, 0);
-  assert.deepEqual(v([{ id: 'n', label: 'N', type: 'number', min: -20, max: 20 }], { n: 25 }).map(p => p.code), ['ABOVE_MAXIMUM']);
-  assert.deepEqual(v([{ id: 'e', label: 'E', type: 'text', format: 'email' }], { e: 'nope' }).map(p => p.code), ['BAD_EMAIL']);
-  assert.deepEqual(v([{ id: 't', label: 'T', type: 'text', maxLength: 3 }], { t: 'abcd' }).map(p => p.code), ['TOO_LONG']);
-  assert.deepEqual(v([{ id: 'q', label: 'Q', type: 'number', integer: true }], { q: 1.5 }).map(p => p.code), ['NOT_WHOLE']);
+  checkValidation(validate);
 });
 
 test('RT-07: export file is one multi-sheet workbook and neutralises formula text', () => {
-  const run = rtContext(['safeCellText', 'xmlText', 'workbookXml']);
+  const { run } = reference.workbook();
   for (const lead of ['=', '+', '-', '@']) assert.equal(run(`safeCellText(${JSON.stringify(lead + 'SUM(A1)')})`), "'" + lead + 'SUM(A1)');
   assert.equal(run("safeCellText('Maya Chen')"), 'Maya Chen');
   const xml = run(`workbookXml([{name:'Order register',columns:['Order','Owner','Amount','Date'],rows:[[{type:'string',value:'ORD-1'},{type:'string',value:'=HYPERLINK("x")'},{type:'float',value:12.5},{type:'date',value:'2026-09-01'}]]},{name:'Order register',columns:['A'],rows:[]}])`);
@@ -1666,10 +1577,7 @@ test('RT-07: export file is one multi-sheet workbook and neutralises formula tex
 });
 
 test('RT-08: message intents are data; unknown, duplicate and expired messages do nothing', () => {
-  const calls = [];
-  const run = rtContext(['deliverMessage'], `const state={signedOut:false,seenMessages:new Set(),messages:[],tabs:[{key:'orders:ops',screenId:'orders'},{key:'customers:ops',screenId:'customers'}],screens:{'orders:ops':{dirty:false},'customers:ops':{dirty:true}},pollingSeconds:10};
-    const telemetry=[];const nextId=p=>p+'-1';const paintMessages=()=>{},announce=()=>{},refreshChrome=()=>{};
-    const messageBox=o=>calls.push('box:'+o.modeless),endSession=r=>calls.push('end:'+r),refreshScreen=(k,o)=>calls.push('refresh:'+k+':'+o.auto);`, { calls });
+  const { calls, run } = reference.messages();
   assert.equal(run("deliverMessage({id:'a',type:'notification',title:'T',text:'x'})"), 'delivered');
   assert.equal(run("deliverMessage({id:'a',type:'notification',title:'T',text:'x'})"), 'duplicate');
   assert.equal(run('state.messages.length'), 1);
@@ -1748,15 +1656,10 @@ test('Cross-prototype: fields, criteria, value lists and sample rows agree', () 
 });
 
 async function checkRuntimeService() {
-  const apiSource = runtime.slice(runtime.indexOf('    const api = {'), runtime.indexOf('    const iconMap ='));
-  const service = () => {
-    const context = vm.createContext({ structuredClone, Date, Error, setTimeout });
-    vm.runInContext(`const source=${JSON.stringify(rt)},session=source.session,metadata=source.screenDefinitions,db=structuredClone(source.dataSources),state={sessionEpoch:0,signedOut:false};
-      ${implementation(runtime, 'validate')}\n${implementation(runtime, 'permissionsFor')}\n${implementation(runtime, 'rowScopeFor')}\n${apiSource}\napi.wait=()=>Promise.resolve();`, context);
-    return code => vm.runInContext(code, context);
-  };
+  const service = () => reference.service().run;
   // The signed-in sample user is an operations editor scoped to region EU, so these orders are in scope.
-  const order = "{customer:'CUS-001',region:'EU',product:'PRD-100',orderDate:'2026-10-01',amount:10,status:'Pending',owner:'Maya Chen'}";
+  const orderValues = { customer:'CUS-001', region:'EU', product:'PRD-100', orderDate:'2026-10-01', amount:10, status:'Pending', owner:'Maya Chen' };
+  const order = JSON.stringify(orderValues);
   const ok = name => { passed++; console.log('PASS ' + name); };
 
   let s = service();
@@ -1793,7 +1696,7 @@ async function checkRuntimeService() {
   assert.equal((await s(`api.status('${r.operationId}')`)).outcome, 'committed');
   await s(`api.status('${r.operationId}')`);
   assert.equal(s('db.orders.length'), 9, 'a status check never applies the change twice');
-  ok('RT-12: an unknown outcome is resolved by read-only status checks');
+  ok('RT-12: polling resolves an unknown outcome without inserting twice');
 
   s = service();
   r = await s("api.save('orders',{customer:'CUS-001',amount:-1})");
@@ -1831,19 +1734,25 @@ async function checkRuntimeService() {
   s("source.applications[0].roles.find(r=>r.id==='operations-editor').rowScopes[0].operator='near'");
   assert.equal((await s("api.query('orders')")).rows.length, 0, 'an unknown scope operator fails closed');
   ok('RT-15: row scope is applied by the service; rows outside it can be neither read nor changed, and a change cannot leave it');
+
+  const { referenceProbes, checkModularity } = require('./modularity.cjs');
+  const probes = referenceProbes(reference, orderValues);
+  await checkModularity(probes, { reference: !process.argv.includes('--require-corrected') });
 }
 
 async function checkSessionBoundary() {
   let release;
-  const wait=new Promise(resolve=>release=resolve),context=vm.createContext({structuredClone,Date,Error,setTimeout});
-  const apiSource=runtime.slice(runtime.indexOf('    const api = {'),runtime.indexOf('    const iconMap ='));
-  vm.runInContext(`const state={sessionEpoch:0,signedOut:false},db={orders:[]};${apiSource}`,context);
-  context.pendingWait=wait;vm.runInContext('api.wait=()=>pendingWait',context);
-  const save=vm.runInContext("api.save('orders',{id:'test',version:0})",context);
-  const removal=vm.runInContext("api.remove('orders','test')",context);
-  vm.runInContext('state.signedOut=true;state.sessionEpoch++;delete db.orders',context);release();
-  await assert.rejects(save,/Session ended/);await assert.rejects(removal,/Session ended/);
-  assert.equal(vm.runInContext('Object.keys(db).length',context),0);
+  const wait = new Promise(resolve => { release = resolve; });
+  const { api, state, db } = reference.service(() => wait);
+  const save = api.save('orders', { id: 'test', version: 0 });
+  const removal = api.remove('orders', 'test');
+  state.signedOut = true;
+  state.sessionEpoch++;
+  for (const key of Object.keys(db)) delete db[key];
+  release();
+  await assert.rejects(save, /Session ended/);
+  await assert.rejects(removal, /Session ended/);
+  assert.deepEqual(Object.keys(db), []);
   passed++;console.log('PASS Pass 2: late save/delete cannot repopulate an ended session');
 }
 checkSessionBoundary().then(checkRuntimeService).then(summary).catch(error=>{console.error(error);summary();process.exitCode=1;});
