@@ -1,6 +1,6 @@
 # UI modularity review · 20 December 2026
 
-[Design](../../design/DESIGN-2026-12-20-ui-modularity.md) · [Tasks](../../tasks/TASKS-2026-12-20-ui-modularity.md) · [M01 baseline, test changes and browser evidence](baseline.md)
+[Design](../../TECHNICAL_DESIGN.md#component-boundaries) · [Tasks](../../IMPLEMENTATION_PLAN.md#ui-acceptance-register) · [M01 baseline, test changes and browser evidence](baseline.md)
 
 The line ranges and fingerprints below describe the original snapshot. See the [M02 change record](test-bridge.md#source-changes-since-m01) for changes since M01, the [fixture catalogue](test-bridge.md#test-entry-points-and-remaining-dependencies) for moved test helpers and the [current inventory](../../../tests/fixtures/reference-inventory.json) for the reorganized files.
 
