@@ -1,7 +1,7 @@
 # annper Architecture Decision Records
 
-**Version:** 0.4\
-**Date:** 2026-12-20\
+**Version:** 0.7\
+**Date:** 2026-12-21\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Architecture, security, and compatibility decisions
@@ -32,7 +32,9 @@ later ADR contains the governing rationale.
 | [ADR-006](#adr-006--live-user-administration-outside-publication) | Earlier D-022 user-administration model | Superseded by ADR-008 | 2026-10-10 |
 | [ADR-007](#adr-007--administrative-roles-granted-in-the-authoring-tool) | D-023 Studio access | Approved | 2026-10-10 |
 | [ADR-008](#adr-008--roles-and-users-belong-to-each-application-configuration) | Revised D-022 application-access model | Approved | 2026-10-10 |
-| [ADR-009](#adr-009--canonical-reference-source-by-component) | D-009 reference source by component | Proposed | 2026-12-19 |
+| [ADR-009](#adr-009--canonical-reference-source-by-component) | D-009 reference source by component | Approved | 2026-12-21 |
+| [ADR-010](#adr-010--phase-1-behavior-decisions) | D-025 join matches, export scope and host configuration | Approved | 2026-12-21 |
+| [ADR-011](#adr-011--operations-hub-scope) | D-026 first application and initial scope under D-019 and D-021 | Approved | 2026-12-21 |
 
 ## ADR-001 — Legacy defect disposition policy
 
@@ -273,7 +275,7 @@ NFR-SEC-002 role matrix per application at Gate D.
 
 ## ADR-009 — Canonical reference source by component
 
-**Status:** Proposed on 2026-12-19\
+**Status:** Approved on 2026-12-21 following the 2026-12-19 proposal\
 **Owner:** Mark Raysmith, Legacy technical owner\
 **Decision register ID:** D-009\
 **Affected requirements:** FR-PROJ-001..003, FR-BUILD-001..002, FR-BUILD-004,
@@ -288,7 +290,7 @@ identify which files work together. Their members also contain known defects.
 The comparison below uses project membership, the source differences and the
 archive and type-library evidence in [functional specification section 42](annper-functional-specification.md#42-source-lineage-and-build-integrity-findings).
 
-### Proposed decision
+### Decision
 
 Use these references for interpreting behavior. Follow each project's explicit
 member links, including links outside its folder, with the exceptions below.
@@ -327,4 +329,80 @@ The reference establishes provenance only. No legacy build or binary execution
 is required. A changed manifest or contradictory source finding reopens the
 affected selection for review under D-009.
 
-**Approval pending** — Mark Raysmith as Legacy technical owner.
+**Approved on 2026-12-21** by Mark Raysmith as Legacy technical owner.
+The [A1 comparison](../IMPLEMENTATION_PLAN.md#a1-reference-verification)
+confirmed the manifest, project membership and source differences above.
+This approval selects the reference sources. Gate B behavior decisions and
+D-019 adapter qualification remain separate.
+
+## ADR-010 — Phase 1 behavior decisions
+
+**Status:** Approved on 2026-12-21\
+**Owner:** Mark Raysmith, Product/domain owner\
+**Decision register ID:** D-025\
+**Affected requirements:** FR-JOIN-005, FR-JOIN-006, FR-EXCEL-002,
+FR-CMD-006, FR-CMD-008, FR-CMD-009 and DEF-024
+
+### Context
+
+The [B1 review](annper-functional-specification.md#332-phase-1-behavior-review-and-acceptance-cases)
+found three gaps in the reference. The join documentation gives one option
+two meanings. Detail export can use the master rows. Host flags can be
+overwritten by registry settings after command processing.
+
+### Decision
+
+| Behavior | Approved rule | Reason |
+|---|---|---|
+| Multiple child matches | Require an explicit policy to reject duplicates, select the first child by a stable total order or expand within declared limits. Keep cache refresh independent. | Provider row order must not change which child appears. Expansion needs a bound. |
+| Export | Use the active authorized dataset. Tree output requires an explicit report definition. Export the transformed rows for a report. | A user working on one order's lines must not receive unrelated master records. |
+| Host settings | For each setting, approved deployment overrides take priority over environment settings, then administrative defaults. Security constraints always apply. Secrets remain server-side. | Operators need predictable configuration across hosts. Browser input cannot change server policy. |
+
+### Consequences and validation
+
+The compiler validates join policy and report bindings. The export service
+checks the selected scope. The host validates effective settings at startup.
+Verify with AT-FR-JOIN-006, AT-FR-EXCEL-002 and AT-FR-CMD-006 in §33.2 of
+the functional specification. These cases await implementation. A change to
+any rule requires product review and a superseding decision for that rule.
+
+**Approved on 2026-12-21** by Mark Raysmith as Product/domain owner.
+
+## ADR-011 — Operations Hub scope
+
+**Status:** Approved on 2026-12-21\
+**Owner:** Mark Raysmith, Operations Hub application owner\
+**Decision register IDs:** D-026, D-021 and D-019 (initial slice only)\
+**Affected requirements:** FR-DC-003, FR-DC-004, FR-EXT-VAL-004,
+FR-EXT-FUNC-003, FR-EXT-SVC-001..005, FR-EXT-DB-001, WDES-004 and WDES-024
+
+### Context
+
+The [dependency review](../IMPLEMENTATION_PLAN.md#b2-operations-hub-scope)
+found two editable datasets and two read-only lookup datasets on one logical
+business connection. The customer query is a provider procedure. The screens
+require no legacy helper or second business write destination.
+
+### Decision
+
+- **D-026.** Mark Raysmith owns Operations Hub (`ops`). Deliver Order register
+  and Customer records first, with their Studio publication workflow and
+  lookup dependencies. Risk & Controls is an isolation fixture only.
+- **D-021.** Operations Hub writes to one business target per mutation through
+  `ops-db`. Reject dual-source definitions. No provider pair is approved.
+  Keep transaction-linked outcome evidence and durable delivery obligations.
+- **D-019.** Admit no legacy validation, function, Simple Service or database
+  helper in this slice. The platform-wide extension decision remains open.
+
+### Consequences and validation
+
+Reject an additional business write destination or legacy helper binding
+before activation. Verify zero provider changes, an unchanged active digest,
+and separate application access using AT-FR-DC-004, AT-WDES-024, AT-WDES-004
+and AT-WDES-027. A future dual-source need requires a new scope decision
+and provider-pair qualification under design §14.6. An extension requires
+its own D-019 review. This decision leaves the B3 catalogue, fixtures,
+physical database policy and Gate B outcome for separate review.
+
+**Approved on 2026-12-21** by Mark Raysmith in the product/domain, database
+and migration technical lead roles.
