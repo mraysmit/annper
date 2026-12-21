@@ -142,7 +142,9 @@ class Locator {
         this.scrollIntoView({ block: 'center', inline: 'center' });
         const r = this.getBoundingClientRect();
         if (!r.width || !r.height) return { problem: 'it has no size on screen' };
-        const x = r.left + r.width / 2, y = r.top + r.height / 2, hit = document.elementFromPoint(x, y);
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        const root = this.getRootNode(), outer = document.elementFromPoint(x, y);
+        const hit = root.host && outer === root.host ? root.elementFromPoint(x, y) : outer;
         const label = hit && hit.closest('label');
         if (!hit || !(hit === this || this.contains(hit) || (label && label.control === this)))
           return { problem: 'it is covered by ' + (hit ? (hit.getAttribute('aria-label') || hit.innerText || hit.tagName).toString().replace(/\\s+/g, ' ').slice(0, 60) : 'nothing') };
@@ -247,7 +249,7 @@ class Locator {
     }, { within });
   }
   // Waits for a state: visible, gone, enabled, disabled, checked, unchecked, pressed, unpressed, expanded, collapsed,
-  // focused, selected, invalid,
+  // focused, selected, invalid, in-view (rendered and unobstructed without scrolling),
   // or focus-within (the keyboard focus is on the element or anything inside it).
   async is(stateName, { within } = {}) {
     await until(this.page, `${this} is ${stateName}`, async () => {
@@ -255,6 +257,20 @@ class Locator {
       const f = await this.one();
       if (!f.id) return { ok: false, detail: f.problem + await this.nearby() };
       if (stateName === 'visible') return { ok: true };
+      if (stateName === 'in-view') return this.call(f.id, `function () {
+        if (!this.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+          return { ok: false, detail: 'hidden or transparent' };
+        const r = this.getBoundingClientRect();
+        if (!r.width || !r.height || r.left < 0 || r.top < 0 ||
+            r.right > document.documentElement.clientWidth || r.bottom > document.documentElement.clientHeight)
+          return { ok: false, detail: 'empty or outside the viewport: ' + JSON.stringify(r) };
+        // Sample the middle and each edge, avoiding rounded corners.
+        for (const [u,v] of [[.5,.5],[.05,.5],[.95,.5],[.5,.05],[.5,.95]]) {
+          const hit = document.elementFromPoint(r.left + r.width*u, r.top + r.height*v);
+          if (!this.contains(hit)) return { ok: false, detail: 'clipped or covered by ' + (hit?.tagName || 'viewport') };
+        }
+        return { ok: true };
+      }`);
       if (stateName === 'focus-within') return { ok: await this.call(f.id, 'function () { return this.contains(document.activeElement) && document.hasFocus(); }'), detail: 'the focus is outside it' };
       const n = await this.node(f.id), checked = prop(n, 'checked');
       const value = { enabled: !prop(n, 'disabled'), disabled: !!prop(n, 'disabled'), checked: checked === true || checked === 'true', unchecked: !(checked === true || checked === 'true'),
