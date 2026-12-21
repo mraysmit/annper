@@ -1,0 +1,13 @@
+{
+  "name": "annper-modularity-spike",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "tsc && node checks/graph.mjs",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "browser": "npm run build && node test/browser.mjs",
+    "start": "npm run build && node local/start.mjs"
+  },
+  "devDependencies": { "typescript": "5.9.3" }
+}
