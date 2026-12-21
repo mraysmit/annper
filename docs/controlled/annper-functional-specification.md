@@ -1,7 +1,7 @@
 # annper Functional Specification
 
-**Version:** 0.19\
-**Date:** 2026-12-19\
+**Version:** 0.21\
+**Date:** 2026-12-20\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Observable behavior, functional scope, compatibility, non-functional requirements, and legacy defects
@@ -25,6 +25,8 @@
 | 0.17 | 2026-12-19 | Clarified accessible control names, motion preferences and the prototype demonstration boundary in section 33.1. |
 | 0.18 | 2026-12-19 | Defined visible actions, confirmed results and single-step playback for the local demo in section 33.1. |
 | 0.19 | 2026-12-19 | Required browser input through the ordinary application pages for the live demo in section 33.1. |
+| 0.20 | 2026-12-19 | Added topic selection and coverage expectations for the live demo in section 33.1. |
+| 0.21 | 2026-12-20 | Updated the link to generated traceability after reorganizing the documentation. |
 
 ## 1. Document purpose
 
@@ -1588,6 +1590,12 @@ state directly or activate a release. Label the intended action, highlight
 its target and show the click and text entry. Verify the outcome on the
 page before explaining it. Stop on mismatch and leave the page available
 for inspection. Offer pause, single steps, speed control and manual takeover.
+The viewer can jump to a topic or replay it without first completing
+earlier topics. Disclose that switching topics closes the previous example.
+Cover each configured Workspace screen family, both sample applications
+and the Studio configuration, access and platform areas. Demonstrate
+outcomes such as a corrected validation error and a limit breach. Record
+untoured workflows separately from covered screens in the test design.
 The earlier player is a reference artifact. Sample identities and simulated
 outcomes are excluded from product approval evidence.
 
@@ -1622,7 +1630,7 @@ For each application authored in the rebuild, the following shall be produced an
 - the system-message and administrative workflow catalog;
 - field-level validation, default, formatting, lookup, and editability rules;
 - acceptance scenarios and test IDs; and
-- updates to the generated [requirements-to-test traceability matrix](annper-requirements-traceability.md) as executable fixtures are added.
+- updates to the generated [requirements-to-test traceability matrix](../generated/annper-requirements-traceability.md) as executable fixtures are added.
 
 ## 35. Current coverage statement
 
