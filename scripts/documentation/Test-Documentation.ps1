@@ -1,5 +1,5 @@
 param(
-    [string]$ProjectRoot = (Split-Path $PSScriptRoot -Parent),
+    [string]$ProjectRoot = (Join-Path $PSScriptRoot '../..'),
     [string]$LegacySourceRoot = $env:LEGACY_SOURCE_ROOT
 )
 
@@ -9,28 +9,25 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = (Resolve-Path -LiteralPath $ProjectRoot).ProviderPath
-$DocsRoot = Join-Path $ProjectRoot 'docs'
+$DocsRoot = Join-Path $ProjectRoot 'docs/controlled'
 $SpecPath = Join-Path $DocsRoot 'annper-functional-specification.md'
 $DesignPath = Join-Path $DocsRoot 'annper-modern-web-system-design.md'
 $MasterPath = Join-Path $DocsRoot 'annper-migration-master.md'
 $AdrPath = Join-Path $DocsRoot 'annper-architecture-decisions.md'
 $ControlPath = Join-Path $DocsRoot 'annper-document-control.md'
-$TraceabilityPath = Join-Path $DocsRoot 'annper-requirements-traceability.md'
+$TraceabilityPath = Join-Path $ProjectRoot 'docs/generated/annper-requirements-traceability.md'
 $errors = @()
 
-# ---- required controlled documents and allowed working guides
-$expectedDocs = @('annper-document-control.md', 'annper-functional-specification.md', 'annper-migration-master.md', 'annper-modern-web-system-design.md', 'annper-architecture-decisions.md')
-$allowedDocs = @($expectedDocs) + @('annper-deployment-guide.md', 'annper-requirements-traceability.md')
-$actualDocs = Get-ChildItem -LiteralPath $DocsRoot -Recurse -File | ForEach-Object { $_.Name } | Sort-Object
-foreach ($name in $expectedDocs) {
-    if ($name -notin $actualDocs) { $errors += "docs folder is missing controlled document: $name" }
-}
-foreach ($name in $actualDocs) {
-    if ($name -notin $allowedDocs) { $errors += "docs folder contains an unclassified document: $name" }
-}
-$missingRequired = @($expectedDocs | Where-Object { $_ -notin $actualDocs }).Count
-foreach ($path in @($TraceabilityPath, (Join-Path $ProjectRoot 'README.md'), (Join-Path $ProjectRoot 'baseline\legacy-source.sha256'), (Join-Path $ProjectRoot 'baseline\legacy-source-manifest.sha256'))) {
-    if (-not (Test-Path -LiteralPath $path)) { $errors += "required file is missing: $([IO.Path]::GetRelativePath($ProjectRoot, $path))"; $missingRequired++ }
+# Require authoritative files at their exact paths, regardless of similarly named working notes.
+$controlled = @($SpecPath, $DesignPath, $MasterPath, $AdrPath, $ControlPath)
+$required = $controlled + @($TraceabilityPath, (Join-Path $ProjectRoot 'README.md'),
+    (Join-Path $ProjectRoot 'baseline/legacy-source.sha256'), (Join-Path $ProjectRoot 'baseline/legacy-source-manifest.sha256'))
+$missingRequired = 0
+foreach ($path in $required) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        $errors += "Required file is missing: $([IO.Path]::GetRelativePath($ProjectRoot, $path))"
+        $missingRequired++
+    }
 }
 # The remaining checks read these files; report what is missing instead of failing on a path.
 if ($missingRequired -gt 0) {
@@ -39,7 +36,28 @@ if ($missingRequired -gt 0) {
 }
 
 # ---- tables, links, machine paths
-$markdownFiles = Get-ChildItem -LiteralPath $ProjectRoot -Recurse -File -Filter '*.md' | Where-Object { $_.FullName -notlike '*\.git\*' -and $_.FullName -notlike '*\.history\*' }
+function Get-ProjectFiles([string]$Directory) {
+    foreach ($item in Get-ChildItem -LiteralPath $Directory -Force) {
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        if (-not $item.PSIsContainer) { $item; continue }
+        if ($item.Name -in @('.git','.history','.vs','.vscode','node_modules','build','bin','obj','artifacts')) { continue }
+        Get-ProjectFiles $item.FullName
+    }
+}
+$files = @(Get-ProjectFiles $ProjectRoot)
+$reserved = ($controlled + $TraceabilityPath) | ForEach-Object { [IO.Path]::GetFileName($_) }
+foreach ($file in $files) {
+    $relative = [IO.Path]::GetRelativePath($ProjectRoot, $file.FullName).Replace('\','/')
+    if ($relative -match '^docs/' -and $file.FullName -cnotin $required) {
+        if ($file.Name -in $reserved -or $relative -cnotmatch '^docs/((design|guides|handover|plans|tasks)/.+\.md|reviews/.+\.(md|html|png))$') {
+            $errors += "Unclassified or misplaced document: $relative"
+        }
+    }
+    if ($file.DirectoryName -eq $ProjectRoot -and $file.Extension -eq '.md' -and $file.Name -notin @('README.md','CONTRIBUTING.md','AGENTS.md')) {
+        $errors += "Move working document into docs: $relative"
+    }
+}
+$markdownFiles = @($files | Where-Object Extension -eq '.md')
 $pipeRegex = [regex]'(?<!\\)\|'
 foreach ($file in $markdownFiles) {
     $lines = Get-Content -LiteralPath $file.FullName
@@ -51,13 +69,18 @@ foreach ($file in $markdownFiles) {
             if ($pipeCount -ne $expectedPipes) { $errors += "$($file.Name):$($i + 1) table has $pipeCount pipes; expected $expectedPipes" }
         } else { $inTable = $false; $expectedPipes = 0 }
     }
+}
+$reviewRoot = (Join-Path $ProjectRoot 'docs/reviews') + [IO.Path]::DirectorySeparatorChar
+$reports = @($files | Where-Object { $_.Extension -eq '.html' -and $_.FullName.StartsWith($reviewRoot) })
+foreach ($file in ($markdownFiles + $reports)) {
     $raw = Get-Content -LiteralPath $file.FullName -Raw
-    foreach ($match in [regex]::Matches($raw, '\[[^\]]+\]\(([^)]+)\)')) {
+    $linkPattern = if ($file.Extension -eq '.html') { '(?i)\b(?:href|src)="([^"]+)"' } else { '\[[^\]]+\]\(([^)]+)\)' }
+    foreach ($match in [regex]::Matches($raw, $linkPattern)) {
         $link = $match.Groups[1].Value
-        if ($link -match '^(https?://|mailto:)') { continue }
+        if ($link -match '^(https?://|mailto:|data:)') { continue }
         $pathPart = [uri]::UnescapeDataString(($link -replace '#.*$', ''))
         # A bare "#anchor" link resolves against the current document.
-        $target = if ($pathPart) { Join-Path $file.DirectoryName $pathPart } else { $file.FullName }
+        $target = if ($pathPart) { [IO.Path]::GetFullPath($pathPart, $file.DirectoryName) } else { $file.FullName }
         if (-not (Test-Path -LiteralPath $target)) { $errors += "$($file.Name) has missing local link: $link"; continue }
         if ($link -match '#(.+)$' -and $target -like '*.md') {
             $anchor = $Matches[1]
@@ -65,12 +88,16 @@ foreach ($file in $markdownFiles) {
                 (($_.Groups[1].Value.ToLowerInvariant() -replace '[^\p{L}\p{N}\s_-]', '') -replace '\s', '-')
             }
             if ($anchor -notin $headings) { $errors += "$($file.Name) links to missing anchor: $link" }
+        } elseif ($target -like '*.html' -and $target.StartsWith($reviewRoot) -and $link -match '#(?!L\d+(?:-L\d+)?$)(.+)$') {
+            # A source line citation (#L1-L10) is distinct from an HTML element ID.
+            $idPattern = '\bid="' + [regex]::Escape($Matches[1]) + '"'
+            if ((Get-Content -LiteralPath $target -Raw) -cnotmatch $idPattern) { $errors += "$($file.Name) links to missing HTML anchor: $link" }
         }
     }
 }
 $machinePaths = Select-String -Path $markdownFiles.FullName -Pattern 'C:\\Users\\|(?<![A-Za-z])[A-Z]:\\Documents' -AllMatches
 foreach ($match in $machinePaths) { $errors += "$($match.Filename):$($match.LineNumber) contains a machine-specific path" }
-$toolFiles = Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'tools') -Filter '*.ps1'
+$toolFiles = Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'scripts') -Filter '*.ps1' -File -Recurse
 $uncPattern = [regex]('\\' + '\\' + '[A-Za-z0-9_-]+' + '\\')
 foreach ($tool in $toolFiles) {
     $toolLines = Get-Content -LiteralPath $tool.FullName
@@ -86,7 +113,7 @@ $uncExemptRow = '^\|\s*`\$\{LEGACY_SOURCE_ROOT\}`\s*\|'
 foreach ($file in $markdownFiles) {
     $docLines = Get-Content -LiteralPath $file.FullName
     for ($i = 0; $i -lt $docLines.Count; $i++) {
-        if ($file.Name -eq 'annper-migration-master.md' -and $docLines[$i] -match $uncExemptRow) { continue }
+        if ($file.FullName -eq $MasterPath -and $docLines[$i] -match $uncExemptRow) { continue }
         if ($uncPattern.IsMatch($docLines[$i])) { $errors += "$($file.Name):$($i + 1) embeds a share path; only annper-migration-master.md section 9.1 may record the reviewed location" }
     }
 }
@@ -196,14 +223,18 @@ if ($traceabilityRaw -notmatch '(?s)<!-- BEGIN GENERATED TRACEABILITY -->(.*?)<!
         $errors += "Traceability row $($row.Groups[1].Value) has no delivery phase; cite it in a governance-plan quality gate or map its prefix in Build-ControlledArtifacts.ps1"
     }
 
-    # Freshness: regenerate the artifact in a scratch copy and require a byte-identical block.
+    # Freshness: regenerate the artifact in a scratch copy and require the entire document to match after newline normalization.
     $scratch = Join-Path ([IO.Path]::GetTempPath()) ('annper-trace-' + [guid]::NewGuid().ToString('N'))
     try {
-        foreach ($sub in @('docs', 'baseline', 'tools')) { Copy-Item -LiteralPath (Join-Path $ProjectRoot $sub) -Destination (Join-Path $scratch $sub) -Recurse -Force }
-        & (Join-Path $scratch 'tools\Build-ControlledArtifacts.ps1') -ProjectRoot $scratch -SkipBaseline 3>$null | Out-Null
-        $regenerated = (Get-Content -LiteralPath (Join-Path $scratch 'docs\annper-requirements-traceability.md') -Raw) -replace "`r`n", "`n"
-        $regeneratedBlock = if ($regenerated -match '(?s)<!-- BEGIN GENERATED TRACEABILITY -->(.*?)<!-- END GENERATED TRACEABILITY -->') { $Matches[1] } else { '' }
-        if (($traceBlock -replace "`r`n", "`n") -ne $regeneratedBlock) { $errors += 'annper-requirements-traceability.md is stale; run tools/Build-ControlledArtifacts.ps1' }
+        [void][IO.Directory]::CreateDirectory((Join-Path $scratch 'docs'))
+        foreach ($sub in @('docs/controlled', 'baseline')) {
+            Copy-Item -LiteralPath (Join-Path $ProjectRoot $sub) -Destination (Join-Path $scratch $sub) -Recurse
+        }
+        & (Join-Path $PSScriptRoot 'Build-ControlledArtifacts.ps1') -ProjectRoot $scratch -SkipBaseline 3>$null | Out-Null
+        $regenerated = Get-Content -LiteralPath (Join-Path $scratch 'docs/generated/annper-requirements-traceability.md') -Raw
+        if ($traceabilityRaw.Replace("`r`n", "`n") -cne $regenerated.Replace("`r`n", "`n")) {
+            $errors += 'Traceability is stale. Run scripts/documentation/Build-ControlledArtifacts.ps1 -SkipBaseline'
+        }
     } finally {
         if (Test-Path -LiteralPath $scratch) {
             $scratchTarget = (Resolve-Path -LiteralPath $scratch).ProviderPath
