@@ -1,0 +1,36 @@
+name: Workspace and Studio modularity
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.11.1
+      - name: Reference contracts
+        run: node tests/contracts/Test-Mockups.cjs
+      - name: Shared validation
+        run: node tests/contracts/Test-Validation.cjs
+      - name: Documentation
+        run: ./scripts/documentation/Test-Documentation.ps1
+      - name: Configure Chrome
+        run: |
+          $browser = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe').'(default)'
+          "ANNPER_BROWSER=$browser" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Reference browser journeys
+        run: node tests/browser/run.cjs --coverage
+      - name: Restore pinned compiler
+        working-directory: spikes/modularity
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Dependency boundaries, controllers, services, recovery and HTTP
+        working-directory: spikes/modularity
+        run: npm test
+      - name: Isolated components and publication through restart
+        working-directory: spikes/modularity
+        run: node test/browser.mjs
