@@ -129,7 +129,7 @@ class Chrome {
   onAttached({ sessionId, targetInfo }) {
     if (targetInfo.type !== 'page') { this.send('Runtime.runIfWaitingForDebugger', {}, sessionId).catch(() => {}); return; }
     const opener = targetInfo.openerId && this.byTarget.get(targetInfo.openerId);
-    if (opener) { opener.attachPopup({ sessionId, targetInfo }).catch(error => opener.errors.push('pop-up setup: ' + error.message)); return; }
+    if (opener) { opener.attachPopup({ sessionId, targetInfo }).catch(error => opener.session.problems.push('pop-up setup: ' + error.message)); return; }
     const claim = this.claims.get(targetInfo.targetId);
     if (claim) { this.claims.delete(targetInfo.targetId); claim(sessionId); return; }
     this.attached.set(targetInfo.targetId, sessionId);
@@ -177,6 +177,8 @@ class Chrome {
 class Session {
   constructor(chrome, contextId, downloadDir, size, live) {
     this.realTime = live;
+    // One ordered stream for every tab, including navigation before the first step.
+    this.problems = [];
     Object.assign(this, { chrome, contextId, downloadDir, size, pages: [], active: null, downloads: new Map(), time: START_TIME });
   }
   // Opens a page as a tab of the session's one window. The window is opened with the session's first page and held
@@ -207,6 +209,9 @@ class Session {
     return page;
   }
   live() { return this.pages.filter(p => p.ready && !p.closed); }
+  checkProblems() {
+    if (this.problems.length) throw new Error(this.problems.splice(0).join('\n'));
+  }
   async now() { return this.time; }
   // The session's clock: time passes for every open page together, as it does for a person's windows.
   get clock() {
@@ -249,16 +254,21 @@ const keyCodeOf = key => KEY_CODES[key] ?? PUNCTUATION_CODES[key] ?? (/^[a-z0-9]
 class Page {
   constructor(session, sessionId, targetId, { popup, opener = null }) {
     Object.assign(this, { session, chrome: session.chrome, sessionId, targetId, popup, opener, closed: false, ready: false,
-      errors: [], consoleErrors: [], dialogs: [], popups: [], listeners: [] });
+      dialogs: [], popups: [], listeners: [] });
     this.chrome.pages.set(sessionId, this);
     this.chrome.byTarget.set(targetId, this);
     session.pages.push(this);
   }
   send(method, params) { return this.chrome.send(method, params, this.sessionId); }
   event(method, params) {
-    if (method === 'Runtime.exceptionThrown') this.errors.push(params.exceptionDetails.exception?.description || params.exceptionDetails.text);
-    if (method === 'Runtime.consoleAPICalled' && (params.type === 'error' || params.type === 'assert')) this.consoleErrors.push(params.args.map(a => a.value ?? a.description).join(' '));
-    if (method === 'Log.entryAdded' && params.entry.level === 'error') this.consoleErrors.push(params.entry.text);
+    const problems = this.session.problems;
+    if (method === 'Runtime.exceptionThrown') problems.push('page exception: ' + (params.exceptionDetails.exception?.description || params.exceptionDetails.text));
+    if (method === 'Runtime.consoleAPICalled' && (params.type === 'error' || params.type === 'assert')) problems.push('console error: ' + params.args.map(a => a.value ?? a.description).join(' '));
+    if (method === 'Log.entryAdded' && params.entry.level === 'error') {
+      const { source, text, url } = params.entry;
+      if (!(source === 'network' && url && coverageKey(url) === this.session.expectedMissing && text.includes('net::ERR_FILE_NOT_FOUND')))
+        problems.push('browser error: ' + text + (url ? ' (' + url + ')' : ''));
+    }
     if (method === 'Page.javascriptDialogOpening') { this.dialogs.push(`${params.type}: ${params.message}`); this.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {}); }
     if (method === 'Inspector.detached') this.closed = true;
     // The document is about to go (a reload, Sign in again, a window closing itself). It is paused at beforeunload, so
@@ -278,6 +288,10 @@ class Page {
   async prepare({ width, height, start, waiting = false }) {
     await this.send('Page.enable'); await this.send('Runtime.enable'); await this.send('Log.enable'); await this.send('DOM.enable');
     await this.send('Accessibility.enable');
+    if (!this.session.present) {
+      await this.send('Profiler.enable');
+      await this.send('Profiler.startPreciseCoverage', { callCount: true, detailed: false });
+    }
     // A live walkthrough uses the browser's own time, locale, viewport and storage.
     if (this.session.realTime) {
       if (!this.chrome.headed) await this.resize(width, height);
@@ -285,7 +299,6 @@ class Page {
       this.ready = true;
       return;
     }
-    await this.send('Profiler.enable'); await this.send('Profiler.startPreciseCoverage', { callCount: true, detailed: false });
     await this.send('Debugger.enable'); await this.send('DOMDebugger.setEventListenerBreakpoint', { eventName: 'beforeunload' });
     await this.send('Page.addScriptToEvaluateOnNewDocument', { source: pageSetup(start) });
     await this.send('Emulation.setTimezoneOverride', { timezoneId: 'Europe/London' });
@@ -307,7 +320,7 @@ class Page {
   // Coverage counts are taken and reset, then merged. Taking them before every action means a document that replaces
   // itself (reload, sign in again) has already given its counts.
   async takeCoverage() {
-    if (this.closed || this.session.realTime) return;
+    if (this.closed || this.session.present) return;
     try { this.chrome.mergeCoverage((await this.send('Profiler.takePreciseCoverage')).result); }
     catch (error) { if (!/session|target|closed|not found/i.test(error.message)) throw error; }
   }
@@ -375,6 +388,7 @@ class Page {
     const named = key in KEY_CODES, code = keyCodeOf(key === 'Space' ? ' ' : key);
     const text = named ? (key === 'Enter' ? '\r' : key === 'Space' ? ' ' : '') : (modifiers & ~MODIFIERS.Shift ? '' : key);
     const base = { modifiers, key: key === 'Space' ? ' ' : key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code };
+    if (/^[a-z]$/i.test(key)) base.code = 'Key' + key.toUpperCase();
     await this.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...base, ...(text ? { text, unmodifiedText: text } : {}) });
     await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
   }
@@ -394,10 +408,10 @@ class Page {
   async prefers(scheme) { this.scheme = scheme || ''; await this.emulateMedia(); }
   emulateMedia() { return this.send('Emulation.setEmulatedMedia', { media: this.mediaType || '', features: [{ name: 'prefers-color-scheme', value: this.scheme || '' }] }); }
   async screenshot(file) { const { data } = await this.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(file, Buffer.from(data, 'base64')); }
-  async close() {
+  async close({ keepPopups = false } = {}) {
     if (this.closed) return;
     await this.takeCoverage().catch(() => {});
-    for (const popup of this.popups) await popup.close();
+    if (!keepPopups) for (const popup of this.popups) await popup.close();
     this.closed = true;
     await this.chrome.send('Target.closeTarget', { targetId: this.targetId }).catch(() => {});
   }
