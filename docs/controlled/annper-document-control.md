@@ -1,7 +1,7 @@
 # annper Document Control
 
-**Version:** 0.20\
-**Date:** 2026-12-20\
+**Version:** 0.26\
+**Date:** 2026-12-21\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Document authority, versions, evidence, traceability, and approvals
@@ -54,18 +54,18 @@ functional specification and migration-master gates define completeness.
 
 | Document | Version/status | Owner | Required baseline approval |
 |---|---|---|---|
-| Functional specification | 0.21 / controlled working baseline | Product/domain owner | Product, legacy technical, security, test/quality |
-| Modern web system design | 0.19 / controlled working baseline | Migration technical lead | Product, security, database, operations, UI/workflow, test/quality |
-| Migration master | 0.23 / controlled working baseline | Migration technical lead | Product, security, database, operations, legacy technical, test/quality |
-| Architecture decision records | 0.4 / controlled working baseline | Migration technical lead | Owners named by each ADR |
-| Document control | 0.20 / controlled working baseline | Test/quality owner | Owners of linked evidence and tests |
+| Functional specification | 0.25 / controlled working baseline | Product/domain owner | Product, legacy technical, security, test/quality |
+| Modern web system design | 0.23 / controlled working baseline | Migration technical lead | Product, security, database, operations, UI/workflow, test/quality |
+| Migration master | 0.29 / controlled working baseline | Migration technical lead | Product, security, database, operations, legacy technical, test/quality |
+| Architecture decision records | 0.7 / controlled working baseline | Migration technical lead | Owners named by each ADR |
+| Document control | 0.26 / controlled working baseline | Test/quality owner | Owners of linked evidence and tests |
 
 ### 3.1 Derived and working artifacts
 
 | Artifact | Classification | Control rule |
 |---|---|---|
 | `../generated/annper-requirements-traceability.md` | Generated controlled artifact | Regenerate with `scripts/documentation/Build-ControlledArtifacts.ps1`; do not hand-edit |
-| `../guides/annper-deployment-guide.md` | Working guide | Controlled documents govern if wording differs |
+| `../USER_GUIDE.md` | Working guide | Controlled documents govern if wording differs |
 | `../../baseline/legacy-file-inventory.csv` | Generated evidence | Regenerate only from the reviewed source root |
 | `../../baseline/legacy-source.sha256` | Generated evidence | Contents identify the reviewed snapshot |
 | `../../baseline/legacy-source-manifest.sha256` | Generated evidence | Its SHA-256 identity is recorded below and in generated traceability |
@@ -123,6 +123,12 @@ last present at commit `bb1991a`.
 | 2026-12-19 | Functional 0.19, design 0.17, master 0.21, ADRs 0.3, control 0.18 | Made the automatic demo a browser journey over the normal interfaces. Retained the earlier HTML player for reference. | Working baseline. No change to publication authority. |
 | 2026-12-19 | Functional 0.20, design 0.18, master 0.22, ADRs 0.3, control 0.19 | Expanded the live browser journey to 10 selectable topics and documented the coverage limits. | Working baseline. No new approvals. |
 | 2026-12-20 | Functional 0.21, design 0.19, master 0.23, ADRs 0.4, control 0.20 | Separated controlled documents, generated traceability, working documents and review evidence. Updated links and script paths. | Working baseline. Approvals and gate decisions unchanged. |
+| 2026-12-21 | Functional 0.21, design 0.20, master 0.24, ADRs 0.4, control 0.21 | Repaired working guide paths after documentation consolidation. | Working baseline. Decisions, gates and approvals unchanged. |
+| 2026-12-21 | Functional 0.21, design 0.20, master 0.25, ADRs 0.5, control 0.22 | Reverified the 300-file manifest and source selections. Gate A passed and Phase 1 began. | Mark Raysmith approved D-009 through ADR-009 as Legacy technical owner. Whole-document baseline approvals remain pending. |
+| 2026-12-21 | Functional 0.22, design 0.21, master 0.26, ADRs 0.5, control 0.23 | Reviewed 18 B1 requirements, recorded source evidence and specified acceptance cases for each. | 15 reconciled by review. Three product decisions and D-021 scope remain open. No new approvals. |
+| 2026-12-21 | Functional 0.23, design 0.22, master 0.27, ADRs 0.6, control 0.24 | Closed B1 with rules for multiple matches, active dataset exports and host configuration. | Mark Raysmith approved D-025 through ADR-010 as Product/domain owner. Gate B and whole-document approvals remain open. |
+| 2026-12-21 | Functional 0.24, design 0.23, master 0.28, ADRs 0.7, control 0.25 | Closed B2 with Operations Hub, its owner, first screens and the write and extension boundaries in ADR-011. | Mark Raysmith approved D-026 and the scoped D-021 and D-019 decisions. B3 and Gate B await approval. |
+| 2026-12-21 | Functional 0.25, design 0.23, master 0.29, ADRs 0.7, control 0.26 | Completed B3, passed Gate B and entered Phase 2. | Mark Raysmith approved the Operations Hub catalogue, 14 scenarios and `ops-b3.1` fixtures. Baseline and Gate C approvals remain separate. |
 
 ## 7. Approval record
 
@@ -137,7 +143,9 @@ last present at commit `bb1991a`.
 | Test/quality owner | Mark Raysmith | Pending | — |
 | UI/workflow owner | Mark Raysmith | Pending | — |
 
-This approval covers the five controlled documents as a baseline. Individual
-decisions already approved on 10 October 2026 retain their approvals in
-`annper-architecture-decisions.md` and functional specification sections 31 and
-32.1.
+This table covers the five controlled documents as a baseline. Individual
+decisions retain their own approval records in the ADRs and functional
+specification sections 31 and 32.1. The 21 December 2026 decisions cover
+[source selection](annper-architecture-decisions.md#adr-009--canonical-reference-source-by-component),
+[Phase 1 behavior](annper-architecture-decisions.md#adr-010--phase-1-behavior-decisions)
+and [Operations Hub scope](annper-architecture-decisions.md#adr-011--operations-hub-scope).
