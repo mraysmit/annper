@@ -2,13 +2,13 @@
 
 **20 December 2026 · Proposed engineering backlog**
 
-[Design and findings](../design/DESIGN-2026-12-20-ui-modularity.md) · [Line-by-line scope](../reviews/2026-12-20-modularity/index.md) · [Production sequence](../plans/PLAN-2026-12-19-production-implementation.md) · [Gate D backlog](../plans/PLAN-2026-12-19-first-production-slice.md) · [Browser evidence](../design/TEST-DESIGN-2026-12-13-browser-tests.md)
+[Design and findings](DESIGN-2026-12-20-ui-modularity.md) · [Line-by-line scope](../../reviews/2026-12-20-modularity/index.md) · [Production sequence](PLAN-2026-12-21-java-server-api-ui.md) · [Gate D backlog](PLAN-2026-12-19-first-production-slice.md) · [Browser evidence](TEST-DESIGN-2026-12-13-browser-tests.md)
 
 **Goal.** A component can display every supported state and report input with only frozen display data and an event collector. The same workflow can finish without a browser. All state changes, policy decisions and external effects have named owners and independent tests.
 
 ## How to deliver
 
-The [M01 baseline](../reviews/2026-12-20-modularity/baseline.md) and [M02 test bridge](../reviews/2026-12-20-modularity/test-bridge.md) are in place. The [M03 experiment](../../spikes/modularity/README.md) now runs. All twelve M04–M15 packages have [local code and evidence](../reviews/2026-12-20-modularity/spike.md). Production acceptance remains open. Checked boxes below record observed work at the stated boundary. M numbers are local work IDs. D1–D9 and E1–E9 refer to the existing delivery plans. Keep the [migration master](../controlled/annper-migration-master.md) gates and [readiness review](../controlled/annper-modern-web-system-design.md#35-definition-of-implementation-ready) in force.
+The [M01 baseline](../../reviews/2026-12-20-modularity/baseline.md) and [M02 test bridge](../../reviews/2026-12-20-modularity/test-bridge.md) are in place. The [M03 experiment](../../../spikes/modularity/README.md) now runs. All twelve M04–M15 packages have [local code and evidence](../../reviews/2026-12-20-modularity/spike.md). Production acceptance remains open. Checked boxes below record observed work at the stated boundary. M numbers are local work IDs. D1–D9 and E1–E9 refer to the existing delivery plans. Keep the [migration master](../../controlled/annper-migration-master.md) gates and [readiness review](../../controlled/annper-modern-web-system-design.md#35-definition-of-implementation-ready) in force.
 
 | Order | Deliverable | Completion point |
 |---|---|---|
@@ -26,28 +26,28 @@ For each move, identify the source range, its replacement module, a public behav
 
 **Lead** Test and product · **Depends on** source review · **Evidence** WDES-002, 013, 018
 
-- [x] Match the [inventory](../reviews/2026-12-20-modularity/index.md) to the working tree. Recheck changed ranges and record the commit or working snapshot used for comparison. Capture runner versions, configuration digests, browser matrix, failing cases and screenshots.
-- [x] Map W1–W13, S1–S8, configuration variants, combined journey and demo to the slice or an E increment. Confirm sample differences in the [slice catalogue](../plans/PLAN-2026-12-19-first-production-slice.md) including scope, precision, cache, output and review policy.
-- [x] Turn the [eight reproduced cases](../reviews/2026-12-20-modularity/index.md#reproduced-behavior) into repeatable regression tests. Mark each expected failure against the current implementation and require the corrected behavior in the replacement.
+- [x] Match the [inventory](../../reviews/2026-12-20-modularity/index.md) to the working tree. Recheck changed ranges and record the commit or working snapshot used for comparison. Capture runner versions, configuration digests, browser matrix, failing cases and screenshots.
+- [x] Map W1–W13, S1–S8, configuration variants, combined journey and demo to the slice or an E increment. Confirm sample differences in the [slice catalogue](PLAN-2026-12-19-first-production-slice.md) including scope, precision, cache, output and review policy.
+- [x] Turn the [eight reproduced cases](../../reviews/2026-12-20-modularity/index.md#reproduced-behavior) into repeatable regression tests. Mark each expected failure against the current implementation and require the corrected behavior in the replacement.
 - [x] **Pass when** each surface and high-priority finding has a named owner, baseline example and expected outcome. Distinguish reproduced behavior from static risks and unresolved product decisions.
 
-[M01 evidence and comparison matrix](../reviews/2026-12-20-modularity/baseline.md) · [Eight executable cases](../../tests/contracts/modularity.cjs). The reference run reports eight expected failures separately from the 112 passing contracts. Chrome passed all journeys. Edge stopped during date and time entry in S2 and S7. The M02 keyboard change addresses both cases.
+[M01 evidence and comparison matrix](../../reviews/2026-12-20-modularity/baseline.md) · [Eight executable cases](../../../tests/contracts/modularity.cjs). The reference run reports eight expected failures separately from the 112 passing contracts. Chrome passed all journeys. Edge stopped during date and time entry in S2 and S7. The M02 keyboard change addresses both cases.
 
 ### M02 · Make tests independent of inline source layout
 
 **Lead** Test and client engineering · **Depends on** M01
 
-- [x] Catalogue the indentation extractor, inline script anchors, VM contexts and synthetic globals in [Test-Mockups](../../tests/contracts/Test-Mockups.cjs). Provide a public test entry for each extracted responsibility. Keep legacy assertions running during migration. Reuse the same data and compare observable outcomes.
+- [x] Catalogue the indentation extractor, inline script anchors, VM contexts and synthetic globals in [Test-Mockups](../../../tests/contracts/Test-Mockups.cjs). Provide a public test entry for each extracted responsibility. Keep legacy assertions running during migration. Reuse the same data and compare observable outcomes.
 - [x] Change the configuration-copy harness to include any newly required local scripts. Preserve missing and altered configuration cases. Keep browser locators tied to visible controls and accessible names.
 - [x] **Pass when** a moved or reformatted pilot function still passes its behavior cases, an intentional behavior fault fails, and no migrated case relies on function source text. Retire each extraction helper only after its final consumer has moved.
 
-[M02 evidence and fixture catalogue](../reviews/2026-12-20-modularity/test-bridge.md) · [Validator](../../prototype/workspace-validation.js) · [Standalone behavior checks](../../tests/contracts/Test-Validation.cjs). The remaining inline extractions live in [reference fixtures](../../tests/fixtures/reference.cjs).
+[M02 evidence and fixture catalogue](../../reviews/2026-12-20-modularity/test-bridge.md) · [Validator](../../../prototype/workspace-validation.js) · [Standalone behavior checks](../../../tests/contracts/Test-Validation.cjs). The remaining inline extractions live in [reference fixtures](../../../tests/fixtures/reference.cjs).
 
 ### M03 · Establish composition and enforce dependencies
 
 **Lead** Client architecture and build · **Depends on** M02 · **Evidence** WDES-016, 018
 
-- [x] Define the [allowed dependencies](../design/DESIGN-2026-12-20-ui-modularity.md#3-module-boundaries), closed display and intent types, read-only snapshots and owned ports. Bind presenters, views, controllers and adapters in the entry point. Keep the three configuration globals and demonstration controls confined to local assembly.
+- [x] Define the [allowed dependencies](DESIGN-2026-12-20-ui-modularity.md#3-module-boundaries), closed display and intent types, read-only snapshots and owned ports. Bind presenters, views, controllers and adapters in the entry point. Keep the three configuration globals and demonstration controls confined to local assembly.
 - [x] Add import graph, source and build-output checks. Prove they reject a view importing a store through a re-export, an ambient fixture read, a view calling storage or transport, a controller touching the DOM and a production build including demo code. Cover dynamic imports. Exercise negative cases in isolated fixtures.
 - [ ] **Pass when** a clean production dependency graph excludes all demo paths, the negative cases fail for the expected reasons and the standalone demonstration still opens from the local launcher without a server.
 
@@ -81,7 +81,7 @@ For each move, identify the source range, its replacement module, a public behav
 
 **Lead** Client application and query · **Depends on** M06 · **Evidence** W7, W8, W12, WDES-017, 022, 023
 
-- [ ] Replace in-place family loaders with returned values. Apply the [request identity rules](../design/DESIGN-2026-12-20-ui-modularity.md#4-state-and-execution) to definition, page, lookup, detail, validation and refresh. Check success, error and cleanup. Centralize the refresh scheduler and cancellation.
+- [ ] Replace in-place family loaders with returned values. Apply the [request identity rules](DESIGN-2026-12-20-ui-modularity.md#4-state-and-execution) to definition, page, lookup, detail, validation and refresh. Check success, error and cleanup. Centralize the refresh scheduler and cancellation.
 - [ ] **Pass when** request B wins after A finishes last, even if cancellation was ignored. Check rows, changed flags, busy state, selection, error, focus and the next redraw. Repeat with parent change, tab close and reopen, session expiry, withdrawal and two simultaneous lookup fields.
 
 ### M08 · Deliver grid, lookup and record reads
@@ -104,8 +104,8 @@ For each move, identify the source range, its replacement module, a public behav
 
 **Lead** Change service, operations and client application · **Depends on** M09 · **Evidence** W8, W9, W12, WDES-012, 020–022
 
-- [ ] Replace retained callbacks with serializable operation state. Implement every transition in the [outcome table](../design/DESIGN-2026-12-20-ui-modularity.md#4-state-and-execution). Share the identity and duplicate-payload rules across change, action and other mutations. Keep status read-only.
-- [x] Strengthen [RT-12](../../tests/contracts/Test-Mockups.cjs#L1691-L1699) in the [replacement protocol suite](../../spikes/modularity/test/protocol.test.mjs). Hold settlement separately, poll repeatedly and assert zero business changes. Release settlement independently, restart and recover the same operation. Confirm exactly one commit and one logical effect.
+- [ ] Replace retained callbacks with serializable operation state. Implement every transition in the [outcome table](DESIGN-2026-12-20-ui-modularity.md#4-state-and-execution). Share the identity and duplicate-payload rules across change, action and other mutations. Keep status read-only.
+- [x] Strengthen [RT-12](../../../tests/contracts/Test-Mockups.cjs#L1691-L1699) in the [replacement protocol suite](../../../spikes/modularity/test/protocol.test.mjs). Hold settlement separately, poll repeatedly and assert zero business changes. Release settlement independently, restart and recover the same operation. Confirm exactly one commit and one logical effect.
 - [ ] **Pass when** a lost response, malformed receipt, cancellation race, key reuse with different input, effect failure and reopen in another session all give accurate outcomes. No blind replay, false failure or stale callback can clear a newer draft.
 
 ### M11 · Complete the other families and atomic detail changes
@@ -132,7 +132,7 @@ For each move, identify the source range, its replacement module, a public behav
 **Lead** Studio and metadata · **Depends on** M04–M05 and the shell contract from M06 · **Evidence** S1–S8, WDES-019, 027–028
 
 - [ ] Replace global application swaps and callback checkpoints with named draft operations. Include application, draft, expected revision and entity identity. Scope selection, history and undo/redo. Return diagnostics and allowed commands in projections. Keep live administration in a separate controller.
-- [ ] Bind all [Studio destinations](../design/DESIGN-2026-12-20-ui-modularity.md#5-component-allocation) to projected fields and explicit intents. Begin with the two slice screens. Use the shared control contract with bounded preview data and a restricted event sink. Keep connection checks behind a privileged service.
+- [ ] Bind all [Studio destinations](DESIGN-2026-12-20-ui-modularity.md#5-component-allocation) to projected fields and explicit intents. Begin with the two slice screens. Use the shared control contract with bounded preview data and a restricted event sink. Keep connection checks behind a privileged service.
 - [ ] **Pass when** edits, undo, redo and denied changes leave the other application untouched. Two editors cannot silently replace the same revision. No preview can call a live write, release, grant, action or report service. Preserve selection and focus across pane changes.
 
 ### M14 · Isolate compilation, approval and release
@@ -151,7 +151,7 @@ For each move, identify the source range, its replacement module, a public behav
 **Lead** Test, accessibility, operations and product · **Depends on** all tasks applicable to the increment · **Evidence** D9, E9, WDES-010, 011, 013, 018, 025
 
 - [ ] Run dependency checks and headless application suites, isolated browser components, protocol tests and full journeys. Use real implementations, controlled protocol fixtures or lightweight purpose-built fakes. No mocking frameworks. Exercise actual serialization, transport, response parsing, failure and cleanup. Run live integration for provider and identity compatibility.
-- [ ] Keep [coexistence](../../tests/browser/journeys/90-together.cjs) and [guided demo](../../tests/browser/journeys/96-live-demo.cjs) evidence separate from the production test. Publish in Studio, read in a different authorized Workspace session, edit an order, interrupt a customer save, restart, recover once and verify audit, durable effects, the reader's restrictions and Risk isolation.
+- [ ] Keep [coexistence](../../../tests/browser/journeys/90-together.cjs) and [guided demo](../../../tests/browser/journeys/96-live-demo.cjs) evidence separate from the production test. Publish in Studio, read in a different authorized Workspace session, edit an order, interrupt a customer save, restart, recover once and verify audit, durable effects, the reader's restrictions and Risk isolation.
 - [ ] Check Workspace compact mode at height ≤650 or width ≤760 CSS pixels and either side of both boundaries. Verify the first row, sticky identifier, More, clear criteria, count announcement and focus at 911×512, 960×540 and 683×384. Check Studio List, Preview and Edit at ≤1100 and modal navigation at ≤760 including 390, 683 and 960 widths. Include keyboard, zoom, manual speech and both themes.
 - [ ] Remove migrated source extraction, direct globals, redundant listeners and superseded paths. Rehearse reverting the feature's wiring and compatible modules without losing an operation or substituting demo data. Recheck the source inventory and link test results, screenshots, traces, incident references and open decisions to the relevant task.
 - [ ] **Pass when** every shipped component works with inert inputs alone, every workflow runs headlessly, dependency checks have no forbidden edges, all applicable acceptance cases pass and remaining decisions or exclusions are recorded against the governing gate.
@@ -171,4 +171,4 @@ npm.cmd test
 npm.cmd run browser
 ```
 
-On 20 December the contract suite passed all 112 checks against the reference files. The [existing browser record](../design/TEST-DESIGN-2026-12-13-browser-tests.md) covers the mockups. Neither result verifies the proposed production modules. Record pass, failure or skipped status separately for each environment, along with any unavailable legacy source check.
+On 20 December the contract suite passed all 112 checks against the reference files. The [existing browser record](TEST-DESIGN-2026-12-13-browser-tests.md) covers the mockups. Neither result verifies the proposed production modules. Record pass, failure or skipped status separately for each environment, along with any unavailable legacy source check.
