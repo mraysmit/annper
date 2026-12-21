@@ -1,10 +1,10 @@
 'use strict';
 // Runs the user journeys against the two prototypes in Chrome.
 //
-//   ANNPER_BROWSER=<path to chrome or msedge> node tools/ui/run.cjs [--headed] [--workers <n>] [--only <text>] [--coverage] [--steps]
+//   ANNPER_BROWSER=<path to chrome or msedge> node tests/browser/run.cjs [--headed] [--workers <n>] [--only <text>] [--coverage] [--steps]
 //
-// Without ANNPER_BROWSER the run reports itself skipped. Journeys live in tools/ui/harness/*.cjs (the harness's own
-// tests, run first) and tools/ui/journeys/*.cjs. Each module exports a function that declares journeys:
+// Without ANNPER_BROWSER the run exits with status 2. Journeys live in tests/browser/harness/*.cjs (the harness's own
+// tests, run first) and tests/browser/journeys/*.cjs. Each module exports a function that declares journeys:
 //
 //   module.exports = ({ journey, change }) => {
 //     journey('W3 Working the order register', { passes: ['first', 'return'] }, async ({ open, step, visit, clock }) => {
@@ -31,6 +31,11 @@ const { ui } = require('./locate.cjs');
 const root = path.resolve(__dirname, '..', '..');
 const prototypeDir = path.join(root, 'prototype');
 const PAGES = { demo: 'annper-demo.html', workspace: 'annper-web-mockup.html', studio: 'annper-admin-mockup.html', fixture: null };
+const sources = {
+  workspace: [PAGES.workspace, 'workspace-validation.js'],
+  studio: [PAGES.studio],
+  demo: [PAGES.demo, 'demo-actions.js', 'demo-player.js'],
+};
 const args = process.argv.slice(2);
 const option = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const demo = args.includes('--demo');
@@ -39,13 +44,13 @@ const workers = Math.max(1, Number(option('--workers')) || 4), only = option('--
 
 const executable = process.env.ANNPER_BROWSER;
 if (demo && !executable) throw new Error('Set ANNPER_BROWSER to Chrome or Edge, or run Start-Annper-Demo.cmd.');
-if (!executable) { console.log('SKIPPED UI journeys: set ANNPER_BROWSER to a Chrome or Edge executable to run them.'); process.exit(0); }
+if (!executable) { console.error('SKIPPED UI journeys: set ANNPER_BROWSER to a Chrome or Edge executable to run them.'); process.exit(2); }
 if (!fs.existsSync(executable)) { console.error('ANNPER_BROWSER does not name a file: ' + executable); process.exit(1); }
 
 // ---- declarations ---------------------------------------------------------------------------------------------
 const journeys = [], changes = [];
 const declare = file => require(file)({
-  journey: (name, options, run) => journeys.push({ name, live: options.live, passes: options.passes || ['first'], run, module: file }),
+  journey: (name, options, run) => journeys.push({ name, live: options.live, realTime: options.live || options.realTime, passes: options.passes || ['first'], run, module: file }),
   change: (name, options, run) => changes.push({ name, ...options, run, module: file }),
 });
 for (const dir of ['harness', 'journeys']) {
@@ -59,23 +64,33 @@ for (const c of changes) if (!journeys.some(j => j.name === c.after)) throw new 
 // so the copy sees what the session stored against the original.
 function copyWithChange(change) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'annper-change-'));
-  fs.cpSync(prototypeDir, dir, { recursive: true });
+  try {
+    fs.cpSync(prototypeDir, dir, { recursive: true });
+    for (const file of Object.values(sources).flat()) fs.accessSync(path.join(dir, file), fs.constants.R_OK);
+    applyChange(dir, change);
+    return dir;
+  } catch (error) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+function applyChange(dir, change) {
   const file = path.join(dir, 'config', change.file);
-  if (change.remove) { fs.rmSync(file); return dir; }   // the file is missing from the folder
+  if (change.remove) { fs.rmSync(file); return; }   // the file is missing from the folder
   const text = fs.readFileSync(file, 'utf8');
   const match = text.match(/^(window\.[A-Z_]+ = )([\s\S]*);\r?\n?$/);
   if (!match) throw new Error(`${change.file} is not one assignment of a JSON value`);
   const config = JSON.parse(match[2]);
   const edited = change.edit(config) ?? config;
   fs.writeFileSync(file, match[1] + JSON.stringify(edited, null, 2) + ';\n');
-  return dir;
 }
 
 // ---- running --------------------------------------------------------------------------------------------------
 const results = [];
+// Configuration runs copy the same page scripts to another directory.
+const coverageRoots = new Set([prototypeDir]);
 function context(session, { visit, base, record }) {
-  const pages = () => session.pages;
-  const problems = () => pages().flatMap(p => [...p.errors.map(e => 'page exception: ' + e), ...p.consoleErrors.map(e => 'console error: ' + e)]);
   return {
     visit, clock: session.clock, session, ui, assert,
     // Opens a prototype (or the harness fixture, by its path) in a new tab of this session's window.
@@ -83,14 +98,13 @@ function context(session, { visit, base, record }) {
       const page = PAGES[which] ? pathToFileURL(path.join(base, PAGES[which])).href : pathToFileURL(which).href;
       return session.open(page + route);
     },
-    // One behaviour. Page exceptions and console errors during it fail it, unless `allow` matches them.
-    step: async (name, run, { allow } = {}) => {
+    step: async (name, run) => {
       if (demo) console.log('Live walkthrough — ' + name);
-      const before = problems().length, began = Date.now();
+      const began = Date.now();
       try {
+        session.checkProblems();
         await run();
-        const fresh = problems().slice(before).filter(p => !(allow && allow.test(p)));
-        if (fresh.length) throw new Error(fresh.join('\n'));
+        session.checkProblems();
         record({ name, ok: true, ms: Date.now() - began });
       } catch (error) {
         record({ name, ok: false, ms: Date.now() - began, error: String(error.message || error) });
@@ -106,6 +120,8 @@ async function runPass(session, unit, visit, base) {
   const steps = [], began = Date.now();
   const entry = { journey: unit.name, visit, steps };
   results.push(entry);
+  coverageRoots.add(base);
+  session.expectedMissing = unit.remove ? coverageKey(pathToFileURL(path.join(base, 'config', unit.file)).href) : null;
   try { await unit.run(context(session, { visit, base, record: s => steps.push(s) })); }
   catch (error) { if (!error.stepFailed) steps.push({ name: '(outside any step)', ok: false, error: String(error.stack || error) }); }
   if (demo) {
@@ -121,6 +137,7 @@ async function runPass(session, unit, visit, base) {
     while (!session.chrome.disconnected && session.live().length) await new Promise(resolve => setTimeout(resolve, 250));
   }
   for (const page of session.pages.slice()) if (!page.closed) await page.close();
+  if (session.problems.length) steps.push({ name: '(outside any step)', ok: false, error: session.problems.splice(0).join('\n') });
   entry.ms = Date.now() - began;
   return entry;
 }
@@ -139,8 +156,9 @@ function report(entry) {
   const queue = journeys.filter(wanted);
   const worker = async () => {
     for (let unit = queue.shift(); unit; unit = queue.shift()) {
-      const session = await chrome.session({ live: unit.live });
+      const session = await chrome.session({ live: unit.realTime });
       session.present = demo;
+      if (unit.live && (demo || only)) session.topic = option('--topic');
       try {
         for (const visit of unit.passes) {
           const entry = await runPass(session, unit, visit, prototypeDir);
@@ -161,8 +179,17 @@ function report(entry) {
 
   if (demo) return;
   // Coverage is a report that points at untested areas, not a target.
-  for (const [which, file] of Object.entries(PAGES).filter(([, f]) => f)) {
-    const functions = [...(chrome.coverage.get(coverageKey(pathToFileURL(path.join(prototypeDir, file)).href)) || new Map()).values()];
+  for (const [which, files] of Object.entries(sources)) {
+    const merged = new Map();
+    for (const dir of coverageRoots) for (const file of files) {
+      const url = coverageKey(pathToFileURL(path.join(dir, file)).href);
+      for (const [range, fn] of chrome.coverage.get(url) || []) {
+        const key = file + ':' + range;
+        if (!merged.has(key) || fn.run) merged.set(key, fn);
+      }
+    }
+    if (!merged.size) continue;
+    const functions = [...merged.values()];
     const run = functions.filter(f => f.run).length, unrun = [...new Set(functions.filter(f => !f.run && f.name).map(f => f.name))].sort();
     console.log(`Coverage ${which}: ${run} of ${functions.length} functions run` + (showCoverage && unrun.length ? `; named functions never run: ${unrun.join(', ')}` : ''));
   }
