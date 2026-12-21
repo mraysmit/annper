@@ -1,7 +1,7 @@
 # annper Architecture Decision Records
 
-**Version:** 0.3\
-**Date:** 2026-12-19\
+**Version:** 0.4\
+**Date:** 2026-12-20\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Architecture, security, and compatibility decisions
@@ -59,7 +59,7 @@ DEF-025, DEF-027, DEF-028, and DEF-034 are Retire; the other 32 are Fix.
 
 Every Fix is an intentional difference requiring an acceptance test.
 AT-DEF-001..AT-DEF-038 in
-[annper-requirements-traceability.md](annper-requirements-traceability.md) provide the mapping. A
+[annper-requirements-traceability.md](../generated/annper-requirements-traceability.md) provide the mapping. A
 later disposition change requires a new decision, specification version, and
 regenerated traceability.
 
