@@ -649,6 +649,7 @@
   </script>
 
   <script src="config/workspace-sample.js"></script>
+  <script src="workspace-validation.js"></script>
 
   <script>
   (() => {
@@ -664,6 +665,13 @@
       return;
     }
 
+    if (typeof annperValidation === 'undefined') {
+      window.annperStarted = true;
+      document.getElementById('splashLine').style.display = 'none';
+      document.getElementById('splashText').textContent = 'annper Workspace could not load workspace-validation.js. Keep the file beside this page, then reload.';
+      return;
+    }
+    const { validate } = annperValidation;
     const source = structuredClone(window.ANNPER_WORKSPACE_SAMPLE);
     const db = structuredClone(source.dataSources);
     const metadata = source.screenDefinitions;
@@ -1926,26 +1934,6 @@
       const result = {};
       form.querySelectorAll('[data-field]').forEach(el => { result[el.dataset.field] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (el.value.trim() === '' ? '' : Number(el.value)) : el.value; });
       return result;
-    }
-    // Returns one problem per broken rule: { field, code, message, severity }. The service repeats these rules.
-    function validate(fields, values) {
-      const errors = [];
-      fields.forEach(f => {
-        const v = values[f.id], empty = v === '' || v === null || v === undefined;
-        const add = (code, message) => errors.push({ field: f.id, code, message, severity: 'error' });
-        if (f.required && empty) { add('REQUIRED', `${f.label} is required.`); return; }
-        if (empty) return;
-        if (['number', 'currency', 'percentage'].includes(f.type)) {
-          if (!Number.isFinite(Number(v))) { add('NOT_A_NUMBER', `${f.label} must be a finite number.`); return; }
-          if (f.integer && !Number.isInteger(Number(v))) add('NOT_WHOLE', `${f.label} must be a whole number.`);
-          if (f.min !== undefined && Number(v) < f.min) add('BELOW_MINIMUM', `${f.label} must be at least ${f.min}.`);
-          if (f.max !== undefined && Number(v) > f.max) add('ABOVE_MAXIMUM', `${f.label} must not exceed ${f.max}.`);
-        }
-        if (f.format === 'email' && !/^\S+@\S+\.\S+$/.test(String(v))) add('BAD_EMAIL', `${f.label} must be a valid email address.`);
-        if (f.maxLength && String(v).length > f.maxLength) add('TOO_LONG', `${f.label} must be ${f.maxLength} characters or fewer.`);
-        if (f.type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(String(v))) add('BAD_DATE', `${f.label} must be a valid date.`);
-      });
-      return errors;
     }
     function editableFields(def) { return (def.fields || []).filter(f => f.writable !== false && !f.computed && f.type !== 'hidden'); }
     function defaultsFor(def) { return Object.fromEntries((def.fields || []).filter(f => f.default !== undefined).map(f => [f.id, f.default])); }
