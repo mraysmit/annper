@@ -1,7 +1,7 @@
 # annper Delivery and Governance Plan
 
-**Version:** 0.23\
-**Date:** 2026-12-20\
+**Version:** 0.29\
+**Date:** 2026-12-21\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Delivery sequence, ownership, decisions, risks, and quality gates
@@ -28,18 +28,18 @@ linked from section 7 and governed by
 
 ### 1.1 Current position
 
-| Area | Position at 20 December 2026 |
+| Area | Position at 21 December 2026 |
 |---|---|
-| Delivery phase | Phase 0 is active; Gate A has not passed because D-009 is open |
-| Reference baseline | All 300 files matched the reviewed manifest on 19 December 2026 (section 9.2). ADR-009 awaits approval. |
-| Prototypes | Workspace runs the versions published by Studio. The 19 December usability changes cover 13 findings (functional specification section 33.1). The prototype suite comprises 112 contract checks and [60 browser journey passes](../reviews/2026-12-20-modularity/test-bridge.md) covering 486 steps. The live automatic demo runs the same 35 chapters across 10 topics as its regression journey. It exercises nine sample Workspace screens and visits 18 Studio pages. The [test design](../design/TEST-DESIGN-2026-12-13-browser-tests.md#live-browser-journey) records the coverage limits. The previous player remains available for reference. Keyboard, forced-color and accessibility-tree checks are recorded in the [review](../reviews/2026-12-19-usability/index.html#assistive). Screen-reader speech and owner review remain pending. |
+| Delivery phase | Gates A and B passed on 21 December 2026. Phase 2 architecture qualification is active |
+| Reference baseline | All 300 files matched the reviewed manifest on 21 December 2026 (section 9.2). ADR-009 establishes the canonical source for each component |
+| Prototypes | Workspace runs the versions published by Studio. The 19 December usability changes cover 13 findings (functional specification section 33.1). The prototype suite comprises 112 contract checks and [60 browser journey passes](../reviews/2026-12-20-modularity/test-bridge.md) covering 486 steps. The live automatic demo runs the same 35 chapters across 10 topics as its regression journey. It exercises nine sample Workspace screens and visits 18 Studio pages. The [test design](../TECHNICAL_DESIGN.md#live-browser-journey) records the coverage limits. The previous player remains available for reference. Keyboard, forced-color and accessibility-tree checks are recorded in the [review](../reviews/2026-12-19-usability/index.html#assistive). Screen-reader speech and owner review remain pending. |
 | Replacement code | Production scaffolding waits for Gate C. The [isolated modularity experiment](../reviews/2026-12-20-modularity/spike.md) provides local verification only. |
-| Behavior | D-011, D-017, and D-020 are approved; 18 functional requirements still carry `RUNTIME-VERIFY` or `DOCUMENT CONFLICT`. D-021 scope is open. |
-| First application | The prototype reference application is proposed; Gate B confirmation and completed authored catalogue remain outstanding |
+| Behavior | B1 resolved all 18 requirements. D-011, D-017 and D-020 remain approved. D-021 limits Operations Hub to single-target business writes. |
+| First application | Mark Raysmith owns Operations Hub and approved its B3 catalogue, 14 acceptance scenarios and `ops-b3.1` fixtures on 21 December 2026. |
 | Authentication | D-005 approved: OpenID Connect with a server-side session |
 | Data stores | D-004 and D-013 establish provider neutrality; the first provider and store engine remain Gate C selections |
 | Technology | Browser framework, runtime, transport, and topology remain open under D-001, D-002, D-003, D-007, and D-008 |
-| Next gate | Gate A: approve the canonical reference source per component under D-009 |
+| Next gate | Gate C requires architecture decisions, qualified providers, versioned contracts and a reproducible build. |
 
 ### 1.2 Evidence boundary
 
@@ -52,7 +52,7 @@ be obtained. Gaps are resolved as follows:
 | Populated metadata, applications, roles, and users | Author them in the rebuilt platform under D-015 |
 | Physical metadata DDL and application databases | Design them under D-013 and D-010 |
 | Runtime-only behavior or conflicting documents | Record a product decision and test the decided behavior |
-| Deployed binaries and divergent source lineage | Select the reference copy on technical merit under D-009 |
+| Deployed binaries and divergent source lineage | Follow the approved selections and exceptions in ADR-009 |
 | Production scale and service characteristics | Use the provisional NFR profiles until a recorded decision changes them |
 | Business reliance on quirks | Apply D-011; Fix or Retire is the default, and Preserve requires a recorded reason |
 
@@ -97,10 +97,11 @@ production code:
 | `annper-web-mockup.html` | Runtime shell, all seven screen families, user workflows, messages, export, print, diagnostics, responsive layout, and failure states |
 | `annper-admin-mockup.html` | Application authoring, validation, approval, publication, rollback, security administration, and audit workflows |
 
-The runtime prototype's Operations Hub and Risk & Controls application is the
-proposed first application. Gate B confirms it and its initial Order register
-and Customer records slice. The design governs wherever a prototype differs
-from the controlled documents.
+The approved first application is Operations Hub. Its first slice comprises
+Order register and Customer records. Risk & Controls is used only for
+isolation tests. [ADR-011](annper-architecture-decisions.md#adr-011--operations-hub-scope)
+records ownership, write scope and extension exclusions. The controlled
+design governs where a prototype differs.
 
 ## 3. Governance and engineering controls
 
@@ -195,6 +196,12 @@ status reports, and work tracking link here rather than restating these criteria
 - D-009 selects the canonical source per component through an approved ADR.
 - D-011 remains approved and named owners remain recorded.
 
+**Passed on 21 December 2026.** The [source comparison](#92-generated-evidence)
+confirmed the manifest and catalogue coverage. Mark Raysmith approved
+[ADR-009](annper-architecture-decisions.md#adr-009--canonical-reference-source-by-component)
+as Legacy technical owner. D-011 remains approved and all eight owner roles
+are recorded in [document control](annper-document-control.md#7-approval-record).
+
 ### Gate B — Behavior decided
 
 - DEF-001..DEF-038 retain approved dispositions and every desktop-bound row
@@ -204,6 +211,15 @@ status reports, and work tracking link here rather than restating these criteria
 - D-020 and D-021 scope are recorded.
 - The first application's scope, owner, catalogue, acceptance scenarios, and
   slice fixtures are approved.
+
+**Passed on 21 December 2026.** The 38 approved dispositions comprise 32 Fix
+and six Retire. D-017 covers ten desktop behaviors and five control and
+navigation scope rows. All 18 B1 requirements are resolved. D-020 excludes
+specialist processing. [ADR-011](annper-architecture-decisions.md#adr-011--operations-hub-scope)
+records the owner and single-target write scope. Mark Raysmith approved
+[B3](annper-functional-specification.md#342-specification-per-authored-application)
+as application owner. All six fixture checks passed. The 14 production
+scenarios still require execution against the implementation.
 
 ### Gate C — Architecture approved
 
@@ -268,7 +284,7 @@ overdue pending owner review.
 
 | ID | Risk | Status | Owner | Proposed review | Control or required evidence |
 |---|---|---|---|---|---|
-| R-001 | Wrong source copy becomes the reference | Active | Legacy technical owner | 2026-12-21 | Compare divergent lineages and approve D-009 |
+| R-001 | Wrong source copy becomes the reference | Active | Legacy technical owner | 2026-12-21 | Apply ADR-009 and reopen affected selections if the manifest changes or source evidence contradicts them |
 | R-002 | Source reading misstates behavior | Open | Test/quality owner | 2026-12-21 | Resolve ambiguous rows by decision and test the decided behavior |
 | R-004 | Provider behavior diverges from the typed contract | Open | Database owner | 2026-12-23 | Real provider integration tests before qualification |
 | R-005 | Unsafe legacy behavior is reproduced | Controlled | Security owner | 2026-12-23 | D-011 permits only approved Fix, Retire, or justified Preserve dispositions |
@@ -310,7 +326,7 @@ safe default permits deferral only where Gate C explicitly allows it.
 | D-006 | Compatibility duration | — | — | Closed: not applicable | — |
 | D-007 | Select the dataset wire contract using representative payloads | Migration technical lead | Gate C or safe deferral | Open | Pending |
 | D-008 | Select the supported implementation runtime and toolchain | Migration technical lead | Gate C | Open | Pending |
-| D-009 | Select canonical reference source per component | Legacy technical owner | Gate A | Open | [ADR-009](annper-architecture-decisions.md#adr-009--canonical-reference-source-by-component) (proposed) |
+| D-009 | Select canonical reference source per component | Legacy technical owner | Gate A | Approved | [ADR-009](annper-architecture-decisions.md#adr-009--canonical-reference-source-by-component) |
 | D-010 | Define each authored application's database schema or connection policy | Database owner | Before application database design | Open per application | Pending |
 | D-011 | Fix or Retire legacy defects by default; Preserve requires a reason | Product/domain owner | Gate B entry | Approved | [ADR-001](annper-architecture-decisions.md#adr-001--legacy-defect-disposition-policy) |
 | D-012 | Side-by-side routing unit | — | — | Closed: not applicable | — |
@@ -320,26 +336,24 @@ safe default permits deferral only where Gate C explicitly allows it.
 | D-016 | Confirm online-only behavior or approve a secure offline design | UI/workflow owner | Gate C or safe deferral | Online-only default adopted | Pending if challenged |
 | D-017 | Apply the approved web equivalents for desktop-bound behavior and legacy controls | Product/domain and UI/workflow owners | Gate B | Approved | [ADR-002](annper-architecture-decisions.md#adr-002--desktop-bound-behavior-and-legacy-control-scope) |
 | D-018 | Define technology-neutral format tokens | Migration technical lead | Before Phase 4 formatting work | Open | Pending |
-| D-019 | Decide which legacy extension contracts survive as registered adapters | Migration technical lead | Before Phase 4 extension work | Open | Pending |
+| D-019 | Decide which legacy extension contracts survive as registered adapters | Migration technical lead | Before Phase 4 extension work | None in the first slice. Platform scope open | [ADR-011](annper-architecture-decisions.md#adr-011--operations-hub-scope) |
 | D-020 | Exclude PLM, aggregation, and limit processing | Product/domain owner | Gate B | Approved | [ADR-003](annper-architecture-decisions.md#adr-003--plm-aggregation-and-limit-processing-out-of-scope) |
-| D-021 | Decide dual-source-write scope and qualify atomicity/recovery per provider pair | Product/domain, database, and migration owners | Scope at Gate B; strategy before use | Open | Pending |
+| D-021 | Decide dual-source-write scope and qualify atomicity/recovery per provider pair | Product/domain, database, and migration owners | Scope at Gate B, strategy before use | Single-target only for Operations Hub. No dual-source pair admitted | [ADR-011](annper-architecture-decisions.md#adr-011--operations-hub-scope) |
 | D-022 | Keep each application's roles and users inside its published configuration | Product/domain and security owners | Gate C | Approved; ADR-006 superseded | [ADR-008](annper-architecture-decisions.md#adr-008--roles-and-users-belong-to-each-application-configuration) |
 | D-023 | Manage fixed Studio roles inside the authoring tool with second-person approval | Security and operations owners | Gate C | Approved | [ADR-007](annper-architecture-decisions.md#adr-007--administrative-roles-granted-in-the-authoring-tool) |
 | D-024 | Decide promotion between environments and environment scope of application users | Operations, product, and security owners | Before production promotion | Open | Pending |
+| D-025 | Define multiple-match joins, active dataset exports and host setting precedence | Product/domain owner | Gate B | Approved | [ADR-010](annper-architecture-decisions.md#adr-010--phase-1-behavior-decisions) |
+| D-026 | Select the first application, accountable owner and initial screens | Product/domain owner | Gate B | Approved | [ADR-011](annper-architecture-decisions.md#adr-011--operations-hub-scope) |
 
 ## 8. Immediate actions and blockers
 
 Work proceeds in this order:
 
-1. Obtain the legacy technical owner's decision on ADR-009 for D-009 and record the Gate A outcome.
-2. Resolve remaining `RUNTIME-VERIFY` and `DOCUMENT CONFLICT` rows.
-3. Confirm the reference application, its owner, and its two-screen slice.
-4. Decide D-021 scope and D-019 extension scope.
-5. Complete the first application's catalogue and characterization fixtures;
-   then pass Gate B.
-6. Run the D-001 spike and decide D-001, D-008, the first D-004 provider, and
-   the first D-013 store engine.
-7. Resolve or safely defer the remaining Gate C decisions before scaffolding.
+1. Run the [Phase 2 qualification](../IMPLEMENTATION_PLAN.md#annper-qualification)
+   for D-001 and D-008 against the approved Operations Hub behaviors.
+2. Qualify and select the first D-004 provider and D-013 platform store
+   engine independently. Record the architecture decisions and build evidence.
+3. Resolve or safely defer the remaining Gate C decisions before scaffolding.
 
 ## 9. Reference baseline
 
@@ -366,13 +380,12 @@ The current manifest identity is
 Regenerate it only through `scripts/documentation/Build-ControlledArtifacts.ps1`. A changed
 identity requires review of affected requirements and a new controlled version.
 
-On 19 December 2026 a read-only comparison of the reviewed trees against
-the committed checksum list matched all 220 core files and 80 GUI files
-by path and SHA-256. The recomputed checksum list had the identity above.
-The 16 project entries in section 10.1 and 18 dependencies in section 10.2
-correspond to functional specification sections 37 and 38. D-011 remains
-approved and document control section 7 names all eight owners. Gate A
-awaits the legacy technical owner's approval of ADR-009.
+On 21 December 2026 the [A1 verification](../IMPLEMENTATION_PLAN.md#a1-reference-verification)
+repeated the 19 December read-only comparison. All 220 core files and 80 GUI
+files matched by path and SHA-256. The recomputed checksum list had the
+identity above. All 93 exact source references resolved. The 16 project
+entries in section 10.1 and 18 dependencies in section 10.2 correspond to
+functional specification sections 37 and 38.
 
 The snapshot contains 123 VB source files and 55,504 physical lines in the core
 tree, or 160 files and 79,100 lines with the sibling GUI tree. These are
@@ -396,7 +409,7 @@ identifiers and qualification status without duplicating those contracts.
 | CMP-004 | Older client build project | Lineage only |
 | CMP-005 | Nested duplicate client project | No reference role |
 | CMP-006 | Nested duplicate client build project | No reference role |
-| CMP-007 | Standard server project | Primary server candidate, subject to D-009 |
+| CMP-007 | Standard server project | Primary server reference with the member exceptions in ADR-009 |
 | CMP-008 | Shared alternate server project | D-009 comparison evidence |
 | CMP-009 | Aggregator project | Out of scope under D-020 |
 | CMP-010 | Duplicate aggregator project | Lineage only |
@@ -469,4 +482,6 @@ decision status and delivery deadline remain canonical in section 7.
 | ADR-006 | Earlier D-022 live-administration model | Superseded by ADR-008 |
 | ADR-007 | D-023 Studio access | Approved |
 | ADR-008 | D-022 application-owned roles and users | Approved |
-| ADR-009 | D-009 reference source by component | Proposed |
+| ADR-009 | D-009 reference source by component | Approved |
+| ADR-010 | D-025 join matches, export scope and host configuration | Approved |
+| ADR-011 | D-026 first application and D-019/D-021 slice boundaries | Approved for Operations Hub |
