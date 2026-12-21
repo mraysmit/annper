@@ -1,16 +1,16 @@
 # annper Document Control
 
-**Version:** 0.18\
-**Date:** 2026-12-19\
+**Version:** 0.20\
+**Date:** 2026-12-20\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Document authority, versions, evidence, traceability, and approvals
 
 ## 1. Authority and precedence
 
-The controlled baseline consists of five documents. Working guides and
-generated artifacts may live beside them, but they are not additional sources
-of policy.
+The five documents in `docs/controlled/` form the controlled baseline.
+Working guides and generated artifacts have separate directories.
+The following table defines the authority of each controlled source.
 
 | Precedence | Artifact | Authority |
 |---:|---|---|
@@ -20,7 +20,7 @@ of policy.
 | 4 | `annper-architecture-decisions.md` | Approved decision rationale, consequences, validation, and named approvals |
 | 5 | `annper-document-control.md` | Document versions, precedence, change rules, and baseline approval |
 
-The generated [requirements traceability matrix](annper-requirements-traceability.md)
+The generated [requirements traceability matrix](../generated/annper-requirements-traceability.md)
 maps controlled IDs to evidence, tests, phases, and current status. It derives
 from the functional specification and design and cannot override either one.
 
@@ -54,21 +54,21 @@ functional specification and migration-master gates define completeness.
 
 | Document | Version/status | Owner | Required baseline approval |
 |---|---|---|---|
-| Functional specification | 0.19 / controlled working baseline | Product/domain owner | Product, legacy technical, security, test/quality |
-| Modern web system design | 0.17 / controlled working baseline | Migration technical lead | Product, security, database, operations, UI/workflow, test/quality |
-| Migration master | 0.21 / controlled working baseline | Migration technical lead | Product, security, database, operations, legacy technical, test/quality |
-| Architecture decision records | 0.3 / controlled working baseline | Migration technical lead | Owners named by each ADR |
-| Document control | 0.18 / controlled working baseline | Test/quality owner | Owners of linked evidence and tests |
+| Functional specification | 0.21 / controlled working baseline | Product/domain owner | Product, legacy technical, security, test/quality |
+| Modern web system design | 0.19 / controlled working baseline | Migration technical lead | Product, security, database, operations, UI/workflow, test/quality |
+| Migration master | 0.23 / controlled working baseline | Migration technical lead | Product, security, database, operations, legacy technical, test/quality |
+| Architecture decision records | 0.4 / controlled working baseline | Migration technical lead | Owners named by each ADR |
+| Document control | 0.20 / controlled working baseline | Test/quality owner | Owners of linked evidence and tests |
 
 ### 3.1 Derived and working artifacts
 
 | Artifact | Classification | Control rule |
 |---|---|---|
-| `annper-requirements-traceability.md` | Generated controlled artifact | Regenerate with `tools/Build-ControlledArtifacts.ps1`; do not hand-edit |
-| `annper-deployment-guide.md` | Working guide | Controlled documents govern if wording differs |
-| `../baseline/legacy-file-inventory.csv` | Generated evidence | Regenerate only from the reviewed source root |
-| `../baseline/legacy-source.sha256` | Generated evidence | Contents identify the reviewed snapshot |
-| `../baseline/legacy-source-manifest.sha256` | Generated evidence | Its SHA-256 identity is recorded below and in generated traceability |
+| `../generated/annper-requirements-traceability.md` | Generated controlled artifact | Regenerate with `scripts/documentation/Build-ControlledArtifacts.ps1`; do not hand-edit |
+| `../guides/annper-deployment-guide.md` | Working guide | Controlled documents govern if wording differs |
+| `../../baseline/legacy-file-inventory.csv` | Generated evidence | Regenerate only from the reviewed source root |
+| `../../baseline/legacy-source.sha256` | Generated evidence | Contents identify the reviewed snapshot |
+| `../../baseline/legacy-source-manifest.sha256` | Generated evidence | Its SHA-256 identity is recorded below and in generated traceability |
 
 ## 4. Portable evidence-root convention
 
@@ -94,7 +94,7 @@ evidence about the captured copy, never as a build dependency.
 - Each controlled header, this register, README current status, and the current
   change-history row must agree.
 - Functional, NFR, defect, or design-verification changes require regeneration
-  of `annper-requirements-traceability.md`.
+  of `../generated/annper-requirements-traceability.md`.
 - For a feature change, record the user-visible outcome in the functional
   specification and the interaction, failure and recovery paths in the system
   design. Link the change to stable IDs and reproducible tests in the same
@@ -121,6 +121,8 @@ last present at commit `bb1991a`.
 | 2026-12-19 | Functional 0.17, design 0.15, master 0.19, ADRs 0.3, control 0.16 | Clarified accessible controls, keyboard and motion behavior and the prototype-only automatic demo. | Desktop screen-reader verification and owner approval pending. |
 | 2026-12-19 | Functional 0.18, design 0.16, master 0.20, ADRs 0.3, control 0.17 | Replaced timed screen changes in the prototype demo with visible actions, result checks and manual playback. | Working baseline. Owner review and spoken feedback checks remain open. |
 | 2026-12-19 | Functional 0.19, design 0.17, master 0.21, ADRs 0.3, control 0.18 | Made the automatic demo a browser journey over the normal interfaces. Retained the earlier HTML player for reference. | Working baseline. No change to publication authority. |
+| 2026-12-19 | Functional 0.20, design 0.18, master 0.22, ADRs 0.3, control 0.19 | Expanded the live browser journey to 10 selectable topics and documented the coverage limits. | Working baseline. No new approvals. |
+| 2026-12-20 | Functional 0.21, design 0.19, master 0.23, ADRs 0.4, control 0.20 | Separated controlled documents, generated traceability, working documents and review evidence. Updated links and script paths. | Working baseline. Approvals and gate decisions unchanged. |
 
 ## 7. Approval record
 
