@@ -10,5 +10,5 @@ if not defined ANNPER_BROWSER (
   pause
   exit /b 1
 )
-node "%~dp0tools\ui\run.cjs" --demo
+node "%~dp0tests\browser\run.cjs" --demo
 if errorlevel 1 pause
