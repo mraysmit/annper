@@ -104,13 +104,36 @@ module.exports = ({ journey }) => {
       const keep = customer.role('button', 'Keep editing');
       await keep.click();
       const review = $.role('alertdialog', 'Review Credit limit');
-      await review.shows('£332,750.00');
+      await review.shows(/Original\s*£302,500\.00\s*Latest\s*£332,750\.00\s*Yours\s*£123,456\.00/);
+      await review.role('button', 'Cancel').is('focused');
       await review.role('button', 'Cancel').click();
       await customer.label('Credit limit').hasValue('123456');
       await keep.click();
       await review.role('button', 'Use latest').click();
       await customer.label('Credit limit').hasValue('332750');
       await customerBar.role('button', 'Save').is('disabled');
+    });
+
+    await step('Use mine keeps the proposed limit as a draft until Save and it survives Refresh', async () => {
+      const limit = customer.label('Credit limit'), save = customerBar.role('button', 'Save');
+      await simulateNext($, 'Conflict');
+      await limit.fill('123456');
+      await save.click();
+      await customer.role('button', 'Keep editing').click();
+      const review = $.role('alertdialog', 'Review Credit limit');
+      await review.shows(/Original\s*£332,750\.00\s*Latest\s*£366,025\.00\s*Yours\s*£123,456\.00/);
+      await review.role('button', 'Use mine').click();
+      await review.is('gone');
+      await limit.hasValue('123456');
+      await save.is('enabled');
+      await save.click();
+      await $.role('tab', 'Customer records').is('selected');
+      await save.is('disabled');
+      await customerBar.role('button', 'Refresh').click();
+      await $.text('Data refreshed').first().is('visible');
+      await customer.role('heading', 'Northstar Retail').is('visible');
+      await limit.hasValue('123456');
+      await customer.label('Telephone').hasValue('+44 1');
     });
 
     await step('an unknown outcome locks the form until a status check settles it (event)', async () => {
