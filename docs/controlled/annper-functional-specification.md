@@ -1,7 +1,7 @@
 # annper Functional Specification
 
-**Version:** 0.21\
-**Date:** 2026-12-20\
+**Version:** 0.25\
+**Date:** 2026-12-21\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Observable behavior, functional scope, compatibility, non-functional requirements, and legacy defects
@@ -27,6 +27,10 @@
 | 0.19 | 2026-12-19 | Required browser input through the ordinary application pages for the live demo in section 33.1. |
 | 0.20 | 2026-12-19 | Added topic selection and coverage expectations for the live demo in section 33.1. |
 | 0.21 | 2026-12-20 | Updated the link to generated traceability after reorganizing the documentation. |
+| 0.22 | 2026-12-21 | Reviewed the 18 B1 ambiguities against ADR-009 and the metadata documents. Section 33.2 records the evidence, remaining decisions and acceptance cases. |
+| 0.23 | 2026-12-21 | Applied D-025 to join cardinality, detail exports and host setting precedence. Completed the B1 acceptance definitions in §33.2. |
+| 0.24 | 2026-12-21 | Recorded Operations Hub ownership, first-slice scope and single-target writes under ADR-011. |
+| 0.25 | 2026-12-21 | Recorded B3 approval of the Operations Hub catalogue, 14 acceptance scenarios and versioned fixtures in §34.2. |
 
 ## 1. Document purpose
 
@@ -203,7 +207,7 @@ flowchart LR
 |---|---|---|
 | FR-SPLASH-001 | The splash shall show product identity while initialization is in progress. | VERIFIED |
 | FR-SPLASH-002 | Initialization status messages shall update the splash caption until the main shell is displayed. | VERIFIED |
-| FR-SPLASH-003 | A configured custom splash image shall replace or augment the default product image. | RUNTIME-VERIFY |
+| FR-SPLASH-003 | A valid configured image shall replace the default splash image. If no image is configured or the asset is missing, retain the default image. Keep the product identity and initialization status visible. | VERIFIED |
 | FR-SPLASH-004 | The splash shall wait for its configured minimum display period before transferring control. | VERIFIED |
 
 ### 7.3 Controlled shutdown
@@ -226,7 +230,7 @@ flowchart LR
 | FR-SEC-003 | The user must have at least one active application assignment in the selected application group. | VERIFIED |
 | FR-SEC-004 | The default application shall be the first assigned application marked as default; if none is marked, the first authorized application shall be used. | VERIFIED |
 | FR-SEC-005 | Application, menu, and screen-option access shall be derived from role membership and user overrides. | VERIFIED / METADATA-DEPENDENT |
-| FR-SEC-006 | Role permissions shall be cumulative across all roles assigned to the user. | VERIFIED / RUNTIME-VERIFY |
+| FR-SEC-006 | Combine grants from all applicable roles in the selected application by union, independent of role order. Apply the screen-specific user override under FR-SEC-008 and enforce the independent restrictions in FR-SEC-007 and design §15.2. | DOCUMENTED INTENT / REPLACEMENT REQUIREMENT |
 | FR-SEC-007 | For secured screen options, a capability shall be enabled only when it is enabled by the screen and allowed by effective security. | VERIFIED |
 | FR-SEC-008 | A user-specific display-option row shall override the cumulative role result for that screen. | VERIFIED |
 | FR-SEC-009 | The system shall track last login and last logout timestamps per user/application assignment. | VERIFIED |
@@ -258,7 +262,7 @@ The shell contains a global toolbar, left navigation area, resizable splitter, t
 | FR-SHELL-TB-002 | More than one authorized application shall add a Select Application command using the configured caption or “Select Application”. | VERIFIED |
 | FR-SHELL-TB-003 | System parameter `xl_export_all=Y` shall add Export All to Excel. | VERIFIED |
 | FR-SHELL-TB-004 | About and Exit commands shall always be present. | VERIFIED |
-| FR-SHELL-TB-005 | Export All shall invoke the export contract on every open form other than the shell and place outputs into one workbook after the first export. | VERIFIED / RUNTIME-VERIFY |
+| FR-SHELL-TB-005 | Export All shall evaluate each open non-shell screen instance and include only eligible, authorized exports in one server-generated workbook. The first eligible export starts the workbook and subsequent exports append to it. Report generation failures under FR-EXCEL-007. | VERIFIED INTENT / REPLATFORM DECISION (D-017 decided) |
 
 ### 9.3 Application switching
 
@@ -306,7 +310,7 @@ The shell contains a global toolbar, left navigation area, resizable splitter, t
 | FR-NAV-USER-005 | Only user-owned groups and items shall expose edit/delete commands. | VERIFIED |
 | FR-NAV-USER-006 | Deletion shall require confirmation. | VERIFIED |
 | FR-NAV-USER-007 | Newly created unsaved objects shall be removed locally; persisted objects shall be marked for deletion and written during controlled shutdown. | VERIFIED |
-| FR-NAV-USER-008 | Personal menus shall retain deterministic sequence and ownership information. | VERIFIED / RUNTIME-VERIFY |
+| FR-NAV-USER-008 | Persist each personal group and item with its owner, application group, application ID, own description, stable identity and sequence within its parent. Restore in sequence order with stable identity breaking ties. Never substitute the group ID for the application ID or a parent description for an item's own description. | VERIFIED INTENT / REPLACEMENT REQUIREMENT |
 | FR-NAV-USER-009 | Personal menus are not loaded by the active TreeView code path. The replacement product decision shall explicitly define parity or correction. | LEGACY-DEFECT |
 
 ## 11. Window, tab, docking, and popup behavior
@@ -317,12 +321,12 @@ The shell contains a global toolbar, left navigation area, resizable splitter, t
 | FR-WIN-002 | A docked screen shall have a tab whose key uniquely maps to the hosted screen instance and whose caption follows the screen caption. | VERIFIED |
 | FR-WIN-003 | Selecting a tab shall bring its associated form to the front and send other contained forms behind it. | VERIFIED |
 | FR-WIN-004 | Closing a docked screen shall remove its tab and hosted-form reference. | VERIFIED |
-| FR-WIN-005 | Dragging a docked screen header beyond the movement threshold shall undock it to a floating, resizable top-level window. | VERIFIED / RUNTIME-VERIFY / REPLATFORM DECISION (D-017 decided) |
+| FR-WIN-005 | A keyboard-accessible Detach command shall open the screen in a separate browser window or standalone route, preserving the screen instance and draft under §32.1. | VERIFIED / REPLATFORM DECISION (D-017 decided) |
 | FR-WIN-006 | The undocking gesture shall draw a desktop focus rectangle indicating the destination and eventual window size. | VERIFIED / REPLATFORM DECISION (D-017 decided) |
 | FR-WIN-007 | A floating screen shall expose a Dock command that returns it to the shell. | VERIFIED / REPLATFORM DECISION (D-017 decided) |
 | FR-WIN-008 | Modal popup screens shall not be added to the shell tabs and shall return an explicit OK/CANCEL result. | VERIFIED |
 | FR-WIN-009 | Popup selection screens shall return configured key and display-field values through form-parameter objects. | VERIFIED |
-| FR-WIN-010 | Optional popup multi-selection shall join returned values using the configured one-character delimiter. | VERIFIED / RUNTIME-VERIFY |
+| FR-WIN-010 | Where multi-selection requires delimited output, join keys and captions separately in the same result order with the configured single-character delimiter between entries. Reject a missing or invalid delimiter for that output mode. Empty selections produce no delimiter or indexing error. | VERIFIED INTENT / CONFIGURATION RULE |
 | FR-WIN-011 | Optional popup text editing shall be controlled by screen-element options. | VERIFIED / METADATA-DEPENDENT |
 | FR-WIN-012 | The replacement shall not assume per-screen window-position persistence for loaded/floating screens unless a recorded product decision (D-017) requires it; its absence from the reviewed active code shall be recorded as a disposition. | DOCUMENTED-ONLY |
 
@@ -465,10 +469,10 @@ Every screen element is identified by application ID, screen-definition ID, and 
 | FR-LOOKUP-003 | Field dropdowns shall align the displayed selection with the stored DataClass value. | VERIFIED |
 | FR-LOOKUP-004 | Popup selectors shall display only the configured field list and optionally include the bound/key column. | VERIFIED |
 | FR-LOOKUP-005 | A popup result shall retain the key separately from the human-readable text. | VERIFIED |
-| FR-LOOKUP-006 | A configured popup may allow multiple row selection and return delimiter-joined keys and captions. | VERIFIED / RUNTIME-VERIFY |
+| FR-LOOKUP-006 | A multi-select popup shall retain each selected key with its caption. Return selected list rows in displayed list order or form results in parameter order. Apply FR-WIN-010 only to configured delimited output. Cancellation leaves the prior selection intact. | VERIFIED INTENT / REPLACEMENT REQUIREMENT |
 | FR-LOOKUP-007 | A GD Form popup shall exchange one or more `CFormParam` values, each containing key datafield/value and display datafield/value. | VERIFIED |
 | FR-LOOKUP-008 | Popup cancellation shall not apply a selection. | VERIFIED |
-| FR-LOOKUP-009 | Calendar cancellation shall clear the target value; selection shall honor the configured date format. | VERIFIED / RUNTIME-VERIFY |
+| FR-LOOKUP-009 | For both a date field and a date criterion, calendar cancellation shall clear its displayed and bound value. Selection shall store the date and display it in the configured format. Apply the same validation path in both cases, including required-value checks. | VERIFIED / REPLACEMENT REQUIREMENT |
 
 ## 15. Screen toolbar and commands
 
@@ -525,7 +529,7 @@ A DataClass is a named, configured data operation that resolves to a tabular dat
 | FR-DC-001 | A DataClass shall be retrievable by numeric ID or unique name. | VERIFIED |
 | FR-DC-002 | Supported operation types shall include select SQL, action SQL, stored procedure returning data, parameterized stored procedure returning status, function call, XML source, and simple-service result. | VERIFIED / METADATA-DEPENDENT |
 | FR-DC-003 | A DataClass shall identify its read connection and may identify a different write connection. | VERIFIED |
-| FR-DC-004 | A DataClass may write changes to both configured data sources. D-021 records modern scope at Gate B and the provider-qualified atomicity/recovery strategy before dependent implementation/publication; dual-source definitions fail closed while approval or capability proof is missing. This safety gate is not retirement of the legacy capability, and no sequential partial-commit behavior is implicitly accepted. | VERIFIED / RUNTIME-VERIFY / REPLATFORM DECISION (D-021) |
+| FR-DC-004 | The metadata flag `dc_defn_write_to_both` requests writes to both the read source and the distinct configured write source. Without the flag a configured write source is the sole target, otherwise use the read source. Operations Hub rejects dual writes. Any future dual-write scope requires separate approval and provider-pair proof of atomicity and recovery. Never silently downgrade to one target or accept partial commits. | DOCUMENTED INTENT / REPLATFORM DECISION (D-021 decided) |
 | FR-DC-005 | DataClasses marked as initialization datasets shall load during startup unless no-data-load is active. | VERIFIED |
 | FR-DC-006 | Other DataClasses shall initialize on first access. | VERIFIED |
 | FR-DC-007 | A DataClass may be returned as an in-memory tabular dataset or as marshalled XML according to configuration (legacy: ADO recordset). | VERIFIED |
@@ -571,7 +575,7 @@ A DataClass is a named, configured data operation that resolves to a tabular dat
 | FR-JOIN-003 | The merged schema shall contain master fields plus nonduplicate child fields. | VERIFIED |
 | FR-JOIN-004 | Each master row shall be matched to child rows by the configured field pairs and enriched with child values. | VERIFIED |
 | FR-JOIN-005 | Join configuration shall define whether a child cache is reused when the master refreshes. | VERIFIED |
-| FR-JOIN-006 | Cartesian/multiple-match behavior shall be explicitly configured; reconcile historical documentation and source by reading or a recorded Gate B product decision, then test the decided behavior in the modern implementation. | RUNTIME-VERIFY |
+| FR-JOIN-006 | Each join shall explicitly specify how to handle multiple matching children. Reject duplicates, select the first child under a stable total order with a unique tie-breaker, or expand to one row per match within declared bounds. Reject incomplete policies and fail an expansion exceeding its bound. The child refresh option is independent. | REPLATFORM DECISION (D-025 decided) |
 | FR-JOIN-007 | The capability shall support joins across different connection/source types. | VERIFIED / METADATA-DEPENDENT |
 
 ## 17. Criteria, filtering, searching, and sorting
@@ -647,7 +651,7 @@ A DataClass is a named, configured data operation that resolves to a tabular dat
 |---|---|---|
 | FR-UPDATE-001 | Grid Save shall commit the current grid edit and persist pending recordset changes. | VERIFIED |
 | FR-UPDATE-002 | Field-view Save shall validate and copy generated-control values into the current record before persistence. | VERIFIED |
-| FR-UPDATE-003 | Update timestamp concurrency checks shall use configured key and timestamp information where enabled. | VERIFIED / RUNTIME-VERIFY |
+| FR-UPDATE-003 | When update stamps are enabled, require the complete configured key and original typed stamp. Check both atomically with the scoped write. A missing row or changed stamp shall prevent the write. Reject missing inputs and roll back unexpected row counts. Return the authoritative stamp after commit. | VERIFIED INTENT / REPLACEMENT HARDENING |
 | FR-UPDATE-004 | The local cache shall be reconciled with database-generated update timestamp/user values. | HISTORICAL DEFECT / REPLACEMENT REQUIREMENT |
 
 ### 18.4 Delete
@@ -683,7 +687,7 @@ A DataClass is a named, configured data operation that resolves to a tabular dat
 | FR-CUSTOM-003 | Users shall be able to configure multiple groups and sort direction. | VERIFIED |
 | FR-CUSTOM-004 | Users shall be able to configure multiple sort keys and direction. | VERIFIED |
 | FR-CUSTOM-005 | Table format shall support header/grid fonts and colors, gridlines, frozen columns, and even/odd row colors. | VERIFIED |
-| FR-CUSTOM-006 | Card formatting shall support card/header fonts; decide card-view scope from source/document semantics or a recorded Gate B product decision because metadata marks several card options as reserved. No running legacy build is required. | VERIFIED / RUNTIME-VERIFY |
+| FR-CUSTOM-006 | For a configured card or field presentation, support separate header and value fonts. Reserved metadata positions shall not enable a separate screen family or additional card behavior. | VERIFIED INTENT / CONFIGURATION RULE |
 | FR-CUSTOM-007 | Users may save customization as personal defaults or request reset to metadata defaults. | VERIFIED |
 | FR-CUSTOM-008 | Saved settings shall be scoped by application, menu, submenu, user, screen definition, and optional screen subkey. | VERIFIED |
 | FR-CUSTOM-009 | Changed-cell flashing shall compare the refreshed dataset to a prior image using the configured unique key. | VERIFIED |
@@ -710,7 +714,7 @@ Chart presentation (`dsp_type=7`) is specified in section 13.7; this section cov
 | ID | Requirement | Classification |
 |---|---|---|
 | FR-EXCEL-001 | A screen with Excel enabled shall export its active dataset using visible/report-defined columns. | VERIFIED |
-| FR-EXCEL-002 | Field, grid, master-detail, tree/detail, and transformed-report data shall select the appropriate active recordset for export. | VERIFIED / RUNTIME-VERIFY |
+| FR-EXCEL-002 | Export the active authorized dataset for a field or grid view. In master/detail, use the active region and constrain detail rows to the selected master. Tree output requires an explicit report definition. Export transformed report rows when a report is applied. Preserve authorized columns, filters, sort and row scope. | REPLATFORM DECISION (D-025 decided) |
 | FR-EXCEL-003 | Export shall exclude internal or explicitly omitted columns. | VERIFIED |
 | FR-EXCEL-004 | Export shall supply a valid sheet name and screen/report caption. | VERIFIED |
 | FR-EXCEL-005 | Individual-screen export shall create a new workbook. | VERIFIED / REPLATFORM DECISION (D-017 decided) |
@@ -761,7 +765,7 @@ The framework differentiates normal trace messages, function headers, warnings, 
 | FR-LOG-004 | Serious errors shall be inserted into the configured system error-log DataClass where available. | VERIFIED |
 | FR-LOG-005 | Serious errors may be emailed to configured system administrators unless mail is disabled. | VERIFIED / REPLATFORM DECISION (D-017 decided) |
 | FR-LOG-006 | Error mail shall contain diagnostic context and collected system information. | VERIFIED / REPLATFORM DECISION (D-017 decided) |
-| FR-LOG-007 | Failure of database logging shall fall back to the local log without recursively failing. | VERIFIED INTENT / RUNTIME-VERIFY |
+| FR-LOG-007 | When the database log is unavailable or a log write fails, send a redacted diagnostic once to an independent host log. If that sink also fails, stop the fallback chain. Preserve the original operation outcome and never re-enter database logging. | VERIFIED INTENT / REPLACEMENT HARDENING |
 | FR-LOG-008 | The replacement shall not depend on legacy MAPI/CDO; notification transport shall be replaceable and securely configured. | REPLACEMENT REQUIREMENT |
 
 ### 22.4 System information
@@ -785,7 +789,7 @@ The framework differentiates normal trace messages, function headers, warnings, 
 
 | ID | Requirement | Classification |
 |---|---|---|
-| FR-SYSMSG-001 | The client shall poll messages at the configured interval, defaulting to ten seconds in current code when the configured value is zero. Historical documentation says ten minutes; the source-derived ten-second behavior is the reference pending a recorded Gate B product decision, not a legacy runtime observation. | VERIFIED / DOCUMENT CONFLICT |
+| FR-SYSMSG-001 | Use the configured positive polling interval in seconds. Resolve zero to ten seconds at startup and on frequency changes. Reject negative or nonnumeric intervals. Retain the interval for polling fallback during live delivery. | VERIFIED / REPLACEMENT REQUIREMENT |
 | FR-SYSMSG-002 | Messages shall be selected for the current user ID or workstation name. | VERIFIED / REPLATFORM DECISION (D-017 decided) |
 | FR-SYSMSG-003 | Only ready messages whose valid time has arrived shall be processed. | VERIFIED |
 | FR-SYSMSG-004 | A message shall be marked processed and persisted before or during delivery so it is not repeatedly delivered. | VERIFIED |
@@ -869,7 +873,7 @@ The framework differentiates normal trace messages, function headers, warnings, 
 | FR-CONN-001 | Multiple named data-source connections shall be usable concurrently by one application group. | VERIFIED |
 | FR-CONN-002 | A connection shall expose type, timeout, the logical connection name, redacted database/server/user diagnostics, connected state, and transaction state; credentials and full connection strings are never exposed (see FR-CONN-006). | VERIFIED / REPLACEMENT HARDENING |
 | FR-CONN-003 | Connections shall be opened on demand and may be closed after inactivity according to timeout. | VERIFIED |
-| FR-CONN-004 | A request against a closed timed-out connection shall transparently reconnect. | VERIFIED INTENT / RUNTIME-VERIFY |
+| FR-CONN-004 | For an active named connection closed after idle timeout, reopen that same logical connection on demand before dispatching the next request. If reopening fails, return a dependency error. Do not activate an inactive connection, substitute another source or replay an operation with an uncertain outcome. | VERIFIED INTENT / REPLACEMENT HARDENING |
 | FR-CONN-005 | Begin, commit, and rollback transaction operations shall be available per named connection. | VERIFIED |
 | FR-CONN-006 | Database credentials shall never be displayed in diagnostics, committed configuration, or client logs in the replacement. | REPLACEMENT REQUIREMENT |
 | FR-CONN-007 | Unsupported future source types shall not be assumed in scope until active metadata or implementations demonstrate their use. | DOCUMENTED-ONLY |
@@ -1599,6 +1603,54 @@ untoured workflows separately from covered screens in the test design.
 The earlier player is a reference artifact. Sample identities and simulated
 outcomes are excluded from product approval evidence.
 
+### 33.2 Phase 1 behavior review and acceptance cases
+
+**B1 · 21 December 2026.** Codex reviewed the source selected by
+[ADR-009](annper-architecture-decisions.md#adr-009--canonical-reference-source-by-component)
+and the documents in §3.1. Mark Raysmith is the accountable product/domain
+owner for behavior decisions and test/quality owner for acceptance evidence.
+On 21 December 2026 Mark Raysmith approved the three remaining rules for
+FR-JOIN-006, FR-EXCEL-002 and FR-CMD-006 under
+[D-025](annper-architecture-decisions.md#adr-010--phase-1-behavior-decisions).
+Together with the 15 source reconciliations this completes B1.
+The cases below define expected observations for the replacement. They have
+not been executed. Source review establishes no legacy runtime result.
+
+| Acceptance case | Evidence and interpretation | Test to implement |
+|---|---|---|
+| AT-FR-SPLASH-003 | `../../GenData/AppGUI/frmSplash.frm:221-242` replaces the picture only when the configured file exists. | Compare default, absent asset and valid replacement. Verify the same status and identity remain visible. |
+| AT-FR-SEC-006 | E-DOC-INTRO and E-DOC-SPEC specify cumulative grants. `../AppClient/CAppClient.cls:142-178` can overwrite a previous grant on each iteration. Design §15.2 requires cumulative grants followed by the screen override. | Reverse two roles granting different options. Both grants survive in either order. Replace them with an explicit user row and verify independent field and row restrictions still apply. |
+| AT-FR-SHELL-TB-005 | `../../GenData/AppGUI/MainWindow.frm:1859-1870` skips the shell. `../AppShared/CExcel.cls:149-161` appends later sheets. D-017 and design §18.3 govern delivery. | Start with an ineligible tab, two authorized screens and a restricted screen. Check one workbook, two eligible outputs and no restricted rows. Inject a generation failure and verify the diagnostic. |
+| AT-FR-NAV-USER-008 | `../../GenData/AppGUI/MainWindow.frm:634-707` reads ordering and ownership. `../AppClient/CAppClient.cls:1125-1131` and `../AppClient/CAppClient.cls:1227-1237` expose the identity and description defects covered by DEF-007. | Use different application and group IDs and distinct parent and child descriptions. Save, reorder, reload and verify stable ordering on ties. A second subject cannot edit or inherit the first subject's items. |
+| AT-FR-WIN-005 | `../../GenData/AppGUI/MainWindow.frm:1120-1183` uses a 240-unit threshold. D-017 replaces that gesture and the desktop rectangle with Detach and Reattach. | Detach by keyboard, edit, reattach and verify one draft, focus and session continuity. Retain the source view if the new window is blocked. |
+| AT-FR-WIN-010 | E-DOC-META defines a single-character separator. `../../GenData/AppGUI/frmGDGeneric.frm:3621-3654` trims strings after concatenation. Apply DEF-009. | Test zero, one and two selections with a comma. Expect no trailing separator. Reject an empty or two-character separator when delimited output is requested. |
+| AT-FR-LOOKUP-006 | `../AppShared/frmPopList.frm:100-116` walks list indices. `../../GenData/AppGUI/frmGDGeneric.frm:3548-3577` walks form parameters. | Select two rows in reverse click order with distinct keys and identical captions. Preserve both keys in list order. Repeat with ordered form parameters and check cancellation leaves the original values. |
+| AT-FR-LOOKUP-009 | `../../GenData/AppGUI/frmPopCal.frm:125-132` and `../../GenData/AppGUI/frmGDGeneric.frm:3467-3498` distinguish clear from formatted selection. DEF-008 removes the duplicate criteria branch. | Cancel on a populated field and criterion. Check that display and bound values clear and required validation runs. Select a date and verify formatting without changing its calendar day. |
+| AT-FR-DC-004 | E-DOC-META defines the alternate write target and both-source flag. `../AppServer/CAppServer.cls:1152-1172` binds a named connection. That evidence establishes no atomic two-provider implementation. | Check default and alternate single-target routing. Reject an unapproved dual definition before either provider changes. Require failure injection for each admitted pair under D-021. |
+| AT-FR-JOIN-006 | E-DOC-REQUESTS uses option 1 for duplicate rejection or first match. E-DOC-META and `../AppServer/CDB.cls:961` use it for child cache refresh. `../AppServer/CDB.cls:1096-1125` copies one current match without a child loop. | Vary refresh and composite keys with zero, one and two matches. For two equal-ranked children with IDs 7 and 9, reject duplicates, choose 7 under ascending ID or emit both at limit two, according to policy. Reverse source order and repeat. Fail at limit one. Reject absent policy, unstable first match or unbounded expansion. |
+| AT-FR-UPDATE-003 | `../AppServer/CDataset.cls:1099-1108` builds a key lookup. `../AppServer/CDB.cls:154-166` compares formatted timestamps before the write at `../AppServer/CDB.cls:2179-2209`. Design §14.6 and DEF-013 require a protected write and refreshed stamp. | Race two editors from one version across a month boundary. Only one change commits. Check missing keys, stale stamps, zero and multiple affected rows, and successful reuse of the returned version. |
+| AT-FR-CUSTOM-006 | `../../GenData/AppGUI/frmCardview.frm:158-177` reads and applies two fonts. The title flag in `../../GenData/AppGUI/frmGDGeneric.frm:1351` identifies a caption. | Change header and value fonts independently. Verify the saved scope, reset and rejection of unsupported options. |
+| AT-FR-EXCEL-002 | `../../GenData/AppGUI/frmGDGeneric.frm:2484-2494` checks master data in both modes. Lines 2560–2604 use master data or transformed output and require a custom tree definition. | Inspect workbook cells for a field view and filtered grid. Switch from the orders grid to order A's detail and verify only permitted lines for A appear, with no master rows, restricted columns or order B lines. Reject a tree without a report. With a report, verify transformed output. |
+| AT-FR-LOG-007 | `../AppClient/CAppClient.cls:1748-1768` warns through a separate sink when the log dataset is absent. The insert result is unchecked. Apply D-017 diagnostics and DEF-016 to both failure paths. | Force absent logging configuration, failed insert and failed fallback. Check one bounded fallback, redaction, no recursive attempts and an unchanged business result. |
+| AT-FR-SYSMSG-001 | E-DOC-META describes ten minutes. `../AppClient/CAppClient.cls:2149-2165` sets ten seconds for zero. `../AppClient/frmTimer.frm:50-65` counts three-second ticks. Preserve the configured threshold independently of timer granularity. | With a controlled clock, verify zero selects ten seconds, a positive setting replaces it, invalid input is rejected and the setting survives a switch from live delivery to polling. |
+| AT-FR-CONN-004 | `../AppServer/CDB.cls:78-83` disconnects idle connections. Lines 2516–2526 attempt a reopen while lines 834–841 can exit early. Apply reconnect before dispatch and preserve the outcome rules of design §14.6. | Expire an idle active connection. Verify one logical request against the original source, then test failed reopen, inactive source and lost commit acknowledgement without replay. |
+| AT-FR-CMD-006 | `../AppServer/CAppServer.cls:780-789`, lines 804–827 and 853–858 show client, process and registry inputs with inconsistent treatment. DEF-024 requires one modern order. | Configure a timeout of 15 seconds by deployment, 30 by environment and 60 by administrative default. Expect 15, then 30, then 60 as each higher value is removed. Reject browser overrides and unsafe settings. Check that no secret appears in output or diagnostics. |
+| AT-FR-PLM-007 | E-DOC-OFFSITE makes a general claim. `../../GenData/AppGUI/frmGDGeneric.frm:2145-2178` validates criteria by control type. Sections 12–18 and design §§8.3–8.4 define the supported combinations. D-020 excludes PLM. | For each family below, test a missing required input and a valid submission where supported. Verify that read-only output has no write path. |
+
+**Screen and control coverage for AT-FR-PLM-007.** Apply only the criteria
+defined for the screen. Validate hidden and visible required criteria before
+refresh, dependent lookups and actions. Server validation is authoritative.
+
+| Family | Criteria and input validation |
+|---|---|
+| Grid | Check query criteria and typed changes to editable cells. Reject writes to read-only columns. |
+| Field | Check required fields, types and lookup keys on insert and save. |
+| Master/detail | Validate master selection and bound child keys before the detail query. Validate editable parent and child changes together. |
+| Action | Validate declared parameters before execution. No display dataset is required. |
+| Tree/detail | Validate selected node keys and detail scope. Validate edits only on an editable detail binding. |
+| Junction | Check required selections, eligibility and duplicate links before the atomic association change. |
+| Chart | Validate declared series inputs and query criteria. Rendering a chart or its accessible data table grants no editing capability. |
+
 ## 34. Configuration to be authored
 
 ### 34.1 Why no further evidence is expected
@@ -1616,6 +1668,19 @@ No deployed metadata rows, physical DDL, application database objects, helper bi
 | 7 | Relied-upon quirks and user workflows | None exist; desktop-bound behaviors are decided under D-017 |
 
 ### 34.2 Specification per authored application
+
+[ADR-011](annper-architecture-decisions.md#adr-011--operations-hub-scope)
+selects Operations Hub under Mark Raysmith. Its first slice contains Order
+register and Customer records with scoped lookups, single-target writes and
+no legacy helpers. Risk & Controls supplies isolation tests only.
+
+On 21 December 2026 Mark Raysmith, Operations Hub application owner,
+approved the [catalogue and acceptance scenarios](../IMPLEMENTATION_PLAN.md#b3-acceptance-catalogue)
+and [fixture version `ops-b3.1`](../../tests/fixtures/operations-hub.mjs).
+Approval covers the field constraints, validation, defaults, access rules,
+logical bindings and all 14 scenarios. The first slice excludes reports,
+export, printing and registered actions. Export and print qualification
+remains in E7. The physical schema and provider choices remain separate.
 
 For each application authored in the rebuild, the following shall be produced and traced to this document:
 
@@ -1802,7 +1867,7 @@ The legacy parser splits one flat string on `/`. Each resulting token is matched
 | FR-CMD-003 | When `/CONFIG@path` is present, the named file’s complete text replaces the command string used by client/server initialization; other directives on the original line are not merged into that content. | VERIFIED |
 | FR-CMD-004 | The splash independently parses the raw executable command line before client initialization, which is why a splash directive can coexist with `/CONFIG` even though the client later replaces its option string. | VERIFIED |
 | FR-CMD-005 | A custom splash path is treated as relative to the executable folder; the current implementation does not support an arbitrary absolute splash path reliably. | VERIFIED LIMITATION |
-| FR-CMD-006 | Server processing first reads options forwarded by the client and then its own process command line, but later registry reads can override debug/no-log/SQL-debug values. Resolve intended modern precedence from source or a recorded Gate B product decision; no deployed precedence or compatibility behavior is recovered. | VERIFIED / DOCUMENT CONFLICT |
+| FR-CMD-006 | For each host setting apply the first supplied value in descending priority order from approved deployment overrides, environment settings and administrative defaults. Enforce mandatory security policy at every level. Reject browser overrides and keep secrets server-side. | REPLATFORM DECISION (D-025 decided) |
 | FR-CMD-007 | The compatibility importer shall accept both `GDAPPGROUPID` and documented `GDAPPLICATIONID`, identify conflicts, and emit a migration warning. | NOT APPLICABLE |
 | FR-CMD-008 | The modern parser shall reject missing values, unknown critical options, invalid numbers, and unsafe connection directives with precise diagnostics; secrets shall never be echoed. | REPLACEMENT REQUIREMENT |
 | FR-CMD-009 | Modern host configuration shall have a documented precedence order across approved deployment inputs, environment/secret references, and administrative configuration. Legacy command-line/file/registry precedence is lineage only; no browser workstation registry or legacy configuration importer is required. | REPLACEMENT REQUIREMENT |
@@ -2019,7 +2084,7 @@ Slides 27–29 of `old/Global Control Room Offsite - Mark.ppt` provide the only 
 | FR-PLM-004 | If limit processing is migrated, tests shall cover evaluation order, AND/OR/group semantics, current/previous COB, jurisdiction, all rule/plugin types, idempotent persistence, rerun, partial failure, duplicate alerts, acknowledgement, recipient selection, and underlying-data traceability. | REPLACEMENT REQUIREMENT |
 | FR-PLM-005 | Remote/process boundaries shall use coarse-grained serializable messages rather than chatty object references, consistent with the unresolved DCOM performance concern recorded by the original team. | REPLACEMENT REQUIREMENT |
 | FR-PLM-006 | D-020 shall explicitly include or exclude any newly specified capability associated with `GDTransformer`, `GDFlexTran`/`COMFlexTran`, `GDReportServer`, `GDRuleEngine`, `GDMessageChannel`, `SendMail`, `SysLogger`, the PLMS client connector/thin client, and eWorkflow; their names in a deck do not establish supplied functionality or an obligation to locate nonexistent deployments. | REPLATFORM DECISION (D-020 decided) |
-| FR-PLM-007 | Historical presentation claims such as “all screens support selection criteria and data input validation” shall be decomposed by screen/control type and resolved against retained source/documents, the reconstructed metadata grammar, or a recorded Gate B product decision; no deployed metadata or runtime evidence is awaited. | DOCUMENT CONFLICT / RUNTIME-VERIFY |
+| FR-PLM-007 | Apply criteria and input validation according to the authored screen family and control bindings in §33.2. A presentation claim alone creates no input, editing, validation-helper or specialist processing capability. | REPLACEMENT REQUIREMENT |
 
 ## 44. Non-functional requirements
 
