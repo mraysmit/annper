@@ -1,0 +1,4 @@
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.4 "Segoe UI",system-ui,sans-serif}
+.shell{--paper:#fff;--canvas:#f3f5fa;--ink:#162641;--accent:#224cb6;--line:#c7d1e2;--tint:#e4edff;--warn:#9a2c16;}
+.dark{color-scheme:dark;--paper:#152438;--canvas:#0e1929;--ink:#eef4ff;--accent:#adc8ff;--line:#486385;--tint:#243f62;--warn:#ffae97}
