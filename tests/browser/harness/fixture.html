@@ -3,6 +3,12 @@
 <head>
 <meta charset="utf-8">
 <title>Harness fixture</title>
+<script>
+  if (location.hash === '#startup-errors') {
+    console.error('fixture startup message');
+    throw new Error('fixture startup exception');
+  }
+</script>
 <style>
   body { font: 15px system-ui, sans-serif; margin: 24px; }
   section { margin: 12px 0; position: relative; }
@@ -15,7 +21,7 @@
 </style>
 </head>
 <body>
-<!-- A page built for the harness tests: each control exercises one mechanism of tools/ui. -->
+<!-- A page built for the harness tests: each control exercises one mechanism of tests/browser. -->
 <h1>Harness fixture</h1>
 <p id="opened"></p>
 <section><label for="typed">Typed text</label> <input id="typed" type="text"></section>
@@ -34,6 +40,11 @@
 <section><button type="button" id="choose">Choose a file</button><input type="file" id="file" hidden> <span id="chosen"></span></section>
 <section><span id="edge" role="separator" aria-label="Resize" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="500" aria-valuenow="100" tabindex="0"></span></section>
 <section>Scheme: <span id="scheme"></span></section>
+<section style="position:fixed;right:12px;top:12px">
+  <div style="opacity:0"><button>Transparent</button></div>
+  <div style="overflow:hidden;width:48px"><button style="width:80px">Clipped</button></div>
+  <button style="position:fixed;left:-150px">Offscreen</button>
+</section>
 <script>
   const $ = id => document.getElementById(id);
   const stamp = () => new Date().toISOString().slice(11, 19);
