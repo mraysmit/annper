@@ -6,7 +6,7 @@
 **Scope:** Authoring, approval, and publication of application configurations
 
 This guide summarizes the controlled documents listed in [document
-control](../controlled/annper-document-control.md). Those documents govern if wording differs.
+control](../../controlled/annper-document-control.md). Those documents govern if wording differs.
 
 ## 1. Summary
 
@@ -148,7 +148,7 @@ Steps 1 and 2 stop the access. Step 3 makes the configuration say so.
 
 | Topic | Controlled document and section |
 |---|---|
-| Versions, publication, rollback, withdrawal, retirement | [Modern web system design](../controlled/annper-modern-web-system-design.md), section 11.2 |
+| Versions, publication, rollback, withdrawal, retirement | [Modern web system design](../../controlled/annper-modern-web-system-design.md), section 11.2 |
 | Validation and compilation | Design, section 11.3 |
 | Approval bound to the candidate, and who may author | Design, section 11.4 |
 | The application configuration as the unit of deployment | Design, section 11.7 |
@@ -157,7 +157,7 @@ Steps 1 and 2 stop the access. Step 3 makes the configuration say so.
 | Connections and their deployment mapping | Design, sections 14.3 and 27.3 |
 | Effect on open screens and sessions | Design, sections 7.4, 11.2, 11.5, and 15.2 |
 | Publication sequence | Design, Appendix A.3 |
-| Start-up, default application, overrides, last login | [Functional specification](../controlled/annper-functional-specification.md), section 8 (FR-SEC-002 to FR-SEC-009) |
-| Decisions and their records | [Decision register](../controlled/annper-migration-master.md#7-decision-register) and [architecture decision records](../controlled/annper-architecture-decisions.md) (ADR-007, ADR-008) |
+| Start-up, default application, overrides, last login | [Functional specification](../../controlled/annper-functional-specification.md), section 8 (FR-SEC-002 to FR-SEC-009) |
+| Decisions and their records | [Decision register](../../controlled/annper-migration-master.md#7-decision-register) and [architecture decision records](../../controlled/annper-architecture-decisions.md) (ADR-007, ADR-008) |
 
-The [annper Studio prototype](../../prototype/annper-admin-mockup.html) shows every step of sections 5, 6, and 10 with sample data.
+The [annper Studio prototype](../../../prototype/annper-admin-mockup.html) shows every step of sections 5, 6, and 10 with sample data.
