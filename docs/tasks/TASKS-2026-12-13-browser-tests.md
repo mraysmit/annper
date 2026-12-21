@@ -7,14 +7,13 @@
 **Scope:** Correcting the browser test suite for the two prototypes: its design, its harness and its tests
 
 This note is not a controlled document. Where it differs from the controlled
-set listed in [document control](docs/annper-document-control.md), the
+set listed in [document control](../controlled/annper-document-control.md), the
 controlled documents govern.
 
 ## 1. Why
 
-The browser suite in `tools/browser-tests/` showed that moving the
-configuration out of the HTML changed nothing, but it is not a sound test
-suite:
+The retired browser suite showed that moving the configuration out of
+the HTML preserved behaviour. The following problems prompted its replacement.
 
 | Defect | Effect |
 |---|---|
@@ -32,10 +31,10 @@ suite:
 
 ## 2. What stays
 
-- `tools/Test-Mockups.cjs`, the 107 contract tests, and its checks that each
+- `tests/contracts/Test-Mockups.cjs`, the 107 contract tests, and its checks that each
   configuration file is one assignment of pure JSON.
 - The configuration digests, the proof the move kept the data identical.
-- The current browser suite and `tools/mockup-baseline.json`, only until the
+- The current browser suite and `tests/fixtures/mockup-baseline.json`, only until the
   replacement passes (task D2).
 
 ## 3. Rules for the replacement
@@ -60,7 +59,7 @@ Each stage is reviewed before the next starts.
 
 ### A. Design (a document; no code)
 
-Drafted in [the test design](TEST-DESIGN-2026-12-13-browser-tests.md),
+Drafted in [the test design](../design/TEST-DESIGN-2026-12-13-browser-tests.md),
 sections 3 to 6, for review in A5.
 
 - [x] **A1. Map the acceptance scenarios to the prototypes.** For each of
@@ -86,7 +85,7 @@ sections 3 to 6, for review in A5.
 
 ### B. Harness
 
-Built in `tools/ui/`: `browser.cjs` (sessions, windows, the test clock,
+Built in `tests/browser/`: `browser.cjs` (sessions, windows, the test clock,
 pop-ups, downloads, print, coverage), `locate.cjs` (locators, actions and
 waits), `run.cjs` (journeys, passes, change runs) and `harness/` (the
 harness tests, 27 steps; 33 from D1). Found while building: a pop-up shares its opener's
@@ -123,7 +122,7 @@ which is where a reloading page gives its coverage.
 ### C. Tests
 
 - [x] **C1. Write the journeys from A2,** one module per journey, against the
-  rules in section 3. W1 to W9 and S1 to S4 are in `tools/ui/journeys/`.
+  rules in section 3. W1 to W9 and S1 to S4 are in `tests/browser/journeys/`.
 - [x] **C2. The returning-user pass** over the same journeys. Every
   Workspace journey runs it. Studio stores only its theme, so from D1 each
   Studio journey runs once (test design, section 5).
@@ -159,10 +158,10 @@ ten points where the design described something the prototype does not do
   The harness gained Back and Forward, typed addresses, the system colour
   scheme, a pointer drag, a file chooser, decorative text and an element's
   accessible value; and coverage is no longer lost when a pop-up opens.
-- [x] **D2. Remove the old suite:** `tools/browser-tests/` and the snapshot
-  and coverage sections of `tools/mockup-baseline.json`. Keep the
+- [x] **D2. Remove the old suite** along with the snapshot
+  and coverage sections of `tests/fixtures/mockup-baseline.json`. Keep the
   configuration digests. *Done:* the old runner and its driver went too. The
-  digests are checked by three contract tests in `tools/Test-Mockups.cjs`;
+  digests are checked by three contract tests in `tests/contracts/Test-Mockups.cjs`;
   `--record-digests` records them after a deliberate change.
 - [x] **D3. Update the README, the handover and the configuration plan**
   (section 5.2 describes the old suite).
@@ -179,8 +178,8 @@ took 104 to 115 seconds. The 110 contract tests pass.
 
 ### Follow-up on 19 December 2026
 
-- [x] Record the [original review](reviews/2026-12-19-usability/index.html)
-  and map its 13 findings to the [design and regression cases](TEST-DESIGN-2026-12-13-browser-tests.md#12-usability-remediation--19-december-2026).
+- [x] Record the [original review](../reviews/2026-12-19-usability/index.html)
+  and map its 13 findings to the [design and regression cases](../design/TEST-DESIGN-2026-12-13-browser-tests.md#12-usability-remediation--19-december-2026).
 - [x] Implement Workspace W1–W7 and Studio S1–S6 in the HTML prototypes.
   Update the controlled specification, system design and generated traceability.
 - [x] Exercise both prototypes with 112 contract checks and 56 browser
@@ -203,7 +202,7 @@ took 104 to 115 seconds. The 110 contract tests pass.
 
 | Decision | Recommendation |
 |---|---|
-| Where the design from stage A lives | A new note at the repository root, next to this one |
+| Where the design from stage A lives | [Browser test design](../design/TEST-DESIGN-2026-12-13-browser-tests.md) |
 | Coverage as a gate | No. Report only (rule 9) |
 | Keep the old suite after D1 | No. Remove it in D2 once the comparison is recorded |
 | Clock control method | Fake timers injected into the page, as `Date` already is, so the pages are unchanged |
