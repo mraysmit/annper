@@ -2,7 +2,7 @@
 
 **19 December 2026 · Proposed backlog for Gate B review and Phase 3 delivery**
 
-[Production implementation plan](PLAN-2026-12-19-production-implementation.md) · [Readiness conditions](../controlled/annper-modern-web-system-design.md#35-definition-of-implementation-ready) · [Gate D](../controlled/annper-migration-master.md#gate-d--vertical-slice-proven)
+[Production implementation plan](PLAN-2026-12-21-java-server-api-ui.md) · [Readiness conditions](../../controlled/annper-modern-web-system-design.md#35-definition-of-implementation-ready) · [Gate D](../../controlled/annper-migration-master.md#gate-d--vertical-slice-proven)
 
 **User outcome.** A configurator publishes two screens. An authorized editor opens **Daily work → Order register**, chooses a customer, saves an order and sees the server key and audit stamp. A customer edit survives a concurrent update and an interrupted reply. A reader sees only permitted fields. Support can determine the actual result of a save after a restart.
 
@@ -14,10 +14,10 @@ The sample versions are Operations Hub `ops` 2026.09.2 and Risk & Controls `risk
 
 | Review input | Extract and reconcile |
 |---|---|
-| [Studio metadata](../../prototype/config/studio-metadata.js) | Application version line, entity IDs, bindings, parameter types, data access, commands, lists, roles, users and report references |
-| [Studio fixtures](../../prototype/config/studio-fixtures.js) | Example object catalogue, preview datasets, warning rules and grant scenarios. Qualify real provider capabilities separately. |
-| [Workspace sample](../../prototype/config/workspace-sample.js) | Routes, displayed values, input constraints, scoped rows, lookups, navigation, messages and expected effects |
-| [Mockup tests](../../tests/contracts/Test-Mockups.cjs) and [journeys](../../tests/browser/journeys) | Reuse observable expectations. Replace extracted functions and simulated service events with production APIs, concurrent sessions and controlled integration failures. |
+| [Studio metadata](../../../prototype/config/studio-metadata.js) | Application version line, entity IDs, bindings, parameter types, data access, commands, lists, roles, users and report references |
+| [Studio fixtures](../../../prototype/config/studio-fixtures.js) | Example object catalogue, preview datasets, warning rules and grant scenarios. Qualify real provider capabilities separately. |
+| [Workspace sample](../../../prototype/config/workspace-sample.js) | Routes, displayed values, input constraints, scoped rows, lookups, navigation, messages and expected effects |
+| [Mockup tests](../../../tests/contracts/Test-Mockups.cjs) and [journeys](../../../tests/browser/journeys) | Reuse observable expectations. Replace extracted functions and simulated service events with production APIs, concurrent sessions and controlled integration failures. |
 
 ### Data and UI contracts
 
@@ -33,7 +33,7 @@ The sample versions are Operations Hub `ops` 2026.09.2 and Risk & Controls `risk
 
 ### UI construction and review
 
-Build these components in the D-001 spike and carry the selected approach into D4, D5 and D8. Use the [Workspace journeys](../../tests/browser/journeys/20-workspace-orders.cjs), [Studio authoring journeys](../../tests/browser/journeys/85-studio-authoring.cjs) and [compact regression cases](../../tests/browser/journeys/95-usability.cjs) to review each change with the UI owner.
+Build these components in the D-001 spike and carry the selected approach into D4, D5 and D8. Use the [Workspace journeys](../../../tests/browser/journeys/20-workspace-orders.cjs), [Studio authoring journeys](../../../tests/browser/journeys/85-studio-authoring.cjs) and [compact regression cases](../../../tests/browser/journeys/95-usability.cjs) to review each change with the UI owner.
 
 | Build in order | Mockup details to retain | Review against the running implementation |
 |---|---|---|
@@ -98,6 +98,6 @@ Use separate test identities, a real provider, an isolated identity environment 
 
 ## 4. Review packet
 
-Attach the approved catalogue, fixtures, threat model, versioned contracts, generated test-ID mapping, browser and provider results, access matrix, recovery traces, performance measurements, deployment manifest and rollback record. Keep unresolved findings visible with an owner and disposition. Link to the [original usability review](../reviews/2026-12-19-usability/index.html) and [regression design](../design/TEST-DESIGN-2026-12-13-browser-tests.md) for comparison.
+Attach the approved catalogue, fixtures, threat model, versioned contracts, generated test-ID mapping, browser and provider results, access matrix, recovery traces, performance measurements, deployment manifest and rollback record. Keep unresolved findings visible with an owner and disposition. Link to the [original usability review](../../reviews/2026-12-19-usability/index.html) and [regression design](TEST-DESIGN-2026-12-13-browser-tests.md) for comparison.
 
 **Acceptance demonstration.** Start clean, grant access, author, approve, publish, sign in, change data, interrupt a response, recover after restart, republish and roll back. Ask the reviewer to verify the active digest and the persisted row at each boundary. Configuration rollback must leave previously committed business data intact.
