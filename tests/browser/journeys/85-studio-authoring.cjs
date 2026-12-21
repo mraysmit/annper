@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { studio, commit, london, publication, chooseMatching } = require('../support/studio.cjs');
+const { studio, commit, enterSchedule, publication, chooseMatching } = require('../support/studio.cjs');
 
 module.exports = ({ journey }) => {
   journey('S5 Building a screen', { passes: ['first'] }, async ({ open, step, ui, assert, download }) => {
@@ -545,11 +545,7 @@ module.exports = ({ journey }) => {
     });
 
     const scheduleAt = async (ms) => {
-      const at = london(ms), when = s.main.label('Schedule publication (optional)');
-      await when.type(at.date);   // the year takes up to six digits, so Tab moves on to the time
-      await page.press('Tab');
-      await page.type(at.time);
-      await when.hasValue(at.value);
+      await enterSchedule(page, s.main, ms);
       await s.main.role('button', 'Schedule').click();
     };
     await step('a schedule in the past is refused, and editing the draft cancels a schedule', async () => {
