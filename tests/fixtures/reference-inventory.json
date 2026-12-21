@@ -5,7 +5,7 @@
   },
   "docs/reviews/2026-12-19-usability/index.html": {
     "lines": 212,
-    "sha256": "521867e47cbb6089fa1582cc5f9ff9947d180b0083be9e1368d031542c366af2"
+    "sha256": "f85b05ab65735f0baea4806562f4aefcdaa47eeb4da949b4f2b6e00888ccb4f7"
   },
   "prototype/annper-admin-mockup.html": {
     "lines": 2388,
@@ -44,12 +44,16 @@
     "sha256": "2ebbe5c30cb7242d1a2dc7df2e4cecf0a99d6acd2e7dda1b2dc87c1279dfeb82"
   },
   "scripts/documentation/Build-ControlledArtifacts.ps1": {
-    "lines": 275,
-    "sha256": "f80b0c993b76a0a195087662ec7f9e3c4995edc6f5289f391b7319b222f3ecf7"
+    "lines": 277,
+    "sha256": "d7047aba3c5c6b39733044e6cfa6d8db25096d3e849a457cda7e8bbfe07ec1d4"
   },
   "scripts/documentation/Test-Documentation.ps1": {
     "lines": 324,
-    "sha256": "969cc7a7337c3a98b5f7d3822255ec36cc5c2cb009b8119f7dd9fbddb1aa5804"
+    "sha256": "c3a4c4abc0d4469b38d93e346150031797a863a6df8927ff4e41111ba57d415b"
+  },
+  "scripts/documentation/Test-LegacyBaseline.ps1": {
+    "lines": 67,
+    "sha256": "8cbe0474e6a237326dbc76033dd7c41965882149d2a12b09e3762d0e0436bf17"
   },
   "tests/browser/browser.cjs": {
     "lines": 420,
