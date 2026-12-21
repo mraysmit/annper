@@ -1,7 +1,7 @@
 # annper Delivery and Governance Plan
 
-**Version:** 0.21\
-**Date:** 2026-12-19\
+**Version:** 0.23\
+**Date:** 2026-12-20\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Delivery sequence, ownership, decisions, risks, and quality gates
@@ -28,12 +28,12 @@ linked from section 7 and governed by
 
 ### 1.1 Current position
 
-| Area | Position at 19 December 2026 |
+| Area | Position at 20 December 2026 |
 |---|---|
 | Delivery phase | Phase 0 is active; Gate A has not passed because D-009 is open |
 | Reference baseline | All 300 files matched the reviewed manifest on 19 December 2026 (section 9.2). ADR-009 awaits approval. |
-| Prototypes | Workspace runs the versions published by Studio. The 19 December usability changes cover 13 findings (functional specification section 33.1). The prototype suite comprises 112 contract checks and 58 browser journey passes. The live automatic demo runs the same 12 chapters as its regression journey against the ordinary UI. The previous player remains available for reference. Keyboard, forced-color and accessibility-tree checks are recorded in the [review](../reviews/2026-12-19-usability/index.html#assistive). Screen-reader speech and owner review remain pending. |
-| Replacement code | Not started; scaffolding waits for Gate C |
+| Prototypes | Workspace runs the versions published by Studio. The 19 December usability changes cover 13 findings (functional specification section 33.1). The prototype suite comprises 112 contract checks and [60 browser journey passes](../reviews/2026-12-20-modularity/test-bridge.md) covering 486 steps. The live automatic demo runs the same 35 chapters across 10 topics as its regression journey. It exercises nine sample Workspace screens and visits 18 Studio pages. The [test design](../design/TEST-DESIGN-2026-12-13-browser-tests.md#live-browser-journey) records the coverage limits. The previous player remains available for reference. Keyboard, forced-color and accessibility-tree checks are recorded in the [review](../reviews/2026-12-19-usability/index.html#assistive). Screen-reader speech and owner review remain pending. |
+| Replacement code | Production scaffolding waits for Gate C. The [isolated modularity experiment](../reviews/2026-12-20-modularity/spike.md) provides local verification only. |
 | Behavior | D-011, D-017, and D-020 are approved; 18 functional requirements still carry `RUNTIME-VERIFY` or `DOCUMENT CONFLICT`. D-021 scope is open. |
 | First application | The prototype reference application is proposed; Gate B confirmation and completed authored catalogue remain outstanding |
 | Authentication | D-005 approved: OpenID Connect with a server-side session |
@@ -357,13 +357,13 @@ deployed instance exists for comparison.
 
 | Artifact | Purpose |
 |---|---|
-| `../baseline/legacy-file-inventory.csv` | Path, size, timestamp, extension, and SHA-256 for every captured file |
-| `../baseline/legacy-source.sha256` | Portable checksum list |
-| `../baseline/legacy-source-manifest.sha256` | Identity of the checksum list |
+| `../../baseline/legacy-file-inventory.csv` | Path, size, timestamp, extension, and SHA-256 for every captured file |
+| `../../baseline/legacy-source.sha256` | Portable checksum list |
+| `../../baseline/legacy-source-manifest.sha256` | Identity of the checksum list |
 
 The current manifest identity is
 `fc29779b9588a41cb9da10c486f1f0b35ca2108baf50fb8892086587ee320027`.
-Regenerate it only through `tools/Build-ControlledArtifacts.ps1`. A changed
+Regenerate it only through `scripts/documentation/Build-ControlledArtifacts.ps1`. A changed
 identity requires review of affected requirements and a new controlled version.
 
 On 19 December 2026 a read-only comparison of the reviewed trees against
