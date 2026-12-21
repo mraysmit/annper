@@ -1,15 +1,16 @@
 'use strict';
 const { sleep } = require('../browser.cjs');
+const { until } = require('../locate.cjs');
 const annotations = require('./annotations.cjs');
 
 // The guide only observes the page and annotates its rendered controls. Mouse
 // and keyboard input use the same DevTools transport as the other journeys.
 class Guide {
-  constructor(session) {
+  constructor(session, { interactive = session.present } = {}) {
     this.session = session;
     session.guide = this;
     this.number = 0;
-    this.fast = !session.present;
+    this.fast = !interactive;
   }
   async attach(page, previous) {
     this.page = page;
@@ -18,7 +19,7 @@ class Guide {
       frameId: frameTree.frame.id, worldName: 'AnnperGuide'
     });
     this.world = executionContextId;
-    await this.evaluate('globalThis.guide = (' + annotations + ')(' + JSON.stringify(previous || {}) + '); true');
+    await this.evaluate('globalThis.guide = (' + annotations + ')(' + JSON.stringify({ ...previous, topics:this.topics, topic:this.topic }) + '); true');
     this.point = await this.evaluate('[innerWidth * .55, innerHeight * .45]');
     if (this.fast) await this.command('play');
   }
@@ -37,6 +38,7 @@ class Guide {
     let remaining = ms;
     do {
       const state = await this.command('state');
+      if (Number.isInteger(state.jump)) throw Object.assign(new Error('Switch topic'), { jump:state.jump });
       if (state.stopped) throw new Error('Control returned to viewer');
       if (!state.paused && remaining <= 0) return;
       const slice = state.paused ? 100 : Math.min(60, remaining / state.speed);
@@ -52,13 +54,24 @@ class Guide {
       return [r.left,r.top,r.width,r.height];
     }`);
   }
+  // A renderer may replace a control between its accessible state change
+  // and layout. Re-resolve the locator without repeating the user input.
+  async bounds(locator) {
+    const result = await until(this.page, 'Visible bounds for ' + locator, async () => {
+      const found = await locator.one();
+      if (!found.id) return { ok:false, detail:found.problem };
+      const box = await this.rect(locator, found.id);
+      return { ok:box?.[2] > 0 && box?.[3] > 0, box, detail:'waiting for layout' };
+    });
+    return result.box;
+  }
   async perform(target, instruction, result, { input, option } = {}) {
     const page = this.page;
-    const header = ++this.number + ' · ' + this.chapter;
+    const header = (this.topic + 1) + '/' + this.topics.length + ' · ' + this.chapter + ' · Step ' + ++this.number;
     const action = input !== undefined ? 'Type' : option ? 'Choose' : 'Click';
     for (let attempt = 0; ; attempt++) {
       // Move the previous caption clear before hit-testing the next control.
-      await this.command('position', await this.rect(target,(await target.resolved()).id));
+      await this.command('position', await this.bounds(target));
       const at = await target.reachable();
       const box = await this.rect(target, at.id);
       const reduced = await this.command('show', { header, action, instruction, box });
@@ -112,9 +125,7 @@ class Guide {
       await page.key('Tab');
     }
     await result.verify();
-    const found = await result.target.resolved();
-    const highlight = await this.rect(result.target,found.id);
-    if (!highlight[2] || !highlight[3]) throw new Error('Result has no visible bounds: ' + result.target);
+    const highlight = await this.bounds(result.target);
     await this.wait(550);
     await this.command('result', { instruction:result.text, box:highlight, header });
     await this.wait(Math.max(2400,result.text.length*48));
