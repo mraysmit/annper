@@ -1,0 +1,114 @@
+-- The platform's own data: compiled versions, their publication state, submitted operations, jobs and workers.
+-- Applications keep their business data in other databases.
+do $$
+begin
+    if current_setting('server_version_num')::integer / 10000 <> 19 then
+        raise exception 'annper requires PostgreSQL 19';
+    end if;
+end $$;
+
+-- One row for each application. A release locks it, and so does the check that a version admits work.
+create table publication (
+    application varchar(64) primary key,
+    revision bigint not null default 0,
+    latest_version integer not null default 0
+);
+
+create table definition_version (
+    application varchar(64) not null references publication,
+    version integer not null check (version > 0),
+    digest char(64) not null,
+    content text not null,
+    created_by varchar(255) not null,
+    correlation_id uuid not null,
+    created_at timestamptz not null default clock_timestamp(),
+    primary key (application, version)
+);
+
+create table definition_state (
+    application varchar(64) not null,
+    version integer not null,
+    state text not null default 'APPROVED'
+        check (state in ('APPROVED', 'PUBLISHED', 'SUPERSEDED', 'WITHDRAWN', 'RETIRED')),
+    primary key (application, version),
+    foreign key (application, version) references definition_version
+);
+create unique index one_published_version on definition_state (application) where state = 'PUBLISHED';
+
+create table release_event (
+    application varchar(64) not null,
+    revision bigint not null,
+    version integer not null,
+    state text not null,
+    reason text not null check (btrim(reason) <> ''),
+    changed_by varchar(255) not null,
+    correlation_id uuid not null,
+    changed_at timestamptz not null default clock_timestamp(),
+    primary key (application, revision, version),
+    foreign key (application, version) references definition_version
+);
+
+create function reject_rewrite() returns trigger language plpgsql as $$
+begin
+    raise exception 'Immutable record';
+end $$;
+create trigger protect_versions before update or delete on definition_version
+    for each row execute function reject_rewrite();
+create trigger protect_events before update or delete on release_event
+    for each row execute function reject_rewrite();
+
+create table operation (
+    id uuid primary key default gen_random_uuid(),
+    subject varchar(255) not null,
+    application varchar(64) not null,
+    version integer not null,
+    publication_revision bigint not null,
+    scope varchar(200) not null,
+    key uuid not null,
+    input_digest char(64) not null,
+    correlation_id uuid not null,
+    outcome text not null default 'IN_PROGRESS'
+        check (outcome in ('IN_PROGRESS', 'COMMITTED', 'REJECTED', 'CONFLICT', 'FAILED', 'UNKNOWN')),
+    accepted_at timestamptz not null default clock_timestamp(),
+    settled_at timestamptz,
+    unique (subject, application, scope, key),
+    foreign key (application, version) references definition_version,
+    check ((outcome = 'IN_PROGRESS') = (settled_at is null))
+);
+
+create table job (
+    id uuid primary key default gen_random_uuid(),
+    type varchar(100) not null,
+    owner varchar(255) not null,
+    application varchar(64) not null,
+    version integer not null,
+    key uuid not null,
+    input text not null,
+    correlation_id uuid not null,
+    state text not null default 'QUEUED'
+        check (state in ('QUEUED', 'RUNNING', 'CANCELLATION_REQUESTED', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'OUTCOME_UNKNOWN')),
+    attempts integer not null default 0,
+    max_attempts integer not null check (max_attempts > 0),
+    progress integer not null default 0 check (progress between 0 and 100),
+    issue varchar(100),
+    worker uuid,
+    claim uuid,
+    lease_until timestamptz,
+    queued_at timestamptz not null default clock_timestamp(),
+    started_at timestamptz,
+    ended_at timestamptz,
+    unique (owner, application, key),
+    foreign key (application, version) references definition_version,
+    check (attempts <= max_attempts),
+    -- Exactly the running jobs have a lease.
+    check ((state in ('RUNNING', 'CANCELLATION_REQUESTED')) = (claim is not null and lease_until is not null and worker is not null)),
+    check ((claim is null) = (lease_until is null) and (claim is null) = (worker is null))
+);
+create index job_queue on job (queued_at, id) where state = 'QUEUED';
+create index job_leases on job (lease_until) where claim is not null;
+
+create table worker (
+    id uuid primary key,
+    started_at timestamptz not null default clock_timestamp(),
+    last_seen_at timestamptz not null default clock_timestamp()
+);
