@@ -90,21 +90,20 @@ inputs returned field-specific 422 responses, including a JSON number in
 place of the decimal string. This trial performs no writes and has no
 production route, authentication or data access.
 
-Use a Java 25 shell with `JAVA_HOME` set and run from the project root.
-The offline build requires a populated Maven cache. Omit `-o` on a cold cache.
+**Browser trial · 23 December 2026.** [Qualification evidence](reviews/2026-12-23-qualification/index.md)
+records the shared order editor, generated contract and keyboard, response-order
+and zoom checks. Use JDK 25 with `JAVA_HOME` set, Maven and Chrome. Run from
+the project root. Maven provisions Node 22.22.2 and npm 10.9.4 inside the trial.
 
 ```powershell
-mvn -o -f spikes/qualification/pom.xml package
-node --test spikes/qualification/wire.test.mjs
+mvn -B -ntp -f spikes/qualification/pom.xml clean verify
 ```
 
-**Next trial.** Generate TypeScript types from the running API and check
-both UI entry points with the same client and controls. The PeeGeeQ Cache
-reference pins Node 22.22.2 and npm 10.9.4, with React 18.3.1, TypeScript
-5.7.2, Vite 6.4.3 and Ant Design 5.26.5 in its lockfile. The HTTP test used
-local Node 24.11.1. The reference frontend build, keyboard and zoom review,
-identity integration, provider and platform-store conformance, recovery and
-clean-checkout build on a pinned image remain outstanding.
+**Next trial.** Extend the shared controls to the Order register grid, Customer
+records form and accessible lookups. Exercise role changes and an authorized
+caption change without rebuilding. Speech and performance review, identity
+integration, provider and platform-store conformance, recovery and a build on
+a pinned CI image remain outstanding. Keep D-001, D-008 and Gate C open.
 
 ## 2. Java core and processing
 
