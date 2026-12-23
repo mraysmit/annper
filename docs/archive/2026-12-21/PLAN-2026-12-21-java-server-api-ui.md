@@ -1,5 +1,7 @@
 # annper delivery plan — Java server, Java API and production UI
 
+> **Archived 21 December 2026.** Current guidance is in [Production implementation plan](../../IMPLEMENTATION_PLAN.md).
+
 **21 December 2026 · Working plan · Phase 0**
 
 Build annper in three layers. **The Java server owns every business decision and all processing. The Java API exposes those capabilities to clients. Workspace and Studio provide the production browser experience.** A user must be able to close every browser and have an accepted job, scheduled publication or interrupted transaction reach a recoverable outcome.

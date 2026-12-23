@@ -4,7 +4,9 @@
 
 Do not edit, move, delete, refactor, regenerate or migrate prototype files. Keep formatters, dependency installation, build output and test updates away from them. Use observed behavior to write independent production code and tests. Do not import or package prototype code, assets or fixtures.
 
-**Version 1.10 · Production delivery plan · Updated 23 December 2026**
+**Version 1.11 · Production delivery plan · Updated 23 December 2026**
+
+**Current work.** [D1 steps 1–3](#first-production-work--d1) cover the build, server, worker and platform store. Continue with [step 4, the business database](#7-decisions-and-immediate-next-step). [Gate C](controlled/annper-migration-master.md#gate-c--architecture-approved) remains open.
 
 The [controlled document register](controlled/annper-document-control.md#3-document-register) governs scope, precedence and approvals. Gates A and B passed on 21 December 2026. Mark Raysmith approved the technology and the start of production code on 23 December 2026 in [ADR-012](controlled/annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code) and [ADR-013](controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database). Start with [D1](#first-production-work--d1).
 
@@ -20,7 +22,7 @@ Deliver the first usable application through all three layers. A configurator pu
 
 ## 1. Architecture and build boundaries
 
-Start with a **modular Java application**. Package the core and HTTP API separately and assemble them into one server process. Run background work through a Java worker entry point built from the same core and released with the server. This keeps transactions local to the owning provider and lets scheduled work continue independently of web traffic. The deployment decision can place the worker alongside the server or run it separately.
+The [production build](../README.md#maven-layout) has six Maven modules. The HTTP API lives in the web host. The host and background worker are separate Java programs that share the core, adapters and startup configuration. The host also serves Workspace and Studio. This lets scheduled work continue independently of web traffic. [D-003](controlled/annper-migration-master.md#7-decision-register) leaves deployment placement open.
 
 ```text
 Workspace UI      Studio UI
@@ -75,11 +77,11 @@ Unify, Unify Query Studio and annper share this target. Each product builds, dep
 | Build | Maven installs pinned Node.js and npm with `frontend-maven-plugin`, runs `npm ci`, generates types, checks the contract, runs strict type checking and ESLint, tests and packages Vite assets. Ship the UI with Quarkus. No Node.js runtime in production. |
 | Verification | JUnit and Quarkus tests, real databases and protocol fixtures, Vitest, React Testing Library, Java Playwright and axe-core. Verify desktop keyboard use and 200% zoom. Use no mocking framework. Require at least 80% branch coverage separately for frontend API and state code and retain stricter existing gates. |
 
-Start qualification with Query Studio's Quarkus 4.0.1 BOM and the PeeGeeQ Cache frontend toolchain as reference points. Pin the same tested versions in each product's Maven configuration and npm lockfile. Compare resolved versions at release time. Record any exception with its reason, owner, evidence and review date. Preserve product-specific workflows and provider contracts. Look, feel and usability are not product-specific, and the exception process does not apply to them.
-
 ### annper technology approval
 
 Use the versions in [ADR-012](controlled/annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code), which are Unify's. Pin them in the Maven configuration and npm lockfile and compare them with Unify's at each release. **Unify sets the look, feel and usability of all three products.** The annper prototype sets what annper does. Preserve annper's own workflows and provider contracts.
+
+Record any permitted exception with its reason, owner, evidence and review date. The exception process does not apply to look, feel or usability.
 
 ### First production work · D1
 
@@ -669,10 +671,16 @@ For each move, identify the source range, its replacement module, a public behav
 
 ### Repeatable checks
 
-Run from the repository root. The browser command requires `ANNPER_BROWSER` configured for the test browser. These commands cover the existing repository. Add the new boundary, service and provider suites to the Maven build as their modules land.
+Run production checks from the repository root with [JDK 25, Maven and Docker](../README.md#build-and-run). Maven verifies the UI, Java package boundaries, PostgreSQL store and both packaged programs.
 
 ```powershell
+mvn -T 1C clean verify
 pwsh -NoProfile -File scripts/documentation/Test-Documentation.ps1
+```
+
+Run the following reference checks separately from the repository root. Set `ANNPER_BROWSER` for the browser checks. The last four commands run the isolated modularity experiment.
+
+```powershell
 node tests/contracts/Test-Mockups.cjs
 node tests/contracts/Test-Validation.cjs
 node tests/browser/run.cjs --coverage
@@ -682,4 +690,4 @@ npm.cmd test
 npm.cmd run browser
 ```
 
-On 20 December the contract suite passed all 112 checks against the reference files. The [existing browser record](TECHNICAL_DESIGN.md#browser-verification) covers the mockups. Neither result verifies the proposed production modules. Record pass, failure or skipped status separately for each environment, along with any unavailable legacy source check.
+The [browser record](TECHNICAL_DESIGN.md#browser-verification) and [20 December contract results](reviews/2026-12-20-modularity/baseline.md) cover the prototype. Record production results separately, including failed and skipped checks.

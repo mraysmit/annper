@@ -1,5 +1,7 @@
 # UI modularity tasks · Workspace and Studio
 
+> **Archived 21 December 2026.** Current guidance is in [UI acceptance register](../../IMPLEMENTATION_PLAN.md#ui-acceptance-register).
+
 **20 December 2026 · Proposed engineering backlog**
 
 [Design and findings](DESIGN-2026-12-20-ui-modularity.md) · [Line-by-line scope](../../reviews/2026-12-20-modularity/index.md) · [Production sequence](PLAN-2026-12-21-java-server-api-ui.md) · [Gate D backlog](PLAN-2026-12-19-first-production-slice.md) · [Browser evidence](TEST-DESIGN-2026-12-13-browser-tests.md)

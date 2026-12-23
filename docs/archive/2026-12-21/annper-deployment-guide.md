@@ -1,5 +1,7 @@
 # annper Deployment Guide
 
+> **Archived 21 December 2026.** Current guidance is in [Application deployment](../../USER_GUIDE.md#application-deployment).
+
 **Date:** 2026-11-24\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Working guide\

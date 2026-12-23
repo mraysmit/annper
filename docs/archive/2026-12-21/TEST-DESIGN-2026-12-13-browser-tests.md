@@ -1,5 +1,7 @@
 # Test Design: Prototype Browser Tests — 13 December 2026
 
+> **Archived 21 December 2026.** Current guidance is in [Browser verification](../../TECHNICAL_DESIGN.md#browser-verification).
+
 **Date:** 2026-12-13\
 **Updated:** 2026-12-19\
 **Author:** Mark Ray-Smith — Cityline Ltd\

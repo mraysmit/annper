@@ -6,8 +6,10 @@ Keep the project overview, contributing guide and Windows launcher at the root.
 Use the [repository map](README.md#repository-map) when adding files.
 Keep the five controlled sources in `docs/controlled/` and generated traceability
 in `docs/generated/`. Maintain the four working documents and keep superseded
-guides in `docs/archive/YYYY-MM-DD/`. Keep each review and its evidence together under
-`docs/reviews/YYYY-MM-DD-topic/`.
+guides and handovers in `docs/archive/YYYY-MM-DD/` using the archive date.
+Link each archived document to its replacement, repair relative links and
+update the [archive index](README.md#document-archive). Keep each dated review
+and its supporting evidence together under `docs/reviews/YYYY-MM-DD-topic/`.
 
 Put production Java code in the module under `server/` that owns it, and production
 UI code in `ui/`. The [implementation plan](docs/IMPLEMENTATION_PLAN.md#2-java-core-and-processing)

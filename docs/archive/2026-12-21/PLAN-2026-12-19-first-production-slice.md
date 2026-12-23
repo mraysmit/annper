@@ -1,5 +1,7 @@
 # First production slice · Operations Hub
 
+> **Archived 21 December 2026.** Current guidance is in [Operations Hub backlog](../../IMPLEMENTATION_PLAN.md#operations-hub-backlog).
+
 **19 December 2026 · Proposed backlog for Gate B review and Phase 3 delivery**
 
 [Production implementation plan](PLAN-2026-12-21-java-server-api-ui.md) · [Readiness conditions](../../controlled/annper-modern-web-system-design.md#35-definition-of-implementation-ready) · [Gate D](../../controlled/annper-migration-master.md#gate-d--vertical-slice-proven)

@@ -1,6 +1,6 @@
 # annper functional design
 
-**Version 1.0 · Working guide · Updated 21 December 2026**
+**Version 1.1 · Working guide · Updated 23 December 2026**
 
 The [controlled document register](controlled/annper-document-control.md#3-document-register) governs scope, precedence and approvals. This working document records no new approvals.
 
@@ -22,7 +22,9 @@ annper Studio lets configurators define applications, screens, permissions and r
 
 ## First workflow
 
-The first Operations Hub release starts with **Order register** and **Customer records**. After publication a reader can inspect permitted data. An editor selects a customer and saves an order. When two sessions edit one customer, the second receives a conflict it can resolve explicitly. A dropped acknowledgement must be recoverable after restart. A caption change must be visible after publication without a UI rebuild. See the [review catalogue and acceptance cases](IMPLEMENTATION_PLAN.md#operations-hub-backlog) for the proposed scope.
+The [approved Operations Hub scope](controlled/annper-architecture-decisions.md#adr-011--operations-hub-scope) starts with **Order register** and **Customer records**. The [acceptance catalogue](IMPLEMENTATION_PLAN.md#b3-acceptance-catalogue) describes the planned workflow. See [current progress](IMPLEMENTATION_PLAN.md#first-production-work--d1) for what runs today.
+
+After publication a reader can inspect permitted data. An editor selects a customer and saves an order. When two sessions edit one customer, the second receives a conflict it can resolve explicitly. A dropped acknowledgement must be recoverable after restart. A caption change must be visible after publication without a UI rebuild.
 
 ## Acceptance and compatibility
 

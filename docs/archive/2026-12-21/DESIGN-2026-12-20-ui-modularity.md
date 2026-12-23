@@ -1,5 +1,7 @@
 # Presentation-only components for Workspace and Studio
 
+> **Archived 21 December 2026.** Current guidance is in [Component boundaries](../../TECHNICAL_DESIGN.md#component-boundaries).
+
 **20 December 2026 · Proposed modular design for review**
 
 [Source review](../../reviews/2026-12-20-modularity/index.md) · [Delivery tasks](TASKS-2026-12-20-ui-modularity.md) · [Production plan](PLAN-2026-12-21-java-server-api-ui.md) · [First slice](PLAN-2026-12-19-first-production-slice.md)
