@@ -1,0 +1,3 @@
+# Keep Vite's HTML output stable on checkouts with core.autocrlf enabled.
+/index.html text eol=lf
+/studio.html text eol=lf
