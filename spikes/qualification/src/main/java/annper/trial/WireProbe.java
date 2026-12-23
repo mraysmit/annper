@@ -29,7 +29,9 @@ public class WireProbe {
             @Schema(required = true, pattern = MONEY) String amount,
             @Schema(required = true, format = "date") String orderDate) {}
 
-    public record Problem(String field, String code) {}
+    public record Problem(
+            @Schema(required = true, enumeration = {"amount", "orderDate"}) String field,
+            @Schema(required = true, enumeration = {"invalid_value"}) String code) {}
 
     @POST
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = OrderValues.class)))
@@ -42,7 +44,9 @@ public class WireProbe {
         if (!AMOUNT.matcher(decimal).matches()) {
             return invalid("amount");
         }
-        if (!input.path("orderDate").isString()) return invalid("orderDate");
+        if (!input.path("orderDate").isString() || input.path("orderDate").stringValue().length() != 10) {
+            return invalid("orderDate");
+        }
         try {
             var date = LocalDate.parse(input.path("orderDate").stringValue());
             var amount = new BigDecimal(decimal).setScale(2);
