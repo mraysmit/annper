@@ -1,0 +1,46 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "wire-qualification API", "version": "1.0-SNAPSHOT" },
+  "components": {
+    "schemas": {
+      "OrderValues": {
+        "type": "object",
+        "required": ["amount", "orderDate"],
+        "properties": {
+          "amount": { "type": "string", "pattern": "^[0-9]{1,17}([.][0-9]{1,2})?$" },
+          "orderDate": { "type": "string", "format": "date" }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "required": ["field", "code"],
+        "properties": {
+          "field": { "type": "string", "enum": ["amount", "orderDate"] },
+          "code": { "type": "string", "enum": ["invalid_value"] }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/api/v1/trial/order-values": {
+      "post": {
+        "summary": "Round Trip",
+        "tags": ["Wire Probe"],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderValues" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderValues" } } }
+          },
+          "400": { "description": "Bad Request" },
+          "422": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+          }
+        }
+      }
+    }
+  }
+}
