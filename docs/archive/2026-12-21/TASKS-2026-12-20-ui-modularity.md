@@ -158,7 +158,7 @@ For each move, identify the source range, its replacement module, a public behav
 
 ### Repeatable checks
 
-Run from the repository root. The browser command requires `ANNPER_BROWSER` configured for the test browser. These commands cover the existing repository. Add the new boundary, service and provider suites to CI as their modules land.
+Run from the repository root. The browser command requires `ANNPER_BROWSER` configured for the test browser. These commands cover the existing repository. Add the new boundary, service and provider suites to the Maven build as their modules land.
 
 ```powershell
 pwsh -NoProfile -File scripts/documentation/Test-Documentation.ps1
