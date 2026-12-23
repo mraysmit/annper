@@ -16,3 +16,8 @@ bin/
 obj/
 artifacts/
 
+
+# Production build output
+/server/**/target/
+/ui/target/
+/ui/node_modules/
