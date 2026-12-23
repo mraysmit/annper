@@ -1,6 +1,6 @@
 # annper Architecture Decision Records
 
-**Version:** 0.8\
+**Version:** 0.10\
 **Date:** 2026-12-23\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
@@ -37,6 +37,7 @@ later ADR contains the governing rationale.
 | [ADR-011](#adr-011--operations-hub-scope) | D-026 first application and initial scope under D-019 and D-021 | Approved | 2026-12-21 |
 | [ADR-012](#adr-012--production-technology-and-start-of-production-code) | D-001 and D-008 production technology and start of production code | Approved | 2026-12-23 |
 | [ADR-013](#adr-013--postgresql-as-the-first-database) | D-004 and D-013 first database | Approved | 2026-12-23 |
+| [ADR-014](#adr-014--desktop-and-laptop-layout-for-the-first-release) | D-027 desktop and laptop layout for the first release | Approved | 2026-12-23 |
 
 ## ADR-001 — Legacy defect disposition policy
 
@@ -429,7 +430,8 @@ the gate reviews.
 ### Decision
 
 - **Server.** Use Java 25 and Quarkus 4.0.1 in JVM mode, built with Maven.
-  Give each core business area and each adapter its own Maven module.
+  The original layout assigned a Maven module to each business area and
+  adapter. See the build layout amendment below.
 - **UI.** Use React with strict TypeScript for Workspace and Studio, at
   Unify's versions in the table below.
 - **Design.** Unify's mockup defines the look, feel and usability. The annper
@@ -468,6 +470,20 @@ API contract and the Java core do not depend on the UI framework.
 **Approved on 2026-12-23** by Mark Raysmith as UI/workflow owner and
 Migration technical lead.
 
+### Build layout amendment · 2026-12-23
+
+The initial split required a separate POM for each business area, even
+when it held only a package declaration. The revised build groups business
+packages in `core` and integration packages in `adapters`. The API belongs
+to `host`. The other modules are `startup`, `worker` and `ui`.
+
+Maven keeps third-party libraries out of production core code. Architecture
+tests check the [package rules](../IMPLEMENTATION_PLAN.md#2-java-core-and-processing)
+against compiled classes, including dependencies within each jar. Run
+`mvn clean verify` to check these rules and both packaged programs.
+This amendment records the implementation change under D-008. The original
+approval above covers the original decision.
+
 ## ADR-013 — PostgreSQL as the first database
 
 **Status:** Approved on 2026-12-23\
@@ -505,3 +521,45 @@ boundary limits that change to the adapter, its migrations and configuration.
 
 **Approved on 2026-12-23** by Mark Raysmith as Database owner and
 Migration technical lead.
+
+## ADR-014 — Desktop and laptop layout for the first release
+
+**Status:** Approved on 2026-12-23\
+**Owner:** Mark Raysmith, Product/domain owner and UI/workflow owner\
+**Decision register ID:** D-027\
+**Affected requirements:** FR-ACC-004, FR-ACC-005, FR-ACC-019; NFR-ACC-001,
+NFR-UI-001; WDES-013
+
+### Context
+
+All products in the suite follow Unify, which is designed for desktop and
+laptop use. annper's design also carried a compact layout from the prototype
+for pages up to 760 CSS pixels wide or 650 high. It added a navigation
+drawer and a collapsed form of each grid.
+
+### Decision
+
+- Support desktop and laptop displays in the first release, at the
+  client-display profiles in functional specification section 44.
+- Do not design, build or test phone or tablet layouts, the navigation
+  drawer or the collapsed grid layout.
+- Keep full keyboard use and 200% zoom in scope. In a small window or at
+  high zoom, follow Unify's behavior for the same control.
+- Keep Studio's List, Preview and Edit views for windows up to 1100 CSS
+  pixels wide. A 1366-pixel laptop at 125% scaling is about 1093 wide.
+
+### Consequences and validation
+
+NFR-UI-001 is unchanged. A 1366×768 display at 200% scaling leaves about
+683×384 CSS pixels, and every function must stay reachable there by
+stacking or scrolling. Validate the full profile matrix with keyboard and
+automated accessibility checks at Gate D.
+
+Acceptance case 13 no longer exercises compact layouts or the drawer. The
+prototype keeps its compact layout and tests as a reference only.
+
+A later release can add a compact layout through a new decision. It would
+then apply to every product in the suite.
+
+**Approved on 2026-12-23** by Mark Raysmith as Product/domain owner and
+UI/workflow owner.
