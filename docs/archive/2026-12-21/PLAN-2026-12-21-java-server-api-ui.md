@@ -42,7 +42,7 @@ Workspace UI      Studio UI
 | `ui/client/`, `ui/components/` | Generated client and transport wrapper, shared accessible controls and design tokens | Components receive display state and emit user intent. Keep network access in the client |
 | `ui/workspace/`, `ui/studio/` | Independently composed applications, navigation and per-view state | Depend on shared UI packages. No cross-application imports or direct provider access |
 
-Create these paths only when implementation begins. Use Maven dependencies and architecture tests to reject cycles, direct API-to-database calls and leakage of framework types into core. Check UI imports, regenerate the client in CI, fail on contract drift and run a compatibility test with the previous supported client. A public contract change must include a migration or versioning decision.
+Create these paths only when implementation begins. Use Maven dependencies and architecture tests to reject cycles, direct API-to-database calls and leakage of framework types into core. Check UI imports, regenerate the client in the build, fail on contract drift and run a compatibility test with the previous supported client. A public contract change must include a migration or versioning decision.
 
 ### Shared production baseline · 1
 
@@ -134,8 +134,8 @@ The milestones below use the existing A–F gates. D1–D9 are delivery packages
 |---|---|---|
 | A · Legacy technical and test owners | Verify the read-only reference inventory and component lineage. Resolve D-009 | Recorded source decision and reproducible evidence. Legacy verification remains outstanding |
 | B · Product and database owners | After A, freeze Operations Hub behavior, catalogue, fixtures, trusted region mapping, lookup eligibility, field limits, key and version rules, deletion semantics and D-021 scope | Expected results for editor, reader, configurator and independent reviewer. Resolve sample discrepancies before coding |
-| C · Technical, UI, security and operations owners | After B, qualify the proposed Java stack, UI controls, API encoding, first engine and provider. Exercise real identity, concurrent updates and lost acknowledgements | Reproducible qualification build, CI, least-privilege environment, versioned contracts and recorded decisions or permitted safe deferrals under design §35 |
-| D1 · Platform | After C, establish production packages, migrations, CI, deployment, telemetry and recovery checks | Clean checkout deploys. Complete the implementation-readiness review before D2 and D3 |
+| C · Technical, UI, security and operations owners | After B, qualify the proposed Java stack, UI controls, API encoding, first engine and provider. Exercise real identity, concurrent updates and lost acknowledgements | Reproducible qualification build, least-privilege environment, versioned contracts and recorded decisions or permitted safe deferrals under design §35 |
+| D1 · Platform | After C, establish production packages, migrations, deployment, telemetry and recovery checks | Clean checkout deploys. Complete the implementation-readiness review before D2 and D3 |
 | D2 and D3 · Security, metadata and database | In parallel after D1, implement session and policy services, provider catalogue, compiler and store | Revocation works across hosts. Identical inputs yield identical digests. Invalid definitions fail with precise paths |
 | D4 · Studio | After D2 and D3, deliver the Java authoring and release services, API and editors together | Publish both screens and their lookups from an empty application list. Race two releases and verify one activation |
 | D5 · Workspace | After D4, deliver the authorized shell, definitions, data and lookup services, API, grid and form | Separate sessions see the correct rows and fields. A caption change appears from a newly published definition |
