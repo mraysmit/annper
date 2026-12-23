@@ -4,7 +4,7 @@
 
 Do not edit, move, delete, refactor, regenerate or migrate prototype files. Keep formatters, dependency installation, build output and test updates away from them. Use observed behavior to write independent production code and tests. Do not import or package prototype code, assets or fixtures.
 
-**Version 1.7 · Production delivery plan · Updated 23 December 2026**
+**Version 1.10 · Production delivery plan · Updated 23 December 2026**
 
 The [controlled document register](controlled/annper-document-control.md#3-document-register) governs scope, precedence and approvals. Gates A and B passed on 21 December 2026. Mark Raysmith approved the technology and the start of production code on 23 December 2026 in [ADR-012](controlled/annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code) and [ADR-013](controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database). Start with [D1](#first-production-work--d1).
 
@@ -47,14 +47,16 @@ Workspace UI      Studio UI
 
 | Location | Responsibility | Build rule |
 |---|---|---|
-| `server/core/` | One Maven module for each area in [section 2](#2-java-core-and-processing). Together they hold the Java domain types, rules, application services, use-case interfaces and interfaces for external systems | No web framework, transport objects, SQL, drivers or UI dependencies |
-| `server/adapters/` | One Maven module for each external system. Start with `store-postgres` for the platform store and `provider-postgres` for business data. Add identity in D2, then files, messaging and other integrations when a package needs them | Implement core interfaces. Confine engine and vendor types here |
-| `server/api/` | Java endpoints, HTTP request and response types, versioned schema, authentication integration and error translation | Invoke public core use cases. No driver or concrete persistence access |
-| `server/host/` and `server/worker/` | Wire dependencies, configuration, health checks, request handling and durable work dispatch | Only these entry points select concrete adapters. Both use the same business services |
+| `server/core/` | One Java package for each area in [section 2](#2-java-core-and-processing). Together they hold the Java domain types, rules, application services, use-case interfaces and interfaces for external systems | No web framework, transport objects, SQL, drivers or UI dependencies |
+| `server/adapters/` | One module with separate packages for each external system. Start with `adapter.store.postgres` for the platform store and `adapter.provider.postgres` for business data. `adapter.store.conformance` holds the tests that every platform store must pass. Add identity in D2, then files, messaging and other integrations when a package needs them | Implement core interfaces. Confine engine and vendor types here |
+| `server/host/` · `api` package | Java endpoints, HTTP request and response types, versioned schema, authentication integration and error translation | Invoke public core use cases. No driver or concrete persistence access |
+| `server/host/` and `server/worker/` | Wire dependencies, configuration, health checks, request handling and durable work dispatch | Only these entry points and `startup` select concrete adapters. Both use the same business services |
+| `server/startup/` | What the host and worker share: the deployment settings, their checks, the log format and the choice of platform store | Used only by the host and worker. No web library and no SQL |
+| `server/host/src/test/` | Architecture tests check package ownership and dependencies across all Java modules. Failsafe runs acceptance tests against both packaged programs during verification | Not part of either program |
 | `ui/client/`, `ui/components/` | Generated client and transport wrapper, shared accessible controls and design tokens | Components receive display state and emit user intent. Keep network access in the client |
 | `ui/workspace/`, `ui/studio/` | Independently composed applications, navigation and per-view state | Depend on shared UI packages. No cross-application imports or direct provider access |
 
-Create these paths in [D1](#first-production-work--d1). Use Maven dependencies and architecture tests to reject cycles, direct API-to-database calls and leakage of framework types into core. Check UI imports, regenerate the client in CI, fail on contract drift and run a compatibility test with the previous supported client. A public contract change must include a migration or versioning decision.
+Create these paths in [D1](#first-production-work--d1). Use Maven dependencies and architecture tests to reject cycles, direct API-to-database calls and leakage of framework types into core. Check UI imports, regenerate the client in the build, fail on contract drift and run a compatibility test with the previous supported client. A public contract change must include a migration or versioning decision.
 
 ### Shared production baseline · 1
 
@@ -85,14 +87,37 @@ Use the versions in [ADR-012](controlled/annper-architecture-decisions.md#adr-01
 
 | Step | Build | Proof |
 |---|---|---|
-| 1 · Project structure | Create the Maven build with the `server/` and `ui/` modules above, at the versions in [ADR-012](controlled/annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code). | A clean checkout builds. A forbidden dependency, such as SQL in core or a Workspace import in Studio, fails the build. |
-| 2 · Server and worker | Start both programs from the same core, with configuration checks, health checks, logs and correlation IDs. | A missing setting or an unknown database engine stops startup with a clear message. The worker runs without the web server. |
-| 3 · Platform database | Add Flyway migrations and the `store-postgres` adapter for definition versions, publication state, operation records and jobs. Write the store conformance tests with it. | On a real PostgreSQL server, two workers race to activate one version and only one succeeds. Operations survive a restart. Migrations run forward and back. A backup restores. WDES-025. |
-| 4 · Business database | Add the `provider-postgres` adapter with typed values, row versions, exact row counts and transactions. Keep its database and credentials separate from the platform's. Use test tables until D-010 sets the Operations Hub schema. | Two editors conflict on one row version. A failing row rolls back its whole batch. A lost acknowledgement resolves after a restart with exactly one change. WDES-005, WDES-011, WDES-020. |
+| 1 · Project structure | Create the Maven build with the `server/` and `ui/` modules above, at the versions in [ADR-012](controlled/annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code). | A clean checkout builds. A forbidden dependency, such as SQL in core or a Workspace import in Studio, fails the build. **Built on 23 December 2026.** |
+| 2 · Server and worker | Start both programs from the same core, with configuration checks, health checks, logs and correlation IDs. | A missing setting or an unknown database engine stops startup with a clear message. The worker runs without the web server. **Built on 23 December 2026.** |
+| 3 · Platform database | Add Flyway migrations and the `adapter.store.postgres` adapter for definition versions, publication state, operation records and jobs. Record the correlation ID of the originating request on each job, and each worker's last sign of life. Write the store conformance tests with it. | On a real PostgreSQL server, two workers race to activate one version and only one succeeds. Operations survive a restart. Migrations run forward and back. A backup restores. WDES-025. **Built on 23 December 2026.** |
+| 4 · Business database | Add the `adapter.provider.postgres` adapter with typed values, row versions, exact row counts and transactions. Keep its database and credentials separate from the platform's. Use test tables until D-010 sets the Operations Hub schema. | Two editors conflict on one row version. A failing row rolls back its whole batch. A lost acknowledgement resolves after a restart with exactly one change. WDES-005, WDES-011, WDES-020. |
 | 5 · API contract | Publish the versioned OpenAPI document and the shared error format. Generate the TypeScript types from it. | A contract change without review fails the build. Exact decimals and date-only values survive the round trip. |
 | 6 · UI foundation | Build the shared client, the shared controls and Unify's theme, with empty Workspace and Studio shells. | Colours, fonts, spacing, corners and focus styles match Unify's mockup. Keyboard, 200% zoom and automated accessibility checks pass in both shells. |
-| 7 · Build server and test environment | Run every check on a pinned image that can run PostgreSQL. Deploy with separate platform and business databases. | The files that passed the tests are the files deployed. The test environment starts, reports healthy and can be rolled back. WDES-018. |
+| 7 · Test environment | Run every check from a clean copy with pinned tool versions, including the PostgreSQL tests. Deploy with separate platform and business databases. | The files that passed the tests are the files deployed. The test environment starts, reports healthy and can be rolled back. WDES-018. |
 | 8 · Gate C | Decide D-002, D-003, D-007, D-014, D-015 and D-016, or defer each with a documented safe default where the gate allows it. | [Gate C](controlled/annper-migration-master.md#gate-c--architecture-approved) passes and the design §35 review is complete before D2 and D3 start. |
+
+**Step 1 results · 23 December 2026.** A clean copy of the source built on JDK 25 and passed 10 architecture tests and 20 UI tests. The web server from that build served both applications, and the worker ran without opening a port. Three more copies each broke one rule: SQL in core, a Quarkus library in core and a Workspace import in Studio. Each build failed and named the cause. These checks ran on a developer computer.
+
+**Step 2 results · 23 December 2026.** The tests start the packaged web server and worker as separate processes.
+
+- **Settings.** The first setting is `annper.store.engine`, the platform database engine. A missing or empty setting, an unknown engine or a misspelled name in the settings file ends the program with exit code 1 before it opens a port. The message names the setting. For an unknown engine it also lists the supported ones. A misspelled environment variable is not detected by name, so a required setting then counts as missing. A system property takes priority over an environment variable, which takes priority over `config/application.properties` (D-025). An invalid value never falls through to the next source.
+- **Health.** The web server answers at `/api/v1/health/live` and `/api/v1/health/ready`. Step 3 added the platform database to readiness.
+- **Correlation IDs.** Every response carries `X-Correlation-ID`, the header Unify uses. The server keeps a UUID sent by the caller and replaces anything else, so the browser can still quote the ID when a response is lost.
+- **Logs.** Both programs write one JSON object per line. The message about a rejected setting is plain text, because it appears before logging starts. The web server logs how each API request ended, with its correlation ID and without its query string.
+
+A program that cannot start exits with code 1. The worker has no port, so step 3 added its health check through the platform database.
+
+**Step 3 results · 23 December 2026.** The tests use real PostgreSQL 19 servers in containers, so they need Docker. All 29 store tests and 24 tests of the packaged programs pass.
+
+- **Store.** The `release`, `changes` and `jobs` packages define what the platform store must guarantee, and `adapter.store.postgres` implements it. When two workers race to activate a version, one succeeds. Submitting the same request again returns the first operation. Operations and jobs are still there after the database server is killed. Each job keeps the correlation ID of the request that created it. The database rejects changes to saved versions and release history.
+- **Common tests.** 27 of the store tests are in `adapter.store.conformance` and know no database product. The second engine that Gate E requires must pass the same tests. The other two check PostgreSQL behavior only.
+- **Schema.** Each program applies the Flyway migrations when it starts. Undo is not in Flyway's free edition, so each migration has an undo script to run with `psql`. Version 1 is the first, so its script goes back to an empty database and refuses to run if there is data. A backup made with `pg_dump` restores completely.
+- **Settings.** The address, user name and password of the database are now required too. A program that cannot reach the database when it starts exits with code 1. The password does not appear in the logs.
+- **Health.** Readiness fails while the platform database is down. `/api/v1/health/well` reports whether any worker recorded a sign of life in the last 30 seconds. The answers say only up or down, because the check that comes with Quarkus published the address of the database during an outage. Both programs recover without a restart.
+
+The programs use only the sign of life so far. The worker runs no jobs, because no job types exist yet. Claiming, renewing and recovering jobs is proven by the store tests alone. Flyway 13.12.2 warns that it has been verified only up to PostgreSQL 18. Unify uses the same combination. Gate C decides whether the adapter is qualified.
+
+Java packages start with `dev.mars.annper`, following Unify's `dev.mars`. [ModuleRules.java](../server/host/src/test/java/dev/mars/annper/architecture/ModuleRules.java) holds the server rules and [boundaries.mjs](../ui/scripts/boundaries.mjs) holds the UI rules. The [README](../README.md#build-and-run) has the build commands.
 
 Retain D-005 server-side OIDC sessions, HttpOnly cookies and CSRF protection. Preserve the provider-neutral boundaries in D-004 and D-013, and allow the Java worker to run independently.
 
@@ -100,11 +125,11 @@ The [order validation program](../spikes/qualification/) is a separate check of 
 
 ## 2. Java core and processing
 
-Give each business area its own Maven module under `server/core/`. Each module exposes named use cases and owns its rules and state transitions. Calls between modules use those interfaces. Each persistence adapter implements the transaction and concurrency guarantees its module requires.
+Give each business area its own Java package in the `server/core/` module. Each package exposes named use cases and owns its rules and state transitions. Calls between packages use those interfaces. Each persistence adapter implements the transaction and concurrency guarantees its business area requires.
 
-A small `values` module holds the shared types: typed IDs, exact decimals, calendar dates, instants and the request context. It uses no other module. The build fails when a module uses one that its row does not list.
+The `values` package holds shared types including typed IDs, exact decimals, calendar dates, instants and the request context. It uses no other annper package. The architecture tests fail if a package depends on an area outside its row.
 
-| Core module | Decisions and processing owned by Java | May use |
+| Core package | Decisions and processing owned by Java | May use |
 |---|---|---|
 | Identity and access · `access` | Resolve the current subject, session, application, roles, data scope and field permissions. Recheck access on every use case, including downloads, status reads and worker execution | `values`, `audit` |
 | Studio authoring · `authoring` | Own drafts by application, entity and revision. Validate edits, enforce concurrency, produce differences and impact reports, and isolate preview from live data and effects | `values`, `audit`, `access`, `release` |
@@ -116,7 +141,9 @@ A small `values` module holds the shared types: typed IDs, exact decimals, calen
 | Jobs, output and integrations · `jobs` | Execute reports, charts, cross-tabs, exports, print preparation and approved external exchanges. Own progress, cancellation limits, secure retrieval, expiry and cleanup | `values`, `audit`, `access`, `release`, `query`, `changes` |
 | Audit and support · `audit` | Record actor, application, version, operation, result and correlation identifiers. Provide authorized diagnostics with sensitive values removed | `values` |
 
-Published roles and users belong to each application configuration. The `access` module reads them through its own interface, which the platform-store adapter implements, so it does not depend on `release`.
+Published roles and users belong to each application configuration. The `access` package reads them through its own interface, which the platform-store adapter implements, so it does not depend on `release`.
+
+The `adapter.store.postgres` adapter may use `values`, `audit`, `access`, `release`, `authoring`, `changes`, `preferences` and `jobs`. The `adapter.provider.postgres` adapter may use `values`, `query` and `changes`. The API, host and worker may use any core package. `adapter.store.conformance` may use `values`, `release`, `changes` and `jobs`, and no database library. `startup` may use any core package and adapter. Only the host and worker may use `startup`.
 
 Keep platform configuration and application records behind separate interfaces and credentials. Qualify the platform store independently of each application provider. Start with one write target per operation. Block definitions requiring dual writes until the scope and recovery mechanism for that provider pair are approved and proven under D-021.
 
@@ -156,7 +183,7 @@ Use one design system with two distinct workspaces. Unify defines how they look 
 |---|---|
 | Workspace | Authorized deep links, keyboard navigation, independent tabs and detached views, grids, typed forms, scoped lookups, search, commands, conflict review and recent operations |
 | Studio | Visible application and revision, catalogue, inspector, undo and redo, path-specific validation, isolated preview, version comparison, review, release history and rollback |
-| Shared controls | Consistent typography, density, spacing, focus and contrast. Support light, dark and forced colors, reduced motion, localization, zoom and compact navigation |
+| Shared controls | Consistent typography, density, spacing, focus and contrast. Use Unify's single light theme. Support forced colors, reduced motion, localization and 200% zoom |
 | Failure and recovery | Distinct loading, empty, no matches, forbidden, stale, offline, conflict and unknown-outcome states. Explain the safe next action, preserve valid edits and restore focus |
 
 Key each view by application, definition and instance. Cancel superseded reads and check the response generation **before** changing state, focus, messages or display. Guard preference responses by revision. Clear private data on identity or application changes. On publication, check compatibility and guide users through any required reload without silently abandoning drafts. Keep the first release online-only.
@@ -169,13 +196,13 @@ The milestones below use the existing A–F gates. D1–D9 are delivery packages
 |---|---|---|
 | A · Legacy technical and test owners | Verify the read-only reference inventory and component lineage. Resolve D-009 | [A1 comparison passed](#a1-reference-verification). A2 complete with ADR-009 approved and Gate A passed on 21 December 2026 |
 | B · Product and database owners | Confirm Operations Hub behavior, owner, scope, catalogue and fixtures | Gate B passed on 21 December 2026 with B1–B3 complete |
-| D1 · Technical and operations owners | After B, under ADR-012 and ADR-013, build the [production foundation](#first-production-work--d1): the Java modules, PostgreSQL adapters, API contract, UI foundation, CI and test environment | A clean checkout builds, passes the database tests on real PostgreSQL and deploys |
+| D1 · Technical and operations owners | After B, under ADR-012 and ADR-013, build the [production foundation](#first-production-work--d1): the Java modules, PostgreSQL adapters, API contract, UI foundation and test environment | A clean checkout builds, passes the database tests on real PostgreSQL and deploys |
 | C · Technical, UI, security and operations owners | After D1, review its results and settle the remaining architecture decisions | Gate C passed, with decisions or permitted safe deferrals recorded, and the design §35 review complete before D2 and D3 |
 | D2 and D3 · Security, metadata and database | In parallel after Gate C, implement session and policy services, provider catalogue, compiler and store | Revocation works across hosts. Identical inputs yield identical digests. Invalid definitions fail with precise paths |
 | D4 · Studio | After D2 and D3, deliver the Java authoring and release services, API and editors together | Publish both screens and their lookups from an empty application list. Race two releases and verify one activation |
 | D5 · Workspace | After D4, deliver the authorized shell, definitions, data and lookup services, API, grid and form | Separate sessions see the correct rows and fields. A caption change appears from a newly published definition |
 | D6 and D7 · Database and operations | After D5, implement transactional changes, then operation discovery, reconciliation and durable effects | Insert, update and logically delete. Drop a reply, restart, sign in again and establish exactly one change |
-| D8 and D9 · UI, test and operations | Complete the workflows after D5–D7, then deploy the same artifacts to test | Keyboard, speech, compact layout, security, performance, recovery and rollback evidence passes Gate D |
+| D8 and D9 · UI, test and operations | Complete the workflows after D5–D7, then deploy the same artifacts to test | Keyboard, speech, 200% zoom, security, performance, recovery and rollback evidence passes Gate D |
 | E · Capability owners | Expand the proven path across the approved catalogue | Each capability passes core, API, provider and browser acceptance before release |
 | F · Operations and release owners | Rehearse restoration, decide environment promotion and user scope under D-024, approve and deploy immutable artifacts | Signed release record, observed service levels, support ownership and exercised rollback |
 
@@ -223,7 +250,7 @@ Test Java rules directly, run HTTP contract tests against a running host and exe
 | Release evidence | Pass condition under the specified workload and display profiles |
 |---|---|
 | Interaction and scale | Read p95 ≤2 s and p99 ≤5 s. Change p95 ≤2 s. First usable screen ≤3 s after a successful response. Input remains responsive during work over 500 ms. Under concurrency, fewer than 1% unexpected failures and zero data leakage |
-| Accessibility and layout | Keyboard and manual screen-reader review, visible focus, localized feedback, zoom and compact layouts. No unreachable controls or critical/serious WCAG 2.2 AA-equivalent findings |
+| Accessibility and layout | Keyboard and manual screen-reader review, visible focus, localized feedback and 200% zoom. No unreachable controls or critical/serious WCAG 2.2 AA-equivalent findings |
 | Reliability and output | Zero partial atomic commits. No sustained resource growth over 1,000 failure and cancellation cycles. Large export ≤60 s with at most 1 GB additional memory under the provisional limit |
 | Security and operations | Independent penetration test has no open high or critical findings. Trace a request through the operation, provider and worker. Alert on stuck outcomes, failed effects and delayed releases |
 | Recovery and service | Host restart ≤5 minutes. Demonstrate platform restore within 4 hours with ≤15 minutes of data loss. Apply approved application database objectives separately. Report monthly availability against 99.9% excluding approved maintenance |
@@ -246,7 +273,9 @@ Rehearse configuration rollback separately from software rollback. Retain compat
 
 **Technology approved · 23 December 2026.** [ADR-012](controlled/annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code) records the Java toolchain (D-008) and the UI framework and design system (D-001). [ADR-013](controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database) selects PostgreSQL as the first application provider (D-004) and the first platform engine (D-013).
 
-**Next step.** Build [D1](#first-production-work--d1), starting with the project structure. At Gate C, record decisions or permitted safe defaults for transport, hosting, encoding, infrastructure, publication approval and connectivity (D-002, D-003, D-007, D-014–D-016). Verify the approved interactive identity model (D-005) in D2.
+**Display scope approved · 23 December 2026.** [ADR-014](controlled/annper-architecture-decisions.md#adr-014--desktop-and-laptop-layout-for-the-first-release) limits the first release to desktop and laptop displays (D-027). Do not build phone or tablet layouts. Every function must still be reachable at 200% zoom. The first release has Unify's light theme only. The prototype's dark theme is reference only.
+
+**Next step.** Continue [D1](#first-production-work--d1) with step 4, the business database. At Gate C, record decisions or permitted safe defaults for transport, hosting, encoding, infrastructure, publication approval and connectivity (D-002, D-003, D-007, D-014–D-016). Verify the approved interactive identity model (D-005) in D2.
 
 This plan applies the [functional specification](controlled/annper-functional-specification.md), [web system design](controlled/annper-modern-web-system-design.md), [architecture decisions](controlled/annper-architecture-decisions.md) and [migration gates](controlled/annper-migration-master.md) to the requested three-layer architecture. The [first slice backlog](IMPLEMENTATION_PLAN.md#operations-hub-backlog) details D1–D9. This plan changes no controlled decision or approval status.
 
@@ -413,17 +442,17 @@ The reference versions are Operations Hub `ops` 2026.09.2 and Risk & Controls `r
 
 ### UI construction and review
 
-Build the shared controls and shells in D1 and complete them in D4, D5 and D8. Match Unify wherever it has the same control. Use the [Workspace journeys](../tests/browser/journeys/20-workspace-orders.cjs), [Studio authoring journeys](../tests/browser/journeys/85-studio-authoring.cjs) and [compact regression cases](../tests/browser/journeys/95-usability.cjs) to review each change with the UI owner.
+Build the shared controls and shells in D1 and complete them in D4, D5 and D8. Match Unify wherever it has the same control. Use the [Workspace journeys](../tests/browser/journeys/20-workspace-orders.cjs), [Studio authoring journeys](../tests/browser/journeys/85-studio-authoring.cjs) and [usability regression cases](../tests/browser/journeys/95-usability.cjs) to review each change with the UI owner.
 
 | Build in order | Mockup details to retain | Review against the running implementation |
 |---|---|---|
-| Shared controls | Define type, spacing, colors, density, icons and focus styles for light, dark and forced colors. Share buttons, fields, lookups, menus, dialogs, banners and status announcements. | Inspect normal, focused, disabled, read-only, invalid, busy and empty states. Check names against visible words, reduced motion and keyboard alternatives to dragging. |
-| Studio workbench | Keep application, version, editing state and labelled Publish visible. Use the wide list, preview and inspector panes. At ≤1100 CSS px offer List, Preview and Edit. At ≤760 px use modal navigation. | At 390, 683 and 960 px, select a screen and focus its caption, edit, undo, redo, preview and return to the selected item. Traverse the drawer both ways. Dismiss to its opener or select a page and focus its heading. |
-| Workspace shell | Skip link, header, global commands, two-level navigation, personal shortcuts, keyboard-resizable splitter, keyed tabs, contextual dialogs and live status. Use a drawer on narrow displays. | Open a permitted deep link, move a shortcut and resize the splitter. Verify server preference persistence across sessions and undo a failed preference update. Protect dirty tabs during navigation, detachment, sign-out and version changes. |
-| Compact grid | At height ≤650 or width ≤760 CSS px, collapse summary cards and move secondary commands under More. Keep the row key visible when scrolling and applied criteria removable when collapsed. | At 911×512, 960×540 and 683×384 check the first complete order, scroll to Owner, skip to the first selector, sort, clear no matches and verify count announcement and focus. |
+| Shared controls | Define type, spacing, colors, density, icons and focus styles for Unify's light theme and for forced colors. Share buttons, fields, lookups, menus, dialogs, banners and status announcements. | Inspect normal, focused, disabled, read-only, invalid, busy and empty states. Check names against visible words, reduced motion and keyboard alternatives to dragging. |
+| Studio workbench | Keep application, version, editing state and labelled Publish visible. Use the wide list, preview and inspector panes. At ≤1100 CSS px offer List, Preview and Edit. | On both sides of 1100 px and at 200% zoom, select a screen and focus its caption, edit, undo, redo, preview and return to the selected item. Select a page and focus its heading. |
+| Workspace shell | Skip link, header, global commands, two-level navigation, personal shortcuts, keyboard-resizable splitter, keyed tabs, contextual dialogs and live status. | Open a permitted deep link, move a shortcut and resize the splitter. Verify server preference persistence across sessions and undo a failed preference update. Protect dirty tabs during navigation, detachment, sign-out and version changes. |
+| Grid | Keep the row key visible when scrolling and applied criteria removable when the filter panel closes. | At 1366×768 and 1920×1080, each at 100%, 125%, 150% and 200% scaling, reach the first complete order, scroll to Owner, skip to the first selector, sort, clear no matches and verify count announcement and focus. |
 | Record form and picker | Render by group and order with one-column reflow. Connect help and field problems to controls. Offer a named picker and Enter, retain the key separately from the caption. | Navigate and correct errors by keyboard. Escape returns focus without changing the value. Verify Save, Discard and Cancel and prevent a stale lookup response from replacing a later result. |
 
-Keep route-safe state in URLs, unsaved edits in the screen instance and saved layouts, filters and shortcuts in the Preference service. Give each instance its own cancellation scope. Discard superseded read responses, coalesce overlapping refreshes and allow only one save in flight per change set. Compare screenshots and keyboard paths on both sides of each breakpoint as well as the full release display matrix.
+Keep route-safe state in URLs, unsaved edits in the screen instance and saved layouts, filters and shortcuts in the Preference service. Give each instance its own cancellation scope. Discard superseded read responses, coalesce overlapping refreshes and allow only one save in flight per change set. Compare screenshots and keyboard paths across the full release display matrix and on both sides of the 1100-pixel Studio boundary.
 
 ### Approved B3 decisions
 
@@ -438,14 +467,14 @@ The first three packages establish a working foundation. Once D1 is complete and
 
 | ID and lead | Depends on | Deliverable | Demonstration and trace |
 |---|---|---|---|
-| D1 · Technical and operations | Gate B, ADR-012, ADR-013 | Create the production Maven modules, UI packages, versioned contracts and CI. Build the PostgreSQL store and provider adapters. Provision isolated test resources with separate platform and business databases. | Build and deploy from clean checkout. Reject invalid settings and unqualified engines. Run upgrade, downgrade/recovery, store conformance and provider tests. Supply the Gate C evidence. NFR-BUILD-001, WDES-005, 011, 018, 020, 025. |
+| D1 · Technical and operations | Gate B, ADR-012, ADR-013 | Create the production Maven modules, UI packages and versioned contracts. Build the PostgreSQL store and provider adapters. Provision isolated test resources with separate platform and business databases. | Build and deploy from clean checkout. Reject invalid settings and unqualified engines. Run upgrade, downgrade/recovery, store conformance and provider tests. Supply the Gate C evidence. NFR-BUILD-001, WDES-005, 011, 018, 020, 025. |
 | D2 · Security | D1, Gate C | Host OIDC code flow with PKCE, shared server sessions, protected cookie, CSRF, expiry, session termination, policy evaluation and Studio bootstrap. Model threats across browser, host, provider and support access. | No token available to browser script. A revoked session fails on the next request on another instance. A Studio grant cannot open business data. WDES-003, 017, 026–028. |
 | D3 · Metadata and database | D1, Gate C | Implement logical store operations and provider catalogue. Parse drafts without executing them, resolve references, validate typed inputs and capabilities, compile immutable bundles and compatibility data. | Identical inputs produce the same digest. Invalid references, unknown options, unsafe substitutions and ambiguous security fail with precise paths. WDES-001, 004, 024–025. |
 | D4 · Studio and product | D2, D3 | Author the catalogue with separated responsibilities. Add bounded preview, compare, impact, review, audit, atomic publish, rollback and withdrawal. | Publish from an empty application list. Two competing revisions cannot both activate. Verify the active digest in a separate Workspace session. WDES-007, 019, 022, 027–028. |
 | D5 · Workspace and query | D4 | Load authorized shell, routes, definitions, preferences and scoped data. Render grid and form, lookup, commands, dialogs, loading, empty, retry and refused states. Implement bounded cache, forced refresh and conditional responses. | Two users see the correct data and controls. A cached response or 304 cannot bypass access. Render a caption change without a client release. WDES-002, 006, 008, 013, 016, 023. |
 | D6 · Change service and provider | D5 | Validate on the server, reserve operation identity, check authoritative versions and exact affected counts, transact changes, record outcomes and durable effects. | Exercise insert, update and logical delete through the browser. Prove rollback, row scope and deduplication in the provider. WDES-005, 011, 020–021. |
 | D7 · Workspace and operations | D6 | Implement conflict review, status-only reconciliation, authorized recent operations, durable effect delivery, recovery and support diagnostics. | Drop replies, restart services, reopen the browser and resolve the same operation. Confirm exactly one business change. WDES-012, 017, 020–022. |
-| D8 · UI/workflow and test | D5–D7 | Complete keyboard, compact layout, zoom, localized feedback, tab/window handling, interruption, preference and message workflows. | Review first and returning sessions, manual speech, visual evidence and cross-window recovery. AT-FR-ACC-004, 005, 010, 011, 018 and AT-NFR-ACC-001. |
+| D8 · UI/workflow and test | D5–D7 | Complete keyboard, 200% zoom, localized feedback, tab/window handling, interruption, preference and message workflows. | Review first and returning sessions, manual speech, visual evidence and cross-window recovery. AT-FR-ACC-004, 005, 010, 011, 018 and AT-NFR-ACC-001. |
 | D9 · Test and operations | D1–D8 | Deploy the same artifacts to test, measure the change profile, exercise rollback, collect traces and demonstrate runbooks. | Present test results, failures, recovery times, access checks and owner decisions against master §5 Gate D. WDES-010, 012, 018 and AT-NFR-PERF-003. |
 
 ### 3. Executable acceptance cases to implement
@@ -473,7 +502,7 @@ Use separate test identities, a real provider, an isolated identity environment 
 | 10 · Concurrent changes · AT-FR-ACC-011 | Two editors open C41 at version 4. One changes telephone to 0202 while the other changes credit from £6,000 to £6,600. Then have both edit credit. | Reject the stale version. Preserve independent edits through explicit review and resubmission with the latest version. Show original, latest and proposed values. Enter and Cancel preserve the draft. Test Use latest and Use mine separately, save and refresh. A third intervening update must trigger another version check. |
 | 11 · Lost reply · AT-WDES-020 | Interrupt acceptance, then commit acknowledgement, in separate runs. Issue concurrent duplicates and reuse a key with a changed input. Close and sign in again. | Resolve by original key, operation ID or authorized list. No fresh submission while uncertain. Confirm committed or proven non-commit before proceeding. Reject changed input and expired keys. Retain unresolved evidence. |
 | 12 · Crash after commit · AT-WDES-021 | Stop delivery after provider commit, restart and redeliver the same event. Check a previously cached order and a dependent customer label. | Durable intents recover under stable IDs. The committed write stays committed. Bypass unprovably fresh data, reconcile invalidation and avoid duplicate business effects. |
-| 13 · Interaction · AT-FR-ACC-004, AT-NFR-UI-001, AT-NFR-ACC-001 | Use W7, W13 and S8 with keyboard and screen reader. Exercise compact layouts, picker Escape, skip to rows, drawer focus, undo, preview, release readiness and closing the opener of a detached window. | Preserve row identity and visible controls, trap and restore focus, announce status accurately, and recover navigation in the remaining window. Capture speech separately from browser semantics. |
+| 13 · Interaction · AT-FR-ACC-004, AT-NFR-UI-001, AT-NFR-ACC-001 | Use the desktop parts of W7, W13 and S8 with keyboard and screen reader. Exercise 200% zoom, picker Escape, skip to rows, undo, preview, release readiness and closing the opener of a detached window. | Preserve row identity and visible controls, trap and restore focus, announce status accurately, and recover navigation in the remaining window. Capture speech separately from browser semantics. |
 | 14 · Operational failure · AT-FR-ACC-018, AT-NFR-OBS-002 | Interrupt connectivity, fail a query, expire a session and withdraw a definition. Ask support to diagnose from the displayed reference. | Isolate the affected screen. Keep drafts only while permitted. Never queue offline writes. Support can determine actor, operation, provider, duration and outcome from redacted evidence. |
 
 ### 4. Review packet
@@ -634,13 +663,13 @@ For each move, identify the source range, its replacement module, a public behav
 
 - [ ] Run dependency checks and headless application suites, isolated browser components, protocol tests and full journeys. Use real implementations, controlled protocol fixtures or lightweight purpose-built fakes. No mocking frameworks. Exercise actual serialization, transport, response parsing, failure and cleanup. Run live integration for provider and identity compatibility.
 - [ ] Keep [coexistence](../tests/browser/journeys/90-together.cjs) and [guided demo](../tests/browser/journeys/96-live-demo.cjs) evidence separate from the production test. Publish in Studio, read in a different authorized Workspace session, edit an order, interrupt a customer save, restart, recover once and verify audit, durable effects, the reader's restrictions and Risk isolation.
-- [ ] Check Workspace compact mode at height ≤650 or width ≤760 CSS pixels and either side of both boundaries. Verify the first row, sticky identifier, More, clear criteria, count announcement and focus at 911×512, 960×540 and 683×384. Check Studio List, Preview and Edit at ≤1100 and modal navigation at ≤760 including 390, 683 and 960 widths. Include keyboard, zoom, manual speech and both themes.
+- [ ] Check Workspace and Studio at 1366×768 and 1920×1080, each at 100%, 125%, 150% and 200% scaling. Verify the first row, sticky identifier, clear criteria, count announcement and focus. Check Studio List, Preview and Edit on both sides of 1100 CSS pixels. Include keyboard, manual speech and forced colors.
 - [ ] Remove migrated source extraction, direct globals, redundant listeners and superseded paths. Rehearse reverting the feature's wiring and compatible modules without losing an operation or substituting demo data. Recheck the source inventory and link test results, screenshots, traces, incident references and open decisions to the relevant task.
 - [ ] **Pass when** every shipped component works with inert inputs alone, every workflow runs headlessly, dependency checks have no forbidden edges, all applicable acceptance cases pass and remaining decisions or exclusions are recorded against the governing gate.
 
 ### Repeatable checks
 
-Run from the repository root. The browser command requires `ANNPER_BROWSER` configured for the test browser. These commands cover the existing repository. Add the new boundary, service and provider suites to CI as their modules land.
+Run from the repository root. The browser command requires `ANNPER_BROWSER` configured for the test browser. These commands cover the existing repository. Add the new boundary, service and provider suites to the Maven build as their modules land.
 
 ```powershell
 pwsh -NoProfile -File scripts/documentation/Test-Documentation.ps1
