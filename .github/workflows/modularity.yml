@@ -5,6 +5,25 @@ on:
 permissions:
   contents: read
 jobs:
+  qualification:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Package the Java host and verify both browser entry points
+        run: mvn -B -ntp -f spikes/qualification/pom.xml clean verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qualification
+          path: |
+            spikes/qualification/target/browser/*.png
+            spikes/qualification/target/coverage/coverage-summary.json
   contracts:
     runs-on: windows-latest
     timeout-minutes: 15
