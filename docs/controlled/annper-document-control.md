@@ -1,6 +1,6 @@
 # annper Document Control
 
-**Version:** 0.27\
+**Version:** 0.33\
 **Date:** 2026-12-23\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
@@ -54,11 +54,11 @@ functional specification and migration-master gates define completeness.
 
 | Document | Version/status | Owner | Required baseline approval |
 |---|---|---|---|
-| Functional specification | 0.25 / controlled working baseline | Product/domain owner | Product, legacy technical, security, test/quality |
-| Modern web system design | 0.24 / controlled working baseline | Migration technical lead | Product, security, database, operations, UI/workflow, test/quality |
-| Migration master | 0.30 / controlled working baseline | Migration technical lead | Product, security, database, operations, legacy technical, test/quality |
-| Architecture decision records | 0.8 / controlled working baseline | Migration technical lead | Owners named by each ADR |
-| Document control | 0.27 / controlled working baseline | Test/quality owner | Owners of linked evidence and tests |
+| Functional specification | 0.27 / controlled working baseline | Product/domain owner | Product, legacy technical, security, test/quality |
+| Modern web system design | 0.26 / controlled working baseline | Migration technical lead | Product, security, database, operations, UI/workflow, test/quality |
+| Migration master | 0.35 / controlled working baseline | Migration technical lead | Product, security, database, operations, legacy technical, test/quality |
+| Architecture decision records | 0.10 / controlled working baseline | Migration technical lead | Owners named by each ADR |
+| Document control | 0.33 / controlled working baseline | Test/quality owner | Owners of linked evidence and tests |
 
 ### 3.1 Derived and working artifacts
 
@@ -130,6 +130,12 @@ last present at commit `bb1991a`.
 | 2026-12-21 | Functional 0.24, design 0.23, master 0.28, ADRs 0.7, control 0.25 | Closed B2 with Operations Hub, its owner, first screens and the write and extension boundaries in ADR-011. | Mark Raysmith approved D-026 and the scoped D-021 and D-019 decisions. B3 and Gate B await approval. |
 | 2026-12-21 | Functional 0.25, design 0.23, master 0.29, ADRs 0.7, control 0.26 | Completed B3, passed Gate B and entered Phase 2. | Mark Raysmith approved the Operations Hub catalogue, 14 scenarios and `ops-b3.1` fixtures. Baseline and Gate C approvals remain separate. |
 | 2026-12-23 | Functional 0.25, design 0.24, master 0.30, ADRs 0.8, control 0.27 | Selected Java 25, Quarkus, Unify's UI stack and PostgreSQL. Moved the production foundation ahead of the Gate C review. | Mark Raysmith approved D-001 and D-008 through ADR-012, and the first D-004 and D-013 selection through ADR-013. PostgreSQL qualification, Gate C and whole-document approvals remain open. |
+| 2026-12-23 | Functional 0.26, design 0.25, master 0.31, ADRs 0.9, control 0.28 | Limited the first release to desktop and laptop displays. Removed the compact layout and amended acceptance case 13. NFR-UI-001 is unchanged. | Mark Raysmith approved D-027 through ADR-014 as Product/domain owner and UI/workflow owner. Gate C and whole-document approvals remain open. |
+| 2026-12-23 | Functional 0.26, design 0.25, master 0.32, ADRs 0.9, control 0.29 | Recorded the production project structure, the first step of D1. | Working baseline. No new approvals. Gate C remains open. |
+| 2026-12-23 | Functional 0.27, design 0.26, master 0.33, ADRs 0.9, control 0.30 | Reworded build and test passages. NFR-BUILD-001 is verified by a clean-build test. | Working baseline. The requirement is unchanged. No new approvals. Gate C remains open. |
+| 2026-12-23 | Functional 0.27, design 0.26, master 0.34, ADRs 0.9, control 0.31 | Recorded the web server and worker, the second step of D1. | Working baseline. No new approvals. Gate C remains open. |
+| 2026-12-23 | Functional 0.27, design 0.26, master 0.35, ADRs 0.9, control 0.32 | Recorded the platform database, the third step of D1. | Working baseline. No new approvals. PostgreSQL qualification and Gate C remain open. |
+| 2026-12-23 | Functional 0.27, design 0.26, master 0.35, ADRs 0.10, control 0.33 | Amended the ADR-012 build layout to group business areas and adapters by Java package in six production modules. | Working baseline. No new approvals. Gate C remains open. |
 
 ## 7. Approval record
 
@@ -151,5 +157,6 @@ specification sections 31 and 32.1. The 21 December 2026 decisions cover
 [Phase 1 behavior](annper-architecture-decisions.md#adr-010--phase-1-behavior-decisions)
 and [Operations Hub scope](annper-architecture-decisions.md#adr-011--operations-hub-scope).
 The 23 December 2026 decisions cover
-[production technology](annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code)
-and [the first database](annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database).
+[production technology](annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code),
+[the first database](annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database)
+and [the display scope](annper-architecture-decisions.md#adr-014--desktop-and-laptop-layout-for-the-first-release).
