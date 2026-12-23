@@ -39,7 +39,7 @@ Workspace and Studio components may do. The [delivery tasks](docs/IMPLEMENTATION
 link the [source review](docs/reviews/2026-12-20-modularity/index.md) to implementation
 steps and acceptance checks. See the [baseline](docs/reviews/2026-12-20-modularity/baseline.md)
 and [test entry points](docs/reviews/2026-12-20-modularity/test-bridge.md) for M01 and M02.
-The [runnable modularity spike](spikes/modularity/README.md) exercises M03–M15.
+The [modularity experiment](spikes/modularity/README.md) exercises M03–M15.
 Its [verification record](docs/reviews/2026-12-20-modularity/spike.md) separates
 local results from outstanding production work and approvals.
 
@@ -203,23 +203,24 @@ switching and takeover separately from the 35 chapters.
 
 - Functional specification: Controlled working baseline 0.25; framework and
   metadata-schema scope defined; applications are authored
-- Modern web system design: Controlled working baseline 0.23; complete,
+- Modern web system design: Controlled working baseline 0.24; complete,
   technology-neutral logical design
-- Migration master: Controlled working baseline 0.29
-- Architecture decision records: Controlled working baseline 0.7
-- Document control: Controlled working baseline 0.26
+- Migration master: Controlled working baseline 0.30
+- Architecture decision records: Controlled working baseline 0.8
+- Document control: Controlled working baseline 0.27
 - Gate A passed on 21 December 2026 after [all 300 reference files matched](docs/IMPLEMENTATION_PLAN.md#a1-reference-verification)
   and the legacy technical owner approved [ADR-009](docs/controlled/annper-architecture-decisions.md#adr-009--canonical-reference-source-by-component).
 - [Gate B](docs/controlled/annper-migration-master.md#gate-b--behavior-decided) passed on 21 December 2026 with approval of the [Operations Hub catalogue, scenarios and fixtures](docs/IMPLEMENTATION_PLAN.md#b3-acceptance-catalogue).
-- [Phase 2 architecture qualification](docs/IMPLEMENTATION_PLAN.md#annper-qualification) is active.
-- Production implementation awaits Gate C. The [modularity experiment](spikes/modularity/README.md) runs locally.
-- Verify the Windows workflow on a hosted runner after the first push.
+- Phase 2 is active. Production code starts with the [D1 foundation](docs/IMPLEMENTATION_PLAN.md#first-production-work--d1). None exists yet.
+- Gate C is open. It reviews D1 before the later packages start.
+- The hosted Windows workflow builds and tests the order validation program. Its prototype browser journeys fail or time out there, so the later steps for the modularity experiment have not run.
 - Behavior decisions: all 38 defect dispositions, the browser-behavior
   decisions (D-017), and specialist scope (D-020, out of scope) are
   approved; see `docs/controlled/annper-architecture-decisions.md`
-- Target UI: Modern web application selected (D-001); framework left open
+- Technology: Java 25 and Quarkus, with React and Unify's UI stack and design
+  (D-001, D-008), approved in [ADR-012](docs/controlled/annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code)
 - Sign-in: OpenID Connect with a server-side session (D-005)
-- Data stores: engine-agnostic and configurable (D-013, D-004); first
-  qualified engines selected at Gate C
-- Stack, transport, and deployment topology: not decided, by design (D-001,
-  D-002, D-003, D-007, D-008, D-014)
+- Data stores: engine-agnostic and configurable (D-013, D-004). PostgreSQL is
+  first under [ADR-013](docs/controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database) and is not yet qualified
+- Transport, deployment topology, dataset encoding and infrastructure: open
+  (D-002, D-003, D-007, D-014)

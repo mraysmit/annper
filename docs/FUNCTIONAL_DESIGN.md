@@ -22,7 +22,7 @@ annper Studio lets configurators define applications, screens, permissions and r
 
 ## First workflow
 
-The Operations Hub trial starts with **Order register** and **Customer records**. After publication a reader can inspect permitted data. An editor selects a customer and saves an order. When two sessions edit one customer, the second receives a conflict it can resolve explicitly. A dropped acknowledgement must be recoverable after restart. A caption change must be visible after publication without a UI rebuild. See the [review catalogue and acceptance cases](IMPLEMENTATION_PLAN.md#operations-hub-backlog) for the proposed scope.
+The first Operations Hub release starts with **Order register** and **Customer records**. After publication a reader can inspect permitted data. An editor selects a customer and saves an order. When two sessions edit one customer, the second receives a conflict it can resolve explicitly. A dropped acknowledgement must be recoverable after restart. A caption change must be visible after publication without a UI rebuild. See the [review catalogue and acceptance cases](IMPLEMENTATION_PLAN.md#operations-hub-backlog) for the proposed scope.
 
 ## Acceptance and compatibility
 

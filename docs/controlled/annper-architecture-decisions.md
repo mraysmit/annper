@@ -1,7 +1,7 @@
 # annper Architecture Decision Records
 
-**Version:** 0.7\
-**Date:** 2026-12-21\
+**Version:** 0.8\
+**Date:** 2026-12-23\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Architecture, security, and compatibility decisions
@@ -35,6 +35,8 @@ later ADR contains the governing rationale.
 | [ADR-009](#adr-009--canonical-reference-source-by-component) | D-009 reference source by component | Approved | 2026-12-21 |
 | [ADR-010](#adr-010--phase-1-behavior-decisions) | D-025 join matches, export scope and host configuration | Approved | 2026-12-21 |
 | [ADR-011](#adr-011--operations-hub-scope) | D-026 first application and initial scope under D-019 and D-021 | Approved | 2026-12-21 |
+| [ADR-012](#adr-012--production-technology-and-start-of-production-code) | D-001 and D-008 production technology and start of production code | Approved | 2026-12-23 |
+| [ADR-013](#adr-013--postgresql-as-the-first-database) | D-004 and D-013 first database | Approved | 2026-12-23 |
 
 ## ADR-001 — Legacy defect disposition policy
 
@@ -406,3 +408,100 @@ physical database policy and Gate B outcome for separate review.
 
 **Approved on 2026-12-21** by Mark Raysmith in the product/domain, database
 and migration technical lead roles.
+
+## ADR-012 — Production technology and start of production code
+
+**Status:** Approved on 2026-12-23\
+**Owner:** Mark Raysmith, UI/workflow owner and Migration technical lead\
+**Decision register IDs:** D-001 and D-008\
+**Affected requirements:** NFR-BUILD-001, NFR-ACC-001, NFR-UI-001,
+NFR-PERF-001..004; WDES-002, WDES-018
+
+### Context
+
+annper, Unify and Query Studio are parts of one suite. The owner requires
+their look, feel and usability to be identical and to follow Unify, with the
+same UI stack at the same versions. Unify and Query Studio already use
+Java 25 and Quarkus 4.0.1. The earlier delivery sequence held all production
+code until Gate C, although Phase 2 includes building the foundation that
+the gate reviews.
+
+### Decision
+
+- **Server.** Use Java 25 and Quarkus 4.0.1 in JVM mode, built with Maven.
+  Give each core business area and each adapter its own Maven module.
+- **UI.** Use React with strict TypeScript for Workspace and Studio, at
+  Unify's versions in the table below.
+- **Design.** Unify's mockup defines the look, feel and usability. The annper
+  prototype defines the functions. Build both independently of those files.
+- **Start.** Begin production code now with the
+  [D1 foundation](../IMPLEMENTATION_PLAN.md#first-production-work--d1).
+  Gate C reviews D1. Later packages wait for Gate C.
+
+| Component | Version at 23 December 2026 |
+|---|---|
+| Node.js and npm, for building only | 22.22.2 and 10.9.4 |
+| React and React DOM | 18.3.1 |
+| TypeScript | 5.7.2 |
+| Vite | 6.4.3 |
+| Ant Design and Ant Design icons | 5.26.5 and 5.6.1 |
+| React Router | 7.18.2 |
+| Redux Toolkit, for RTK Query, and React Redux | 2.10.1 and 9.2.0 |
+| Zustand | 5.0.8 |
+| Zod | 4.2.1 |
+| Recharts | 3.1.2 |
+
+### Consequences and validation
+
+The owner chose one stack for the suite. No scored comparison with other
+frameworks was made. The [order validation program](../reviews/2026-12-23-qualification/index.md)
+showed most of these tools working together in one small form, in Chrome
+only and with an older Zod version. Grids, trees, charts, screen-reader
+speech and performance have not been checked. R-009 therefore stays open.
+D1 checks the shared controls and Gate D requires the production screens to
+meet the accessibility and performance targets.
+
+An upgrade must reach every product in the suite. If a production screen
+cannot meet a target with this stack, record a superseding decision. The
+API contract and the Java core do not depend on the UI framework.
+
+**Approved on 2026-12-23** by Mark Raysmith as UI/workflow owner and
+Migration technical lead.
+
+## ADR-013 — PostgreSQL as the first database
+
+**Status:** Approved on 2026-12-23\
+**Owner:** Mark Raysmith, Database owner and Migration technical lead\
+**Decision register IDs:** D-004 and D-013\
+**Affected requirements:** FR-ARCH-001, FR-CONN-*, FR-META-003, FR-INV-004;
+NFR-REL-001, NFR-REL-002, NFR-DR-001; WDES-005, WDES-011, WDES-020, WDES-025
+
+### Context
+
+[ADR-005](#adr-005--engine-agnostic-platform-store-and-configurable-providers)
+keeps the platform independent of any one database and leaves the first
+engines to a later selection. Unify and Query Studio both store their own
+data in PostgreSQL and manage its schema with Flyway.
+
+### Decision
+
+Use PostgreSQL first for both purposes: the platform store and the Operations
+Hub business data. Keep them in separate databases with separate credentials,
+migrations and adapters. Start with PostgreSQL 19, the version Unify uses for
+its store. Manage the platform schema with Flyway.
+
+ADR-005 continues to apply. Core and API code contain no PostgreSQL types or
+SQL, and a second store engine must pass before Gate E.
+
+### Consequences and validation
+
+This selects PostgreSQL. It does not qualify it. Before Gate C, the store
+adapter must pass the store conformance suite (WDES-025) and the provider
+adapter must pass real tests of typed values, row versions, exact row counts,
+rollback, restart and lost acknowledgements (WDES-005, WDES-011, WDES-020).
+The Operations Hub schema remains open under D-010. If an adapter cannot
+pass, select another engine through a superseding decision. The adapter
+boundary limits that change to the adapter, its migrations and configuration.
+
+**Approved on 2026-12-23** by Mark Raysmith as Database owner and
+Migration technical lead.

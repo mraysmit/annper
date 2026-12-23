@@ -1,6 +1,6 @@
 # annper technical design
 
-**Version 1.0 · Working guide · Updated 21 December 2026**
+**Version 1.1 · Working guide · Updated 23 December 2026**
 
 The [controlled document register](controlled/annper-document-control.md#3-document-register) governs scope, precedence and approvals. This working document records no new approvals.
 
@@ -17,7 +17,7 @@ The [controlled system design](controlled/annper-modern-web-system-design.md#6-t
 
 Java owns policy, metadata compilation, data changes, transaction outcomes, audit and jobs. The HTTP API resolves identity and request context, validates request shape, invokes Java use cases and returns safe results. Workspace and Studio share presentation controls and a typed API client. Each view owns its input buffers, selection and focus. Provider-specific SQL, storage and credentials stay behind adapters.
 
-The [shared production baseline](IMPLEMENTATION_PLAN.md#annper-qualification) is the Gate C candidate. Preserve the approved server-side session and provider-neutral contracts. Acceptance of the prototype does not establish deployment readiness.
+The [shared production baseline](IMPLEMENTATION_PLAN.md#shared-production-baseline--1) is approved under [ADR-012](controlled/annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code), with PostgreSQL first under [ADR-013](controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database). Production code starts with [D1](IMPLEMENTATION_PLAN.md#first-production-work--d1). Preserve the approved server-side session and provider-neutral contracts. Acceptance of the prototype does not establish deployment readiness.
 
 ## Component boundaries
 
@@ -55,7 +55,7 @@ Keep feature-specific rules next to the feature. Share controls, data contracts 
 
 #### Component contract
 
-The following shapes illustrate the boundary. Exact language and wire formats remain open.
+The following shapes illustrate the boundary. ADR-012 fixes the languages. Exact wire formats remain open.
 
 ```text
 mount(host, display, emit) -> { update(nextDisplay), dispose() }

@@ -4,9 +4,9 @@
 
 Do not edit, move, delete, refactor, regenerate or migrate prototype files. Keep formatters, dependency installation, build output and test updates away from them. Use observed behavior to write independent production code and tests. Do not import or package prototype code, assets or fixtures.
 
-**Version 1.6 · Phase 2 working plan · Updated 21 December 2026**
+**Version 1.7 · Production delivery plan · Updated 23 December 2026**
 
-The [controlled document register](controlled/annper-document-control.md#3-document-register) governs scope, precedence and approvals. Gates A and B passed on 21 December 2026. Continue with [Phase 2 qualification](#annper-qualification).
+The [controlled document register](controlled/annper-document-control.md#3-document-register) governs scope, precedence and approvals. Gates A and B passed on 21 December 2026. Mark Raysmith approved the technology and the start of production code on 23 December 2026 in [ADR-012](controlled/annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code) and [ADR-013](controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database). Start with [D1](#first-production-work--d1).
 
 **Contents**
 
@@ -43,18 +43,18 @@ Workspace UI      Studio UI
                    databases    external services
 ```
 
-**Target for qualification at Gate C.** Use the shared Java 25 and Quarkus baseline below for the HTTP host and worker, with React and strict TypeScript for both UI entry points. Keep D-001 and D-008 open until the required evidence and approvals are recorded.
+**Approved technology.** Use Java 25 and Quarkus for the HTTP host and worker, and React with strict TypeScript for both UI applications ([ADR-012](controlled/annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code)). Use PostgreSQL first for the platform store and for business data ([ADR-013](controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database)).
 
-| Proposed location | Responsibility | Build rule |
+| Location | Responsibility | Build rule |
 |---|---|---|
-| `server/core/` | Java domain types, rules, application services, use-case interfaces and interfaces for external systems | No web framework, transport objects, SQL, drivers or UI dependencies |
-| `server/adapters/` | Platform persistence, business database providers, identity, storage and integration implementations | Implement core interfaces. Confine engine and vendor types here |
+| `server/core/` | One Maven module for each area in [section 2](#2-java-core-and-processing). Together they hold the Java domain types, rules, application services, use-case interfaces and interfaces for external systems | No web framework, transport objects, SQL, drivers or UI dependencies |
+| `server/adapters/` | One Maven module for each external system. Start with `store-postgres` for the platform store and `provider-postgres` for business data. Add identity in D2, then files, messaging and other integrations when a package needs them | Implement core interfaces. Confine engine and vendor types here |
 | `server/api/` | Java endpoints, HTTP request and response types, versioned schema, authentication integration and error translation | Invoke public core use cases. No driver or concrete persistence access |
 | `server/host/` and `server/worker/` | Wire dependencies, configuration, health checks, request handling and durable work dispatch | Only these entry points select concrete adapters. Both use the same business services |
 | `ui/client/`, `ui/components/` | Generated client and transport wrapper, shared accessible controls and design tokens | Components receive display state and emit user intent. Keep network access in the client |
 | `ui/workspace/`, `ui/studio/` | Independently composed applications, navigation and per-view state | Depend on shared UI packages. No cross-application imports or direct provider access |
 
-Create these paths only when implementation begins. Use Maven dependencies and architecture tests to reject cycles, direct API-to-database calls and leakage of framework types into core. Check UI imports, regenerate the client in CI, fail on contract drift and run a compatibility test with the previous supported client. A public contract change must include a migration or versioning decision.
+Create these paths in [D1](#first-production-work--d1). Use Maven dependencies and architecture tests to reject cycles, direct API-to-database calls and leakage of framework types into core. Check UI imports, regenerate the client in CI, fail on contract drift and run a compatibility test with the previous supported client. A public contract change must include a migration or versioning decision.
 
 ### Shared production baseline · 1
 
@@ -72,54 +72,46 @@ Unify, Unify Query Studio and annper share this target. Each product builds, dep
 | Build | Maven installs pinned Node.js and npm with `frontend-maven-plugin`, runs `npm ci`, generates types, checks the contract, runs strict type checking and ESLint, tests and packages Vite assets. Ship the UI with Quarkus. No Node.js runtime in production. |
 | Verification | JUnit and Quarkus tests, real databases and protocol fixtures, Vitest, React Testing Library, Java Playwright and axe-core. Verify desktop keyboard use and 200% zoom. Use no mocking framework. Require at least 80% branch coverage separately for frontend API and state code and retain stricter existing gates. |
 
-Start qualification with Query Studio's Quarkus 4.0.1 BOM and the PeeGeeQ Cache frontend toolchain as reference points. Pin the same tested versions in each product's Maven configuration and npm lockfile. Compare resolved versions at release time. Record any exception with its reason, owner, evidence and review date. Preserve product-specific workflows, themes and provider contracts.
+Use the versions in [ADR-012](controlled/annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code), which are Unify's. Pin them in the Maven configuration and npm lockfile and compare them with Unify's at each release. **Unify sets the look, feel and usability of all three products.** The annper prototype sets what annper does. Preserve annper's own workflows and provider contracts.
 
-### annper qualification
+### First production work · D1
 
-Use this baseline for the Gate C implementation trial under D-001 and D-008. The trial must cover Workspace and Studio with the same components and typed client. Test the Order register and Customer records grid, accessible lookups, role changes, lost acknowledgements, concurrent edits and independent tabs against the real Java host. Demonstrate an authorized caption change without rebuilding the UI.
+**Outcome.** A clean checkout builds, tests and starts the production server, the worker and both UI applications against PostgreSQL. The applications have no business features yet. D2 and later packages add them.
 
-Retain D-005 server-side OIDC sessions, HttpOnly cookies and CSRF protection. Preserve the provider-neutral boundaries in D-004 and D-013, and allow the Java worker to run independently where required. Keep the prototype and the Node/SQLite experiment isolated from production. This working plan supplies a common candidate for qualification. Only the controlled decision process can record approval or close Gate C.
+| Step | Build | Proof |
+|---|---|---|
+| 1 · Project structure | Create the Maven build with the `server/` and `ui/` modules above, at the versions in [ADR-012](controlled/annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code). | A clean checkout builds. A forbidden dependency, such as SQL in core or a Workspace import in Studio, fails the build. |
+| 2 · Server and worker | Start both programs from the same core, with configuration checks, health checks, logs and correlation IDs. | A missing setting or an unknown database engine stops startup with a clear message. The worker runs without the web server. |
+| 3 · Platform database | Add Flyway migrations and the `store-postgres` adapter for definition versions, publication state, operation records and jobs. Write the store conformance tests with it. | On a real PostgreSQL server, two workers race to activate one version and only one succeeds. Operations survive a restart. Migrations run forward and back. A backup restores. WDES-025. |
+| 4 · Business database | Add the `provider-postgres` adapter with typed values, row versions, exact row counts and transactions. Keep its database and credentials separate from the platform's. Use test tables until D-010 sets the Operations Hub schema. | Two editors conflict on one row version. A failing row rolls back its whole batch. A lost acknowledgement resolves after a restart with exactly one change. WDES-005, WDES-011, WDES-020. |
+| 5 · API contract | Publish the versioned OpenAPI document and the shared error format. Generate the TypeScript types from it. | A contract change without review fails the build. Exact decimals and date-only values survive the round trip. |
+| 6 · UI foundation | Build the shared client, the shared controls and Unify's theme, with empty Workspace and Studio shells. | Colours, fonts, spacing, corners and focus styles match Unify's mockup. Keyboard, 200% zoom and automated accessibility checks pass in both shells. |
+| 7 · Build server and test environment | Run every check on a pinned image that can run PostgreSQL. Deploy with separate platform and business databases. | The files that passed the tests are the files deployed. The test environment starts, reports healthy and can be rolled back. WDES-018. |
+| 8 · Gate C | Decide D-002, D-003, D-007, D-014, D-015 and D-016, or defer each with a documented safe default where the gate allows it. | [Gate C](controlled/annper-migration-master.md#gate-c--architecture-approved) passes and the design §35 review is complete before D2 and D3 start. |
 
-**First trial · 21 December 2026.** The isolated [Java API probe](../spikes/qualification/src/main/java/annper/trial/WireProbe.java)
-built offline with OpenJDK 25, Maven 3.9.11 and the Query Studio reference
-BOM, Quarkus 4.0.1. The [HTTP test](../spikes/qualification/wire.test.mjs)
-starts the packaged JVM on a loopback port, checks readiness and the OpenAPI
-3.1 contract, posts B3 order values and stops the host. It preserved the
-decimal string `9007199254740993.01` and date `2028-02-29`. Eight invalid
-inputs returned field-specific 422 responses, including a JSON number in
-place of the decimal string. This trial performs no writes and has no
-production route, authentication or data access.
+Retain D-005 server-side OIDC sessions, HttpOnly cookies and CSRF protection. Preserve the provider-neutral boundaries in D-004 and D-013, and allow the Java worker to run independently.
 
-**Browser trial · 23 December 2026.** [Qualification evidence](reviews/2026-12-23-qualification/index.md)
-records the shared order editor, generated contract and keyboard, response-order
-and zoom checks. Use JDK 25 with `JAVA_HOME` set, Maven and Chrome. Run from
-the project root. Maven provisions Node 22.22.2 and npm 10.9.4 inside the trial.
-
-```powershell
-mvn -B -ntp -f spikes/qualification/pom.xml clean verify
-```
-
-**Next trial.** Extend the shared controls to the Order register grid, Customer
-records form and accessible lookups. Exercise role changes and an authorized
-caption change without rebuilding. Speech and performance review, identity
-integration, provider and platform-store conformance, recovery and a build on
-a pinned CI image remain outstanding. Keep D-001, D-008 and Gate C open.
+The [order validation program](../spikes/qualification/) is a separate check of the chosen tools. [Its results](reviews/2026-12-23-qualification/index.md) cover exact amounts, dates, field errors, keyboard use and zoom in one small form. Do not extend it. Its colours, its Zod version and some of its build tools differ from Unify's, so do not copy them. Remove it once the D1 tests cover the same behavior.
 
 ## 2. Java core and processing
 
-Divide the core by business capability. Each module exposes named use cases and owns its rules and state transitions. Calls between modules use those interfaces. Each persistence adapter implements the transaction and concurrency guarantees its module requires.
+Give each business area its own Maven module under `server/core/`. Each module exposes named use cases and owns its rules and state transitions. Calls between modules use those interfaces. Each persistence adapter implements the transaction and concurrency guarantees its module requires.
 
-| Core module | Decisions and processing owned by Java |
-|---|---|
-| Identity and access | Resolve the current subject, session, application, roles, data scope and field permissions. Recheck access on every use case, including downloads, status reads and worker execution |
-| Studio authoring | Own drafts by application, entity and revision. Validate edits, enforce concurrency, produce differences and impact reports, and isolate preview from live data and effects |
-| Compiler and release | Resolve metadata references, check types and provider capabilities, compile immutable versioned definitions, bind review to a digest, publish atomically, schedule, withdraw and roll back |
-| Workspace runtime | Resolve an admitted version, filter the shell, navigation, commands and screen definitions for the current user, and enforce version compatibility |
-| Query and lookup | Resolve trusted parameters, enforce scope before counts and paging, execute typed filters, sorting, grouping, joins and lookups, and own cache freshness and invalidation |
-| Changes and actions | Validate business rules, order parent, child and link changes, enforce row versions, execute registered procedures and actions, control transactions and reconcile outcomes |
-| Preferences and messages | Persist revisioned layouts, filters and shortcuts, resolve message eligibility and timing, and record acknowledgements |
-| Jobs, output and integrations | Execute reports, charts, cross-tabs, exports, print preparation and approved external exchanges. Own progress, cancellation limits, secure retrieval, expiry and cleanup |
-| Audit and support | Record actor, application, version, operation, result and correlation identifiers. Provide authorized diagnostics with sensitive values removed |
+A small `values` module holds the shared types: typed IDs, exact decimals, calendar dates, instants and the request context. It uses no other module. The build fails when a module uses one that its row does not list.
+
+| Core module | Decisions and processing owned by Java | May use |
+|---|---|---|
+| Identity and access · `access` | Resolve the current subject, session, application, roles, data scope and field permissions. Recheck access on every use case, including downloads, status reads and worker execution | `values`, `audit` |
+| Studio authoring · `authoring` | Own drafts by application, entity and revision. Validate edits, enforce concurrency, produce differences and impact reports, and isolate preview from live data and effects | `values`, `audit`, `access`, `release` |
+| Compiler and release · `release` | Resolve metadata references, check types and provider capabilities, compile immutable versioned definitions, bind review to a digest, publish atomically, schedule, withdraw and roll back | `values`, `audit`, `access` |
+| Workspace runtime · `workspace` | Resolve an admitted version, filter the shell, navigation, commands and screen definitions for the current user, and enforce version compatibility | `values`, `access`, `release` |
+| Query and lookup · `query` | Resolve trusted parameters, enforce scope before counts and paging, execute typed filters, sorting, grouping, joins and lookups, and own cache freshness and invalidation | `values`, `access`, `release` |
+| Changes and actions · `changes` | Validate business rules, order parent, child and link changes, enforce row versions, execute registered procedures and actions, control transactions and reconcile outcomes | `values`, `audit`, `access`, `release` |
+| Preferences and messages · `preferences` | Persist revisioned layouts, filters and shortcuts, resolve message eligibility and timing, and record acknowledgements | `values`, `access`, `release` |
+| Jobs, output and integrations · `jobs` | Execute reports, charts, cross-tabs, exports, print preparation and approved external exchanges. Own progress, cancellation limits, secure retrieval, expiry and cleanup | `values`, `audit`, `access`, `release`, `query`, `changes` |
+| Audit and support · `audit` | Record actor, application, version, operation, result and correlation identifiers. Provide authorized diagnostics with sensitive values removed | `values` |
+
+Published roles and users belong to each application configuration. The `access` module reads them through its own interface, which the platform-store adapter implements, so it does not depend on `release`.
 
 Keep platform configuration and application records behind separate interfaces and credentials. Qualify the platform store independently of each application provider. Start with one write target per operation. Block definitions requiring dual writes until the scope and recovery mechanism for that provider pair are approved and proven under D-021.
 
@@ -153,7 +145,7 @@ Version the API and definition independently. Carry application, screen, definit
 
 ## 4. Production user interface
 
-Use one design system with two distinct workspaces. UI code owns interaction, rendering, accessibility and unsaved input. It may flag input problems immediately. Java validates every submitted value and computes every business result. Production builds exclude sample identities, embedded records, simulated services and browser-driven publication.
+Use one design system with two distinct workspaces. Unify defines how they look and behave. The prototype defines what they do. UI code owns interaction, rendering, accessibility and unsaved input. It may flag input problems immediately. Java validates every submitted value and computes every business result. Production builds exclude sample identities, embedded records, simulated services and browser-driven publication.
 
 | Surface | Required experience |
 |---|---|
@@ -172,9 +164,9 @@ The milestones below use the existing A–F gates. D1–D9 are delivery packages
 |---|---|---|
 | A · Legacy technical and test owners | Verify the read-only reference inventory and component lineage. Resolve D-009 | [A1 comparison passed](#a1-reference-verification). A2 complete with ADR-009 approved and Gate A passed on 21 December 2026 |
 | B · Product and database owners | Confirm Operations Hub behavior, owner, scope, catalogue and fixtures | Gate B passed on 21 December 2026 with B1–B3 complete |
-| C · Technical, UI, security and operations owners | After B, qualify the proposed Java stack, UI controls, API encoding, first engine and provider. Exercise real identity, concurrent updates and lost acknowledgements | Reproducible qualification build, CI, least-privilege environment, versioned contracts and recorded decisions or permitted safe deferrals under design §35 |
-| D1 · Platform | After C, establish production packages, migrations, CI, deployment, telemetry and recovery checks | Clean checkout deploys. Complete the implementation-readiness review before D2 and D3 |
-| D2 and D3 · Security, metadata and database | In parallel after D1, implement session and policy services, provider catalogue, compiler and store | Revocation works across hosts. Identical inputs yield identical digests. Invalid definitions fail with precise paths |
+| D1 · Technical and operations owners | After B, under ADR-012 and ADR-013, build the [production foundation](#first-production-work--d1): the Java modules, PostgreSQL adapters, API contract, UI foundation, CI and test environment | A clean checkout builds, passes the database tests on real PostgreSQL and deploys |
+| C · Technical, UI, security and operations owners | After D1, review its results and settle the remaining architecture decisions | Gate C passed, with decisions or permitted safe deferrals recorded, and the design §35 review complete before D2 and D3 |
+| D2 and D3 · Security, metadata and database | In parallel after Gate C, implement session and policy services, provider catalogue, compiler and store | Revocation works across hosts. Identical inputs yield identical digests. Invalid definitions fail with precise paths |
 | D4 · Studio | After D2 and D3, deliver the Java authoring and release services, API and editors together | Publish both screens and their lookups from an empty application list. Race two releases and verify one activation |
 | D5 · Workspace | After D4, deliver the authorized shell, definitions, data and lookup services, API, grid and form | Separate sessions see the correct rows and fields. A caption change appears from a newly published definition |
 | D6 and D7 · Database and operations | After D5, implement transactional changes, then operation discovery, reconciliation and durable effects | Insert, update and logically delete. Drop a reply, restart, sign in again and establish exactly one change |
@@ -245,9 +237,11 @@ Rehearse configuration rollback separately from software rollback. Retain compat
 
 **B2 complete · 21 December 2026.** [ADR-011](controlled/annper-architecture-decisions.md#adr-011--operations-hub-scope) records Mark Raysmith’s approval of the [Operations Hub scope](#b2-operations-hub-scope), ownership, single business write target per mutation and exclusion of legacy helpers from the slice.
 
-**B3 complete · 21 December 2026.** Mark Raysmith approved the [B3 catalogue](#b3-acceptance-catalogue), all 14 acceptance scenarios and `ops-b3.1` fixtures. [Gate B passed](controlled/annper-migration-master.md#gate-b--behavior-decided). Continue [Phase 2 qualification](#annper-qualification), review overdue risks with their owners and settle D-010 before physical database design.
+**B3 complete · 21 December 2026.** Mark Raysmith approved the [B3 catalogue](#b3-acceptance-catalogue), all 14 acceptance scenarios and `ops-b3.1` fixtures. [Gate B passed](controlled/annper-migration-master.md#gate-b--behavior-decided). Review overdue risks with their owners and settle D-010 before designing the Operations Hub tables.
 
-At Gate C, record the Java toolchain (D-008), UI framework and design system (D-001), first application provider (D-004) and first platform engine (D-013). Verify the approved interactive identity model (D-005). Record decisions or permitted safe defaults for transport, hosting, encoding, infrastructure, publication approval and connectivity (D-002, D-003, D-007, D-014–D-016). Production scaffolding follows Gate C.
+**Technology approved · 23 December 2026.** [ADR-012](controlled/annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code) records the Java toolchain (D-008) and the UI framework and design system (D-001). [ADR-013](controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database) selects PostgreSQL as the first application provider (D-004) and the first platform engine (D-013).
+
+**Next step.** Build [D1](#first-production-work--d1), starting with the project structure. At Gate C, record decisions or permitted safe defaults for transport, hosting, encoding, infrastructure, publication approval and connectivity (D-002, D-003, D-007, D-014–D-016). Verify the approved interactive identity model (D-005) in D2.
 
 This plan applies the [functional specification](controlled/annper-functional-specification.md), [web system design](controlled/annper-modern-web-system-design.md), [architecture decisions](controlled/annper-architecture-decisions.md) and [migration gates](controlled/annper-migration-master.md) to the requested three-layer architecture. The [first slice backlog](IMPLEMENTATION_PLAN.md#operations-hub-backlog) details D1–D9. This plan changes no controlled decision or approval status.
 
@@ -285,7 +279,7 @@ pwsh -NoProfile -File scripts/documentation/Test-Documentation.ps1
 
 **User outcome.** A configurator publishes two screens. An authorized editor opens **Daily work → Order register**, chooses a customer, saves an order and sees the server key and audit stamp. A customer edit survives a concurrent update and an interrupted reply. A reader sees only permitted fields. Support can determine the actual result of a save after a restart.
 
-Use this backlog to prepare scope and fixtures in Phase 1. Establish the production foundation after Gate C. Before D2 and D3, complete the design §35 review and obtain product, security, database, UI/workflow, operations and test owner acceptance. Work IDs such as D1 below are local to this plan. Hyphenated IDs such as D-001 refer to the controlled decision register.
+Scope and fixtures were completed in Phase 1. D1 builds the production foundation in Phase 2 and supplies the evidence for Gate C. Before D2 and D3, pass Gate C, complete the design §35 review and obtain product, security, database, UI/workflow, operations and test owner acceptance. Work IDs such as D1 below are local to this plan. Hyphenated IDs such as D-001 refer to the controlled decision register.
 
 ### B2 Operations Hub scope
 
@@ -414,7 +408,7 @@ The reference versions are Operations Hub `ops` 2026.09.2 and Risk & Controls `r
 
 ### UI construction and review
 
-Build these components in the D-001 spike and carry the selected approach into D4, D5 and D8. Use the [Workspace journeys](../tests/browser/journeys/20-workspace-orders.cjs), [Studio authoring journeys](../tests/browser/journeys/85-studio-authoring.cjs) and [compact regression cases](../tests/browser/journeys/95-usability.cjs) to review each change with the UI owner.
+Build the shared controls and shells in D1 and complete them in D4, D5 and D8. Match Unify wherever it has the same control. Use the [Workspace journeys](../tests/browser/journeys/20-workspace-orders.cjs), [Studio authoring journeys](../tests/browser/journeys/85-studio-authoring.cjs) and [compact regression cases](../tests/browser/journeys/95-usability.cjs) to review each change with the UI owner.
 
 | Build in order | Mockup details to retain | Review against the running implementation |
 |---|---|---|
@@ -435,13 +429,13 @@ Keep route-safe state in URLs, unsaved edits in the screen instance and saved la
 
 ### 2. Ordered delivery backlog
 
-The first three packages establish a working foundation. Once D1 is complete the team can develop D2 and D3 together. D4 brings them together in one published application. Deliver a usable secured read before enabling writes. Design the transaction and recovery proof with the provider spike and ship D6 and D7 together.
+The first three packages establish a working foundation. Once D1 is complete and Gate C has passed, the team can develop D2 and D3 together. D4 brings them together in one published application. Deliver a usable secured read before enabling writes. Prove transactions and recovery in the PostgreSQL adapter during D1, and ship D6 and D7 together.
 
 | ID and lead | Depends on | Deliverable | Demonstration and trace |
 |---|---|---|---|
-| D1 · Technical and operations | Gate C | Carry the pinned build and versioned contracts into production packages and CI. Provision isolated integration resources with separate platform and business schemas. | Build and deploy from clean checkout. Reject invalid settings and unqualified engines. Run upgrade, downgrade/recovery and store conformance. Complete the readiness review. NFR-BUILD-001, WDES-018, 025. |
-| D2 · Security | D1 | Host OIDC code flow with PKCE, shared server sessions, protected cookie, CSRF, expiry, session termination, policy evaluation and Studio bootstrap. Model threats across browser, host, provider and support access. | No token available to browser script. A revoked session fails on the next request on another instance. A Studio grant cannot open business data. WDES-003, 017, 026–028. |
-| D3 · Metadata and database | D1 | Implement logical store operations and provider catalogue. Parse drafts without executing them, resolve references, validate typed inputs and capabilities, compile immutable bundles and compatibility data. | Identical inputs produce the same digest. Invalid references, unknown options, unsafe substitutions and ambiguous security fail with precise paths. WDES-001, 004, 024–025. |
+| D1 · Technical and operations | Gate B, ADR-012, ADR-013 | Create the production Maven modules, UI packages, versioned contracts and CI. Build the PostgreSQL store and provider adapters. Provision isolated test resources with separate platform and business databases. | Build and deploy from clean checkout. Reject invalid settings and unqualified engines. Run upgrade, downgrade/recovery, store conformance and provider tests. Supply the Gate C evidence. NFR-BUILD-001, WDES-005, 011, 018, 020, 025. |
+| D2 · Security | D1, Gate C | Host OIDC code flow with PKCE, shared server sessions, protected cookie, CSRF, expiry, session termination, policy evaluation and Studio bootstrap. Model threats across browser, host, provider and support access. | No token available to browser script. A revoked session fails on the next request on another instance. A Studio grant cannot open business data. WDES-003, 017, 026–028. |
+| D3 · Metadata and database | D1, Gate C | Implement logical store operations and provider catalogue. Parse drafts without executing them, resolve references, validate typed inputs and capabilities, compile immutable bundles and compatibility data. | Identical inputs produce the same digest. Invalid references, unknown options, unsafe substitutions and ambiguous security fail with precise paths. WDES-001, 004, 024–025. |
 | D4 · Studio and product | D2, D3 | Author the catalogue with separated responsibilities. Add bounded preview, compare, impact, review, audit, atomic publish, rollback and withdrawal. | Publish from an empty application list. Two competing revisions cannot both activate. Verify the active digest in a separate Workspace session. WDES-007, 019, 022, 027–028. |
 | D5 · Workspace and query | D4 | Load authorized shell, routes, definitions, preferences and scoped data. Render grid and form, lookup, commands, dialogs, loading, empty, retry and refused states. Implement bounded cache, forced refresh and conditional responses. | Two users see the correct data and controls. A cached response or 304 cannot bypass access. Render a caption change without a client release. WDES-002, 006, 008, 013, 016, 023. |
 | D6 · Change service and provider | D5 | Validate on the server, reserve operation identity, check authoritative versions and exact affected counts, transact changes, record outcomes and durable effects. | Exercise insert, update and logical delete through the browser. Prove rollback, row scope and deduplication in the provider. WDES-005, 011, 020–021. |
@@ -495,8 +489,8 @@ The [M01 baseline](reviews/2026-12-20-modularity/baseline.md) and [M02 test brid
 
 | Order | Deliverable | Completion point |
 |---|---|---|
-| 1 · Reference and contracts | M01, M02, then M03. Agree intents, ownership and failure cases. Demonstrate the boundary in the D-001 spike. | Baseline and test bridge before any file moves. Keep framework and host selection open through the applicable decisions. |
-| 2 · Shared foundation | M04 and M05. Draft contracts early. Establish production packages and checks with D1 after Gate C. Use D2 and D3 for authoritative identity, store and compiler dependencies. | A field and dialog render in isolation. A refused request discloses no protected value. |
+| 1 · Reference and contracts | M01, M02, then M03. Agree intents, ownership and failure cases. Demonstrate the boundary in the shared UI packages in D1. | Baseline and test bridge before any file moves. ADR-012 fixes the framework and host. |
+| 2 · Shared foundation | M04 and M05. Draft contracts early. Establish production packages and checks in D1. Use D2 and D3 for authoritative identity, store and compiler dependencies. | A field and dialog render in isolation. A refused request discloses no protected value. |
 | 3 · First publication | M06 shell contract, M13 and M14 for D4. Limit the first candidate to the two planned screens and their dependencies. | Studio authors, previews and activates the reviewed candidate. |
 | 4 · Workspace slice | M06–M08 for D5, M09 for D6, M10 for D7. Finish the applicable M04, M06 and M12 cases for D8. Run M15 at D9. | Order and customer journeys, session isolation and real recovery pass together. |
 | 5 · Remaining scope | Extend M05–M10 and M13–M14 as required by E1–E4. Complete M11 and M12 for E5–E7. Repeat M15 for each admitted adapter and store under E8–E9. | All admitted families and Studio pages have evidence. Unapproved commands stay absent from candidate definitions. |

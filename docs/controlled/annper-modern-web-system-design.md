@@ -1,7 +1,7 @@
 # annper Modern Web System Design
 
-**Version:** 0.23\
-**Date:** 2026-12-21\
+**Version:** 0.24\
+**Date:** 2026-12-23\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Target web architecture, component boundaries, interfaces, and verification
@@ -33,6 +33,7 @@
 | 0.21 | 2026-12-21 | Applied B1 source findings to startup, navigation, lookup, data access, output, polling and diagnostics. Linked the acceptance cases in functional specification §33.2. |
 | 0.22 | 2026-12-21 | Applied D-025 to join compilation and execution, authorized export selection and host configuration. |
 | 0.23 | 2026-12-21 | Applied the Operations Hub write and adapter boundaries in ADR-011. |
+| 0.24 | 2026-12-23 | Recorded the technology and first database approved in ADR-012 and ADR-013 in sections 11.6, 32 and 34. Placed the production foundation before the section 35 review. |
 
 ## 1. Purpose and authority
 
@@ -1007,7 +1008,7 @@ to start new execution merely because this structural test passes.
 
 ### 11.6 Platform store portability
 
-Decision D-013 does not select a database product. The platform's own state
+Decision D-013 does not tie the platform to one database product. The platform's own state
 (versioned definitions, publication state, policy and role mappings,
 preferences, messages, jobs, operation records, pending effect intents, and
 audit pointers) is held in a transactional relational store reached only
@@ -1047,10 +1048,10 @@ connections ([ADR-005](annper-architecture-decisions.md#adr-005--engine-agnostic
   and each is an adapter enabled by configuration once its matrix passes
   (section 14.2).
 
-No engine is named in this design. The first engines to be qualified are
-selected at Gate C together with the D-008 runtime, because driver
-availability depends on the runtime. To keep the agnostic claim testable, the
-conformance suite must pass on at least two engines before Gate E (WDES-025);
+PostgreSQL is the first engine for the platform store and for business data
+([ADR-013](annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database)).
+It becomes qualified only when its adapters pass their suites, which Gate C
+requires. To keep the agnostic claim testable, the conformance suite must pass on at least two engines before Gate E (WDES-025);
 until then the platform is portable by design and qualified only on the
 engines that have passed.
 
@@ -2392,9 +2393,9 @@ telemetry access is role-controlled and audited.
 
 ## 32. Technology selection constraints
 
-Later technology selection (decision D-008 for the service runtime and the
-D-001 framework ADR for the client) must demonstrate, through a scored ADR and
-working spike, support for:
+[ADR-012](annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code)
+selects the service runtime (D-008) and the client framework (D-001). The
+production modules must demonstrate, through their own tests, support for:
 
 - accessible virtualized grids, trees, dialogs, splitters, command bars, forms,
   charts, and responsive layouts;
@@ -2412,7 +2413,7 @@ working spike, support for:
   operability; and
 - realistic browser performance at the NFR profiles.
 
-The spike shall implement one metadata-defined grid and field form, secured
+The first published application shall implement one metadata-defined grid and field form, secured
 query/change, lookup, toolbar, splitter/navigation, error handling, tracing,
 and a real target provider. A visually impressive shell without the metadata,
 security, and data boundaries is not sufficient evidence.
@@ -2453,7 +2454,8 @@ security, and data boundaries is not sufficient evidence.
 ## 34. Decisions and their status
 
 The logical architecture is technology-neutral by decision: it fixes
-protocols, boundaries, and behavior and leaves every product replaceable. The
+protocols, boundaries, and behavior and leaves every product replaceable.
+ADR-012 and ADR-013 select the products that implement it first. The
 table separates what is decided from the selections that remain for Gate C or
 later (annper-migration-master.md section 7 and `annper-architecture-decisions.md`). Nothing here is a hidden
 assumption.
@@ -2461,13 +2463,13 @@ assumption.
 | Decision | Register ID and status | Evidence required or recorded |
 |---|---|---|
 | Join matches, export scope and host setting precedence | D-025 approved in [ADR-010](annper-architecture-decisions.md#adr-010--phase-1-behavior-decisions) | Functional specification §33.2 and design §§14.5, 18.3 and 27.3 |
-| Browser UI framework and design system | D-001 (framework ADR) | Accessibility and performance spike across grid/form/tree/dialog/splitter/chart workflows |
-| API language/runtime and hosting model | D-008 | Team support, lifecycle, async/streaming, identity, provider drivers, telemetry, scale, and cost |
+| Browser UI framework and design system | D-001 (decided: React with Unify's UI stack and design; ADR-012) | Accessibility and performance results from the production grid/form/tree/dialog/splitter/chart workflows |
+| API language/runtime and hosting model | D-008 (decided: Java 25 and Quarkus; ADR-012) | Team support, lifecycle, async/streaming, identity, provider drivers, telemetry, scale, and cost |
 | Contract style and live channel | D-002, D-007 | HTTP/JSON baseline, schema generation, event proxy behavior, reconnect, security, and compatibility |
-| Metadata/platform database | D-013 (direction decided: engine-agnostic and configurable, section 11.6; ADR-005) | First qualified engine selected at Gate C with D-008; conformance suite on at least two engines before Gate E (WDES-025) |
+| Metadata/platform database | D-013 (decided: engine-agnostic and configurable, section 11.6; ADR-005. PostgreSQL first; ADR-013) | PostgreSQL adapter qualified by Gate C; conformance suite on at least two engines before Gate E (WDES-025) |
 | Queue, cache, and object storage | D-014 | Delivery/lease semantics, durability, encryption, expiry, scale, portability, and support |
 | Authentication and authorization implementation | D-005 (decided: OpenID Connect with a server-side session, section 15.1; ADR-004) | Identity-provider product is a deployment choice; service identity for automated clients is decided before the first automated contract; WDES-026 |
-| Provider scope | D-004 (direction decided: provider-agnostic and configurable, section 14.2; ADR-005) | First qualified provider selected at Gate C with D-008; each further provider passes its matrix before it is enabled |
+| Provider scope | D-004 (decided: provider-agnostic and configurable, section 14.2; ADR-005. PostgreSQL first; ADR-013) | PostgreSQL adapter qualified by Gate C; each further provider passes its matrix before it is enabled |
 | Deployment topology and cloud/on-premises placement | D-003 | Network/database reachability, identity, data residency, operations, resilience, recovery, and cost |
 | Metadata authoring scope | D-015 (adopted: governed web authoring in the first release, section 11.4) | Approval model and ownership |
 | Offline behavior | D-016 (default adopted: online-only, section 7.6) | Any offline editing requires an ADR with explicit encrypted storage, conflict, expiry, and support design |
@@ -2486,6 +2488,7 @@ requirements, or acceptance floors without controlled approval.
 
 ## 35. Definition of implementation-ready
 
+The Phase 2 production foundation is built before this review, under ADR-012.
 Implementation may begin with a vertical slice when:
 
 1. the selected slice's application metadata is authored and its referenced

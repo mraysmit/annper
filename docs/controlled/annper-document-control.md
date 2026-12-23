@@ -1,7 +1,7 @@
 # annper Document Control
 
-**Version:** 0.26\
-**Date:** 2026-12-21\
+**Version:** 0.27\
+**Date:** 2026-12-23\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Document authority, versions, evidence, traceability, and approvals
@@ -55,10 +55,10 @@ functional specification and migration-master gates define completeness.
 | Document | Version/status | Owner | Required baseline approval |
 |---|---|---|---|
 | Functional specification | 0.25 / controlled working baseline | Product/domain owner | Product, legacy technical, security, test/quality |
-| Modern web system design | 0.23 / controlled working baseline | Migration technical lead | Product, security, database, operations, UI/workflow, test/quality |
-| Migration master | 0.29 / controlled working baseline | Migration technical lead | Product, security, database, operations, legacy technical, test/quality |
-| Architecture decision records | 0.7 / controlled working baseline | Migration technical lead | Owners named by each ADR |
-| Document control | 0.26 / controlled working baseline | Test/quality owner | Owners of linked evidence and tests |
+| Modern web system design | 0.24 / controlled working baseline | Migration technical lead | Product, security, database, operations, UI/workflow, test/quality |
+| Migration master | 0.30 / controlled working baseline | Migration technical lead | Product, security, database, operations, legacy technical, test/quality |
+| Architecture decision records | 0.8 / controlled working baseline | Migration technical lead | Owners named by each ADR |
+| Document control | 0.27 / controlled working baseline | Test/quality owner | Owners of linked evidence and tests |
 
 ### 3.1 Derived and working artifacts
 
@@ -129,6 +129,7 @@ last present at commit `bb1991a`.
 | 2026-12-21 | Functional 0.23, design 0.22, master 0.27, ADRs 0.6, control 0.24 | Closed B1 with rules for multiple matches, active dataset exports and host configuration. | Mark Raysmith approved D-025 through ADR-010 as Product/domain owner. Gate B and whole-document approvals remain open. |
 | 2026-12-21 | Functional 0.24, design 0.23, master 0.28, ADRs 0.7, control 0.25 | Closed B2 with Operations Hub, its owner, first screens and the write and extension boundaries in ADR-011. | Mark Raysmith approved D-026 and the scoped D-021 and D-019 decisions. B3 and Gate B await approval. |
 | 2026-12-21 | Functional 0.25, design 0.23, master 0.29, ADRs 0.7, control 0.26 | Completed B3, passed Gate B and entered Phase 2. | Mark Raysmith approved the Operations Hub catalogue, 14 scenarios and `ops-b3.1` fixtures. Baseline and Gate C approvals remain separate. |
+| 2026-12-23 | Functional 0.25, design 0.24, master 0.30, ADRs 0.8, control 0.27 | Selected Java 25, Quarkus, Unify's UI stack and PostgreSQL. Moved the production foundation ahead of the Gate C review. | Mark Raysmith approved D-001 and D-008 through ADR-012, and the first D-004 and D-013 selection through ADR-013. PostgreSQL qualification, Gate C and whole-document approvals remain open. |
 
 ## 7. Approval record
 
@@ -149,3 +150,6 @@ specification sections 31 and 32.1. The 21 December 2026 decisions cover
 [source selection](annper-architecture-decisions.md#adr-009--canonical-reference-source-by-component),
 [Phase 1 behavior](annper-architecture-decisions.md#adr-010--phase-1-behavior-decisions)
 and [Operations Hub scope](annper-architecture-decisions.md#adr-011--operations-hub-scope).
+The 23 December 2026 decisions cover
+[production technology](annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code)
+and [the first database](annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database).

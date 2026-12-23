@@ -1,6 +1,6 @@
 # annper Requirements Traceability
 
-**Date:** 2026-12-21\
+**Date:** 2026-12-23\
 **Author:** `scripts/documentation/Build-ControlledArtifacts.ps1`\
 **Status:** Generated controlled artifact\
 **Scope:** Requirements-to-design traceability and acceptance-test coverage
