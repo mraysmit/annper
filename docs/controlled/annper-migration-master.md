@@ -1,6 +1,6 @@
 # annper Delivery and Governance Plan
 
-**Version:** 0.30\
+**Version:** 0.35\
 **Date:** 2026-12-23\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
@@ -33,11 +33,11 @@ linked from section 7 and governed by
 | Delivery phase | Gates A and B passed on 21 December 2026. Phase 2 is active and starts with the production foundation, [D1](../IMPLEMENTATION_PLAN.md#first-production-work--d1) |
 | Reference baseline | All 300 files matched the reviewed manifest on 21 December 2026 (section 9.2). ADR-009 establishes the canonical source for each component |
 | Prototypes | Workspace runs the versions published by Studio. The 19 December usability changes cover 13 findings (functional specification section 33.1). The prototype suite comprises 112 contract checks and [60 browser journey passes](../reviews/2026-12-20-modularity/test-bridge.md) covering 486 steps. The live automatic demo runs the same 35 chapters across 10 topics as its regression journey. It exercises nine sample Workspace screens and visits 18 Studio pages. The [test design](../TECHNICAL_DESIGN.md#live-browser-journey) records the coverage limits. The previous player remains available for reference. Keyboard, forced-color and accessibility-tree checks are recorded in the [review](../reviews/2026-12-19-usability/index.html#assistive). Screen-reader speech and owner review remain pending. |
-| Replacement code | Production code is approved to start under [ADR-012](annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code). None exists yet. The [modularity experiment](../reviews/2026-12-20-modularity/spike.md) and the [order validation program](../reviews/2026-12-23-qualification/index.md) stay separate from it and establish no production result. |
+| Replacement code | Production code is approved to start under [ADR-012](annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code). The [project structure](../IMPLEMENTATION_PLAN.md#first-production-work--d1) is built, with checks that reject forbidden dependencies. The web server and worker start, check their settings, write structured logs and connect to the platform database. There are no business features or business data yet. The [modularity experiment](../reviews/2026-12-20-modularity/spike.md) and the [order validation program](../reviews/2026-12-23-qualification/index.md) stay separate from it and establish no production result. |
 | Behavior | B1 resolved all 18 requirements. D-011, D-017 and D-020 remain approved. D-021 limits Operations Hub to single-target business writes. |
 | First application | Mark Raysmith owns Operations Hub and approved its B3 catalogue, 14 acceptance scenarios and `ops-b3.1` fixtures on 21 December 2026. |
 | Authentication | D-005 approved: OpenID Connect with a server-side session |
-| Data stores | D-004 and D-013 establish provider neutrality. PostgreSQL is the first provider and store engine ([ADR-013](annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database)). Its adapters are not yet built or qualified |
+| Data stores | D-004 and D-013 establish provider neutrality. PostgreSQL is the first provider and store engine ([ADR-013](annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database)). The platform-store adapter is built and passes the store conformance suite. The business-data adapter is not yet built. Neither is qualified until Gate C |
 | Technology | [ADR-012](annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code) selects Java 25, Quarkus and Unify's UI stack for D-001 and D-008. Transport, topology and dataset encoding remain open under D-002, D-003 and D-007 |
 | Next gate | Gate C reviews the D1 production foundation. It requires the remaining architecture decisions, qualified PostgreSQL adapters, versioned contracts and a reproducible build. |
 
@@ -164,7 +164,7 @@ by gate evidence rather than percentage-complete estimates.
 |---:|---|---|---|
 | 0 | Establish the reference baseline | Checksummed snapshot, component/dependency references, canonical-source ADR, named owners | Gate A |
 | 1 | Decide behavior and first-application scope | Resolved defects and ambiguities, confirmed reference application, authored catalogue, characterization fixtures | Gate B |
-| 2 | Approve architecture and create foundation | Technology ADRs, production modules, PostgreSQL adapters, contract v1, CI, integration environment | Gate C |
+| 2 | Approve architecture and create foundation | Technology ADRs, production modules, PostgreSQL adapters, contract v1, integration environment | Gate C |
 | 3 | Prove the vertical slice | Published metadata, authenticated browser workflow, first provider/store adapters, secure query/change path, recovery evidence | Gate D |
 | 4 | Complete platform capabilities | Remaining screen families, authoring, security, jobs, reports, selected providers, second store engine | Gate E |
 | 5 | Release and operate | Production deployment, penetration test, accessibility evidence, restore exercise, runbooks, monitoring, support handover | Gate F |
@@ -296,7 +296,7 @@ overdue pending owner review.
 | R-008 | Caches leak data or serve stale results | Open | Migration technical lead | 2026-12-23 | Scoped keys, authorization recheck, durable invalidation, isolation tests |
 | R-009 | Framework is selected without accessibility/performance evidence | Open | UI/workflow owner | 2026-12-23 | ADR-012 selected the framework before this evidence existed. Check the shared controls in D1. Screen-reader speech and performance on the production screens are required by Gate D |
 | R-011 | Unrealistic test data creates false confidence | Open | Test/quality owner | 2026-12-23 | Versioned synthetic data at section 44 profiles |
-| R-012 | Toolchain creates workstation-specific builds | Open | Operations owner | 2026-12-23 | Pin D-008 toolchain, dependencies, and CI image |
+| R-012 | Toolchain creates workstation-specific builds | Open | Operations owner | 2026-12-23 | Pin D-008 toolchain, dependencies, and build image |
 | R-014 | Historical features enter scope accidentally | Controlled | Product/domain owner | 2026-12-23 | D-019 and D-020 gate inclusion |
 | R-015 | Generic UI behavior is simplified prematurely | Controlled | UI/workflow owner | 2026-12-23 | Map replacements to FR-CMD-* and FR-CTL-* requirements |
 | R-016 | Access to the reference source is lost | Open | Legacy technical owner | 2026-12-21 | Maintain the checksum baseline and a controlled archival copy |
@@ -347,13 +347,15 @@ safe default permits deferral only where Gate C explicitly allows it.
 | D-024 | Decide promotion between environments and environment scope of application users | Operations, product, and security owners | Before production promotion | Open | Pending |
 | D-025 | Define multiple-match joins, active dataset exports and host setting precedence | Product/domain owner | Gate B | Approved | [ADR-010](annper-architecture-decisions.md#adr-010--phase-1-behavior-decisions) |
 | D-026 | Select the first application, accountable owner and initial screens | Product/domain owner | Gate B | Approved | [ADR-011](annper-architecture-decisions.md#adr-011--operations-hub-scope) |
+| D-027 | Support desktop and laptop displays in the first release, without a compact layout | Product/domain and UI/workflow owners | Before the D1 UI foundation | Approved | [ADR-014](annper-architecture-decisions.md#adr-014--desktop-and-laptop-layout-for-the-first-release) |
 
 ## 8. Immediate actions and blockers
 
 Work proceeds in this order:
 
 1. Build the [D1 production foundation](../IMPLEMENTATION_PLAN.md#first-production-work--d1)
-   under ADR-012 and ADR-013, starting with the Maven and UI project structure.
+   under ADR-012 and ADR-013. The project structure, the web server and worker,
+   and the platform database are built. Continue with the business database.
 2. Qualify the PostgreSQL platform-store and application-provider adapters
    independently in the production modules.
 3. Settle D-010 before designing the Operations Hub database.
@@ -493,3 +495,4 @@ decision status and delivery deadline remain canonical in section 7.
 | ADR-011 | D-026 first application and D-019/D-021 slice boundaries | Approved for Operations Hub |
 | ADR-012 | D-001 and D-008 production technology and start of production code | Approved |
 | ADR-013 | D-004 and D-013 first database | Approved; qualification pending |
+| ADR-014 | D-027 desktop and laptop layout for the first release | Approved |
