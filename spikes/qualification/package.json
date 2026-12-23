@@ -1,0 +1,37 @@
+{
+  "name": "annper-qualification",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "22.22.2", "npm": "10.9.4" },
+  "scripts": {
+    "generate": "node generate.mjs",
+    "check": "tsc --noEmit && eslint ui --max-warnings 0",
+    "test": "vitest run --coverage",
+    "qualify": "node --version && npm --version && npm ls --depth=0 && node --test wire.test.mjs && npm run generate && npm run check && npm test && vite build"
+  },
+  "dependencies": {
+    "@ant-design/icons": "5.6.1",
+    "antd": "5.26.5",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@testing-library/dom": "10.4.1",
+    "@testing-library/react": "16.3.0",
+    "@types/node": "22.10.2",
+    "@types/react": "18.3.23",
+    "@types/react-dom": "18.3.7",
+    "@typescript-eslint/eslint-plugin": "8.61.0",
+    "@typescript-eslint/parser": "8.61.0",
+    "@vitest/coverage-v8": "3.2.7",
+    "axe-core": "4.12.1",
+    "eslint": "10.9.0",
+    "jsdom": "26.1.0",
+    "openapi-typescript": "7.9.1",
+    "typescript": "5.7.2",
+    "vite": "6.4.3",
+    "vitest": "3.2.7"
+  }
+}
