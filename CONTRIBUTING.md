@@ -9,6 +9,21 @@ in `docs/generated/`. Maintain the four working documents and keep superseded
 guides in `docs/archive/YYYY-MM-DD/`. Keep each review and its evidence together under
 `docs/reviews/YYYY-MM-DD-topic/`.
 
+Put production Java code in the module under `server/` that owns it, and production
+UI code in `ui/`. The [implementation plan](docs/IMPLEMENTATION_PLAN.md#2-java-core-and-processing)
+lists what each package may use. Add business areas as packages in `server/core`
+and integrations as packages in `server/adapters`. When adding a boundary or
+changing a dependency rule, update the plan and
+[ModuleRules.java](server/host/src/test/java/dev/mars/annper/architecture/ModuleRules.java)
+together. The UI rules are in [boundaries.mjs](ui/scripts/boundaries.mjs).
+
+Change the platform database only by adding a
+[migration](server/adapters/src/main/resources/db/platform/) and its
+[undo script](server/adapters/src/main/resources/db/platform-undo/).
+Do not edit a migration that a deployed database has already run. Put a test that
+every database engine must pass in the
+[store conformance suite](server/adapters/src/test/java/dev/mars/annper/adapter/store/conformance/).
+
 Use `scripts/documentation/` for generation and validation. Reference contracts
 live in `tests/contracts/`, shared fixtures in `tests/fixtures/` and browser
 journeys in `tests/browser/`. Keep experiment-specific code and tests together
@@ -72,7 +87,7 @@ checks the fixture without rewriting it.
   the legacy tree is reachable.
 - For each changed feature, update the functional specification and the
   relevant system design sections in the same review. Describe the normal
-  path, keyboard and compact layouts where applicable, failure and recovery.
+  path, keyboard use and 200% zoom where applicable, failure and recovery.
   Link findings to the affected IDs, test journeys and observed results.
   Record pending decisions separately from completed prototype checks.
 - Requirement/test/evidence status is updated.
