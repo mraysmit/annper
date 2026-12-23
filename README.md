@@ -21,6 +21,8 @@ and phase exit criteria have approved evidence.
 | [docs/reviews/](docs/reviews/) | Dated findings, verification records and screenshots |
 | [baseline/](baseline/README.md) | Legacy source inventory and checksums |
 | [prototype/](prototype/) | Offline Workspace and Studio reference pages and sample data |
+| [server/](server/) | Java business logic, database adapters, shared startup, web server with API, background worker and tests |
+| [ui/](ui/) | Production Workspace and Studio, with their shared client and controls |
 | [spikes/modularity/](spikes/modularity/README.md) | Isolated experiment with its own build and tests |
 | [scripts/documentation/](scripts/documentation/) | Document generation and validation |
 | [tests/contracts/](tests/contracts/), [tests/fixtures/](tests/fixtures/) and [tests/browser/](tests/browser/) | Reference tests, shared fixtures and the browser runner that also drives the demo |
@@ -33,6 +35,82 @@ for the three layers, their responsibilities and the delivery sequence.
 The [first slice backlog](docs/IMPLEMENTATION_PLAN.md#operations-hub-backlog)
 details the proposed Order register and Customer records implementation
 and its acceptance cases.
+
+### Maven layout
+
+Open the [root POM](pom.xml) in your IDE. It builds six modules together.
+
+| Module | Contents |
+|---|---|
+| [core](server/core/) | Business rules and interfaces, grouped by Java package |
+| [adapters](server/adapters/) | Database implementations, migrations and shared store tests |
+| [startup](server/startup/) | Configuration and database wiring shared by both programs |
+| [worker](server/worker/) | Background process |
+| [ui](ui/) | Workspace and Studio assets |
+| [host](server/host/) | Web server, REST API, architecture checks and acceptance tests |
+
+The host depends on the worker only for tests. Maven runs the package dependency
+checks during `test`. During `verify`, Failsafe tests both packaged programs.
+The qualification experiment under `spikes/` has its own independent build.
+
+### Build and run
+
+You need JDK 25, with `JAVA_HOME` set to it, Maven 3.9 and Docker. The tests start
+their own PostgreSQL 19 servers in Docker and remove them afterwards. The build
+downloads Node, the UI packages and the PostgreSQL image, so the first run needs a
+network connection. Run these commands from the repository root.
+
+```powershell
+mvn -T 1C clean verify                                       # build and check everything
+mvn -pl server/core -am test                                # run core tests without Docker or Node
+mvn -T 1C verify "-Dskip.npm" "-Dskip.installnodenpm"        # check the Java modules without rebuilding the UI
+mvn -pl ui -am verify                                        # check and bundle the UI only
+```
+
+Both programs need a PostgreSQL 19 database for the platform's own data. Choose a
+password, then make these settings in each terminal you use.
+
+```powershell
+$env:ANNPER_STORE_ENGINE = "postgresql"                      # the only supported engine so far
+$env:ANNPER_STORE_URL = "jdbc:postgresql://localhost:5433/annper"
+$env:ANNPER_STORE_USERNAME = "annper"
+$env:ANNPER_STORE_PASSWORD = "<your password>"
+```
+
+This starts a database for local use. Its data stays until you remove the container
+with `docker rm --force --volumes annper-platform`.
+
+```powershell
+docker run --detach --name annper-platform --publish 127.0.0.1:5433:5432 `
+  --env POSTGRES_USER=$env:ANNPER_STORE_USERNAME --env POSTGRES_PASSWORD=$env:ANNPER_STORE_PASSWORD postgres:19-alpine
+```
+
+Start each program in its own terminal. Each one creates or updates the tables when
+it starts. It stops with a message if a setting is missing or wrong, or if it cannot
+reach the database.
+
+```powershell
+java -jar server/host/target/quarkus-app/quarkus-run.jar     # start the web server
+java -jar server/worker/target/quarkus-app/quarkus-run.jar   # start the background worker
+```
+
+You can also supply a setting as a Java option, such as
+`-Dannper.store.engine=postgresql`, or in `config/application.properties` below the
+folder you start the program from. A Java option wins over an environment variable,
+which wins over the file. Do not commit a file that holds a password.
+
+The web server listens on this computer only. Open `http://localhost:8080/workspace/`
+or `http://localhost:8080/studio/`. Both pages show only their name until the
+[UI foundation](docs/IMPLEMENTATION_PLAN.md#first-production-work--d1) is built.
+The health checks are at `/api/v1/health/live`, `/api/v1/health/ready`, which
+includes the database, and `/api/v1/health/well`, which shows whether a worker is
+running. Each response has an `X-Correlation-ID` header, and the log lines for that request
+carry the same ID.
+
+Back up the platform database with `pg_dump` before you install a new version. Each
+[migration](server/adapters/src/main/resources/db/platform/) has an
+[undo script](server/adapters/src/main/resources/db/platform-undo/)
+that says how to run it.
 
 The [UI modularity design](docs/TECHNICAL_DESIGN.md#component-boundaries) defines what
 Workspace and Studio components may do. The [delivery tasks](docs/IMPLEMENTATION_PLAN.md#ui-acceptance-register)
@@ -201,26 +279,28 @@ switching and takeover separately from the 35 chapters.
 
 ## Current status
 
-- Functional specification: Controlled working baseline 0.25; framework and
+- Functional specification: Controlled working baseline 0.27; framework and
   metadata-schema scope defined; applications are authored
-- Modern web system design: Controlled working baseline 0.24; complete,
+- Modern web system design: Controlled working baseline 0.26; complete,
   technology-neutral logical design
-- Migration master: Controlled working baseline 0.30
-- Architecture decision records: Controlled working baseline 0.8
-- Document control: Controlled working baseline 0.27
+- Migration master: Controlled working baseline 0.35
+- Architecture decision records: Controlled working baseline 0.10
+- Document control: Controlled working baseline 0.33
 - Gate A passed on 21 December 2026 after [all 300 reference files matched](docs/IMPLEMENTATION_PLAN.md#a1-reference-verification)
   and the legacy technical owner approved [ADR-009](docs/controlled/annper-architecture-decisions.md#adr-009--canonical-reference-source-by-component).
 - [Gate B](docs/controlled/annper-migration-master.md#gate-b--behavior-decided) passed on 21 December 2026 with approval of the [Operations Hub catalogue, scenarios and fixtures](docs/IMPLEMENTATION_PLAN.md#b3-acceptance-catalogue).
-- Phase 2 is active. Production code starts with the [D1 foundation](docs/IMPLEMENTATION_PLAN.md#first-production-work--d1). None exists yet.
+- Phase 2 is active. The [D1 foundation](docs/IMPLEMENTATION_PLAN.md#first-production-work--d1) has its project structure, web server, worker and platform database. It has no business features or business data yet.
 - Gate C is open. It reviews D1 before the later packages start.
-- The hosted Windows workflow builds and tests the order validation program. Its prototype browser journeys fail or time out there, so the later steps for the modularity experiment have not run.
 - Behavior decisions: all 38 defect dispositions, the browser-behavior
   decisions (D-017), and specialist scope (D-020, out of scope) are
   approved; see `docs/controlled/annper-architecture-decisions.md`
 - Technology: Java 25 and Quarkus, with React and Unify's UI stack and design
   (D-001, D-008), approved in [ADR-012](docs/controlled/annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code)
+- Displays: desktop and laptop in the first release (D-027), approved in
+  [ADR-014](docs/controlled/annper-architecture-decisions.md#adr-014--desktop-and-laptop-layout-for-the-first-release)
 - Sign-in: OpenID Connect with a server-side session (D-005)
 - Data stores: engine-agnostic and configurable (D-013, D-004). PostgreSQL is
-  first under [ADR-013](docs/controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database) and is not yet qualified
+  first under [ADR-013](docs/controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database). Its platform-store adapter
+  is built and is not yet qualified
 - Transport, deployment topology, dataset encoding and infrastructure: open
   (D-002, D-003, D-007, D-014)
