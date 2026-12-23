@@ -104,7 +104,7 @@ decision is approved by this run.
 | Owner | Next action for proposed review on 24 December 2026 |
 |---|---|
 | UI/workflow and test owners · R-009 | Add the grid, form and accessible lookups. Observe actual screen-reader speech and performance. Only Chrome was exercised. |
-| Operations and technical leads · R-012 | Verify the [Windows workflow](../../../.github/workflows/modularity.yml) on a pinned image. The hosted job has not run here. Its Windows image, Java patch and Chrome can change. Review npm warnings for transitive glob 10.5.0 and whatwg-encoding 3.1.1. |
+| Operations and technical leads · R-012 | Verify the build on a pinned image. The Windows, Java patch and Chrome versions can change. Review npm warnings for transitive glob 10.5.0 and whatwg-encoding 3.1.1. |
 | Security and database owners | Qualify identity, grants and authorized caption publication. Resolve D-010 before physical design. Prove real provider, platform-store and restart recovery behavior. |
 | Migration lead and reference owners | Revisit R-001, R-002, R-006, R-016 and R-019 with their owners. Live legacy source verification was skipped because the reference root was unavailable. No baseline was regenerated. |
 
