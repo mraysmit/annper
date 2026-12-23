@@ -1,6 +1,6 @@
 # annper Modern Web System Design
 
-**Version:** 0.24\
+**Version:** 0.26\
 **Date:** 2026-12-23\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
@@ -34,6 +34,7 @@
 | 0.22 | 2026-12-21 | Applied D-025 to join compilation and execution, authorized export selection and host configuration. |
 | 0.23 | 2026-12-21 | Applied the Operations Hub write and adapter boundaries in ADR-011. |
 | 0.24 | 2026-12-23 | Recorded the technology and first database approved in ADR-012 and ADR-013 in sections 11.6, 32 and 34. Placed the production foundation before the section 35 review. |
+| 0.25 | 2026-12-23 | Applied D-027 to sections 7.1, 8.5 and 11.4. Removed the compact grid layout and the navigation drawer from the first release. |
 
 ## 1. Purpose and authority
 
@@ -295,9 +296,11 @@ The authenticated page shall contain:
 8. a nonvisual route/state layer so URLs can restore permitted application,
    screen, tab, subkey, and safe criteria state.
 
-On narrow viewports, navigation becomes a modal drawer and details reflow below
-or into a full-screen dialog. No required function may depend on hover, precise
-mouse movement, or desktop window coordinates.
+The first release supports desktop and laptop displays
+([ADR-014](annper-architecture-decisions.md#adr-014--desktop-and-laptop-layout-for-the-first-release)).
+In a small window or at high zoom, regions stack or scroll so that every
+function stays reachable, in the same way as Unify. No required function may
+depend on hover, precise mouse movement, or desktop window coordinates.
 
 ### 7.2 Application selection
 
@@ -626,23 +629,21 @@ The legacy form honored explicit top/left positions converted from twips
 (FR-ELEM-002, FR-FIELD-002). Decision D-017 replaced that with responsive
 layout: an author sets the order of each element and the group or region it
 belongs to, and the renderer places it. No coordinate is authored, stored, or
-honored. The layout must satisfy NFR-UI-001, including zoom and narrow-view
-access, and provides:
+honored. The layout must satisfy NFR-UI-001, including 200% zoom, and
+provides:
 
 - explicit label/control association;
 - minimum/maximum widths and documented overflow;
 - deterministic order across viewport sizes;
-- one-column reflow at narrow widths;
+- one-column reflow when zoom or a small window leaves too little width;
 - sticky or frozen behavior only where it leaves required content reachable;
 - resizable regions with keyboard alternatives;
 - user preferences bounded by metadata and accessibility rules; and
 - print-specific layout separate from interactive layout.
 
-**Compact grids (functional specification section 33.1).** Workspace collapses
-summary cards into a row-count disclosure and puts secondary authorized
-commands under More at heights up to 650 CSS pixels or widths up to 760.
-The table retains all permitted columns and keeps the record key visible
-during horizontal scroll. Skip to rows appears on keyboard focus before
+**Grids (functional specification section 33.1).** The table
+retains all permitted columns and keeps the record key visible during
+horizontal scroll. Skip to rows appears on keyboard focus before
 column controls when results exist. It targets the first row selector.
 Selection and sorting remain reachable in the ordinary tab order.
 
@@ -958,18 +959,16 @@ Audit author, reviewer, digest, diagnostics, and publication identity without
 logging secrets. D-005 and D-015 select the authority/approval mechanisms, not
 exceptions to these boundaries.
 
-**Compact Studio authoring.** Keep application, selected version and
+**Studio authoring in smaller windows.** Keep application, selected version and
 draft or immutable status visible alongside a labelled Publish command.
 At widths up to 1100 CSS pixels, offer List, Preview and Edit with the
 selected screen name. Selecting a screen, field or command opens the
 appropriate inspector section. Focus the editable property when available
 and return to the selected item on List. Retain the wide three-pane view.
 
-At widths up to 760 CSS pixels, opening navigation focuses the current page
-in a modal drawer. Keep the rest of the page inert and cycle Tab and
-Shift+Tab inside the drawer. Allow the destination list to scroll. Escape,
-Close and backdrop dismissal restore the opener. Choosing a destination
-focuses its heading. Restore normal navigation on widening the window.
+Navigation follows Unify, which narrows it to a strip of icons in smaller
+windows. Keep the accessible name of every destination and let the list scroll
+when it does not fit. Choosing a destination focuses its heading.
 
 ### 11.5 Metadata compatibility range
 
@@ -2474,6 +2473,7 @@ assumption.
 | Metadata authoring scope | D-015 (adopted: governed web authoring in the first release, section 11.4) | Approval model and ownership |
 | Offline behavior | D-016 (default adopted: online-only, section 7.6) | Any offline editing requires an ADR with explicit encrypted storage, conflict, expiry, and support design |
 | Desktop-bound behavior and legacy control scope | D-017 (approved; ADR-002) | Every functional specification section 32.1 row approved as section 7.7 states, including Detach and Reattach and responsive layout; legacy control scope rows FR-CTL-API-005 and FR-CTL-USE-005..007 and navigation depth FR-NAV-008 decided (section 9) |
+| Display scope | D-027 (decided: desktop and laptop displays in the first release; ADR-014) | NFR-UI-001 at every client-display profile, including 200% scaling. A compact layout for a later release needs a new decision for the whole suite |
 | Format token model | D-018 | Technology-neutral display and output format tokens and their mapping from the legacy VBA-format semantics (FR-ELEM-008) |
 | First application | D-026 approved in ADR-011 | Operations Hub with Order register and Customer records. Risk & Controls is a test fixture only |
 | Extension contract scope | D-019 | No legacy helpers in the first slice. Later registrations or retirements require a platform decision under section 20.1 and specification §24 |
@@ -2507,7 +2507,7 @@ Implementation may begin with a vertical slice when:
    versioned;
 5. security and operations boundaries are approved, and the Phase 3 slice plan
    assigns threat-model work and accessibility acceptance cases;
-6. the Phase 2 foundation, CI, test environment, and first-provider fixtures
+6. the Phase 2 foundation, test environment, and first-provider fixtures
    with a least-privilege identity exist; slice deployment, monitoring, and
    rollback evidence is delivered in Phase 3, and production backup and
    operational readiness are completed before the Phase 5 release gate;
