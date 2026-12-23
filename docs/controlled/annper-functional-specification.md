@@ -1,7 +1,7 @@
 # annper Functional Specification
 
-**Version:** 0.25\
-**Date:** 2026-12-21\
+**Version:** 0.27\
+**Date:** 2026-12-23\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Observable behavior, functional scope, compatibility, non-functional requirements, and legacy defects
@@ -31,6 +31,7 @@
 | 0.23 | 2026-12-21 | Applied D-025 to join cardinality, detail exports and host setting precedence. Completed the B1 acceptance definitions in §33.2. |
 | 0.24 | 2026-12-21 | Recorded Operations Hub ownership, first-slice scope and single-target writes under ADR-011. |
 | 0.25 | 2026-12-21 | Recorded B3 approval of the Operations Hub catalogue, 14 acceptance scenarios and versioned fixtures in §34.2. |
+| 0.26 | 2026-12-23 | Applied D-027 to the display cases in §33.1. The first release supports desktop and laptop displays and has no compact layout. |
 
 ## 1. Document purpose
 
@@ -1569,11 +1570,13 @@ dispositions. System design sections 8, 11 and 22 define the interactions.
   return from it and skip from grid controls to the first selectable row.
   Collapsing criteria leaves applied filters identifiable and removable.
   Clearing a zero-match view restores accessible rows and preserves saved filters.
-- **FR-ACC-019, NFR-ACC-001 and NFR-UI-001.** At short heights, verify
-  access to order rows, summary and secondary commands. Check row identity
-  during horizontal scrolling. In Studio, keyboard focus stays inside an open
-  navigation drawer. Selecting a page focuses its heading. Selecting a screen
-  in compact mode reveals its properties and provides a return to the list.
+- **FR-ACC-019, NFR-ACC-001 and NFR-UI-001.** The first release supports
+  desktop and laptop displays ([ADR-014](annper-architecture-decisions.md#adr-014--desktop-and-laptop-layout-for-the-first-release)).
+  At every client-display profile in section 44, including 200% scaling, verify
+  access to order rows, summary and all commands. Stacking and scrolling are
+  allowed. Check row identity during horizontal scrolling. In Studio, selecting
+  a page focuses its heading. Where Studio shows one pane at a time, selecting
+  a screen reveals its properties and provides a return to the list.
   Application, version, editing mode and the publication action remain readable.
 - **FR-INV-008 and FR-ACC-019.** Repeat validation must preserve applicable
   reviews of the identical candidate. A change in review inputs or eligibility
@@ -2134,7 +2137,7 @@ until a recorded decision changes them.
 | NFR-UI-001 | Scaling/layout | No clipped required content, overlapping controls, unreachable command, or unusable dialog at any client-display profile; reflow/scrolling is allowed where documented | Screenshot and interaction matrix |
 | NFR-I18N-001 | Text and locale | Unicode round trips without loss; dates, times, numbers, and currency use an explicitly selected locale/time zone; invariant protocol values do not depend on workstation locale | Cross-locale contract/UI tests |
 | NFR-COMP-001 | Compatibility (NOT APPLICABLE) | Not applicable: no legacy consumer or adapter exists; the row is retained for identifier stability. Contract versioning is governed by NFR-BUILD-001 and design section 13.1 | None |
-| NFR-BUILD-001 | Reproducibility | A clean checkout on the pinned build image restores, builds, tests, and packages without machine-specific paths or pre-registered development components | CI clean-build job |
+| NFR-BUILD-001 | Reproducibility | A clean checkout on the pinned build image restores, builds, tests, and packages without machine-specific paths or pre-registered development components | Clean-build test |
 
 ### 44.3 Calibration
 
