@@ -9,5 +9,16 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: { input: ['workspace/index.html', 'studio/index.html'] },
   },
-  test: { environment: 'jsdom' },
+  test: {
+    environment: 'jsdom',
+    coverage: {
+      provider: 'v8',
+      reportsDirectory: 'target/coverage',
+      include: ['client/**/*.ts', '{workspace,studio}/state/**/*.ts'],
+      thresholds: {
+        'client/**': { branches: 80 },
+        '{workspace,studio}/state/**': { branches: 80 },
+      },
+    },
+  },
 })

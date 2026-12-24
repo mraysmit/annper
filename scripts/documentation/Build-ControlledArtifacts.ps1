@@ -227,6 +227,26 @@ foreach ($line in Get-Content -LiteralPath $DesignPath) {
     }
 }
 
+# Link observations to the dated review. A D1 check does not pass a later gate.
+$foundation = @{
+    'NFR-BUILD-001' = 'Repeat builds and identical deployment checked'
+    'NFR-OBS-001'   = 'HTTP and job correlation checked. Provider telemetry pending'
+    'NFR-SEC-003'   = 'Secret scan clear for checked inputs. Seven UI dependency findings open'
+    'WDES-005'      = 'Scalar and PostgreSQL fixture round trips passed. Application mappings pending'
+    'WDES-011'      = '11 PostgreSQL provider tests passed. Application and external adapter coverage pending'
+    'WDES-012'      = 'HTTP and job identifiers checked. Full operation lineage pending'
+    'WDES-013'      = 'Shell keyboard, zoom and automated checks passed. Workflow and speech review pending'
+    'WDES-018'      = 'Reproducibility, health and compatible rollback passed. Findings and production promotion open'
+    'WDES-020'      = 'Lost commit reply and receipt recovery passed. Authorized status and client recovery pending'
+    'WDES-025'      = '29 PostgreSQL store tests passed. Qualification review and second engine pending'
+}
+foreach ($id in $foundation.Keys) {
+    $row = @($rows | Where-Object Id -eq $id)
+    if ($row.Count -ne 1) { throw "D1 evidence must refer to one controlled requirement: $id" }
+    $row[0].Runtime = "[D1 review](../reviews/2026-12-24-gate-c/index.md) · " + $foundation[$id]
+    $row[0].Status = 'Foundation evidence recorded. Acceptance pending'
+}
+
 # ---------------------------------------------------------- write matrix
 $counts = 'FR','NFR','DEF','WDES' | ForEach-Object { '{0}: {1}' -f $_, @($rows | Where-Object Id -like "$_-*").Count }
 $traceBlock = @(

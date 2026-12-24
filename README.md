@@ -38,7 +38,8 @@ See [Contributing](CONTRIBUTING.md) for change and verification procedures.
 ## Production implementation
 
 The [D1 foundation](docs/IMPLEMENTATION_PLAN.md#first-production-work--d1)
-includes the web server, background worker and PostgreSQL platform store.
+includes the web server, background worker, PostgreSQL platform store,
+the first business data adapter, the versioned API and both UI shells.
 The [Operations Hub backlog](docs/IMPLEMENTATION_PLAN.md#operations-hub-backlog)
 covers the planned Order register and Customer records workflows.
 
@@ -61,7 +62,9 @@ The qualification experiment under `spikes/` has its own independent build.
 
 ### Build and run
 
-You need JDK 25, with `JAVA_HOME` set to it, Maven 3.9 and Docker. The tests start
+You need JDK 25, with `JAVA_HOME` set to it, Maven 3.9, Docker and Google Chrome.
+Set `ANNPER_BROWSER` to the path of the Chrome executable if it is installed
+outside the usual location. The tests use a temporary browser profile and start
 their own PostgreSQL 19 servers in Docker and remove them afterwards. The build
 downloads Node, the UI packages and the PostgreSQL image, so the first run needs a
 network connection. Run these commands from the repository root.
@@ -69,6 +72,7 @@ network connection. Run these commands from the repository root.
 ```powershell
 mvn -T 1C clean verify                                       # build and check everything
 mvn -pl server/core -am test                                # run core tests without Docker or Node
+mvn -pl server/adapters -am test                            # test both PostgreSQL adapters in Docker
 mvn -T 1C verify "-Dskip.npm" "-Dskip.installnodenpm"        # check the Java modules without rebuilding the UI
 mvn -pl ui -am verify                                        # check and bundle the UI only
 ```
@@ -106,8 +110,17 @@ folder you start the program from. A Java option wins over an environment variab
 which wins over the file. Do not commit a file that holds a password.
 
 The web server listens on this computer only. Open `http://localhost:8080/workspace/`
-or `http://localhost:8080/studio/`. Both pages show only their name until the
-[UI foundation](docs/IMPLEMENTATION_PLAN.md#first-production-work--d1) is built.
+or `http://localhost:8080/studio/`. Each shell opens on an empty Applications
+page. Press **Ctrl+K** to find the page or open help. **Escape** closes the
+window and returns focus to the previous control. The shells contain no
+sample accounts or business data.
+
+The [browser checks](server/host/src/test/java/dev/mars/annper/acceptance/ShellChecks.java)
+use Playwright and axe-core against the packaged host. Look in
+`server/host/target/shells/` for screenshots at normal and 200% zoom.
+The [theme test](ui/tests/theme.test.ts) also compares the palette, font and
+focus ring directly with Unify when the sibling checkout is available.
+
 The health checks are at `/api/v1/health/live`, `/api/v1/health/ready`, which
 includes the database, and `/api/v1/health/well`, which shows whether a worker is
 running. Each response has an `X-Correlation-ID` header, and the log lines for that request
@@ -118,20 +131,89 @@ Back up the platform database with `pg_dump` before you install a new version. E
 [undo script](server/adapters/src/main/resources/db/platform-undo/)
 that says how to run it.
 
+The business provider uses a separate database and credentials. Its
+[receipt migration](server/adapters/src/main/resources/db/business/V1__provider_receipts.sql)
+belongs only in the business database. The host and worker currently migrate
+only the platform store. The [provider tests](server/adapters/src/test/java/dev/mars/annper/adapter/provider/postgres/PostgresProviderTest.java)
+create their own disposable tables while the Operations Hub schema remains open.
+
+### Rehearse deployment and rollback
+
+Run the [release check](scripts/release/Test-Release.ps1) in PowerShell 7.4 or
+later on Windows with Maven 3.9.11, JDK 25, Git, tar and Docker Compose v2
+or newer. Use Linux containers and a clone that contains commit `8b60999`.
+The release check pins Chrome 159.0.8154.112. Set `ANNPER_BROWSER` to that
+test executable if your normal browser has a different version.
+
+```powershell
+./scripts/release/Test-Release.ps1
+```
+
+The script copies the root POM, `server/` and `ui/` into a new directory. It
+includes uncommitted source files listed by Git. Check `git status` before
+running it. It never checks out a different revision in your working tree.
+It packages the candidate and the pre-API revision in a digest-pinned Maven
+image and checks that a second clean build of the candidate produces
+identical files. The Windows runner runs the full Maven suite, including the browser
+and PostgreSQL tests, against the candidate packages from that image.
+
+The [Compose environment](scripts/release/compose.yaml) has two PostgreSQL
+servers with different credentials. Only the HTTP port is published, on
+loopback. The host and worker can reach the platform store. A separate
+installer runs the candidate's business migrations using Flyway. No
+business credentials go to the host or worker at this stage.
+
+The rehearsal starts the old programs, switches to the candidate and
+restores the old programs against the same databases. It checks hashes,
+both UI pages, the API version, health, fresh worker registrations and
+preservation of a pending operation and its receipt. It leaves the schemas
+in place during rollback. The temporary services and volumes are removed
+at the end.
+
+Look in the printed `artifacts/d1-…/` directory for source archives,
+the previous and candidate distributions, checksums, logs, test reports
+under `source/` and a deployment record in JSON Lines format. Keep this
+directory private. To repeat the deployment with the same verified files,
+replace the path below with the printed directory.
+
+```powershell
+./scripts/release/Test-Deployment.ps1 -Run 'artifacts/d1-<run>'
+```
+
+### API contract
+
+With the web host running, request the [OpenAPI 3.1 document](server/host/src/main/openapi/openapi.json)
+as JSON. The validation endpoint checks wire types without reading or saving business data.
+
+```powershell
+$api = 'http://localhost:8080/api/v1'
+Invoke-RestMethod "$api/openapi" -Headers @{Accept='application/json'}
+Invoke-RestMethod "$api/values/validate" -Method Post -ContentType 'application/json' -Body '{"decimal":"1250.5000","integer":"9007199254740993","date":"2024-02-29","flag":false,"text":null}'
+```
+
+Send exact decimals and signed 64-bit integers as strings. Use calendar dates
+in `YYYY-MM-DD` format and UTC timestamps ending in `Z`. The response preserves
+explicit nulls and omitted properties. Validation errors use `application/problem+json`
+and include the same correlation ID as the response header.
+
+The [shared client](ui/client/index.ts) uses types generated during the UI build.
+Run `mvn -T 1C clean verify` to compare the live API, build output and client
+baseline. See [contract changes](CONTRIBUTING.md#api-contract-changes) for the review process.
+
 ## Current status
 
 - Functional specification: Controlled working baseline 0.27; framework and
   metadata-schema scope defined; applications are authored
-- Modern web system design: Controlled working baseline 0.26; complete,
+- Modern web system design: Controlled working baseline 0.27; complete,
   technology-neutral logical design
-- Migration master: Controlled working baseline 0.35
-- Architecture decision records: Controlled working baseline 0.10
-- Document control: Controlled working baseline 0.33
+- Migration master: Controlled working baseline 0.40
+- Architecture decision records: Controlled working baseline 0.11
+- Document control: Controlled working baseline 0.38
 - Gate A passed on 21 December 2026 after [all 300 reference files matched](docs/IMPLEMENTATION_PLAN.md#a1-reference-verification)
   and the legacy technical owner approved [ADR-009](docs/controlled/annper-architecture-decisions.md#adr-009--canonical-reference-source-by-component).
 - [Gate B](docs/controlled/annper-migration-master.md#gate-b--behavior-decided) passed on 21 December 2026 with approval of the [Operations Hub catalogue, scenarios and fixtures](docs/IMPLEMENTATION_PLAN.md#b3-acceptance-catalogue).
-- Phase 2 is active. The [D1 foundation](docs/IMPLEMENTATION_PLAN.md#first-production-work--d1) has its project structure, web server, worker and platform database. It has no business features or business data yet.
-- Gate C is open. It reviews D1 before the later packages start.
+- Phase 2 is active. [D1 steps 1–7](docs/IMPLEMENTATION_PLAN.md#first-production-work--d1) passed their foundation checks. No business features are exposed yet.
+- [Gate C remains open](docs/reviews/2026-12-24-gate-c/index.md). Resolve the dependency findings, qualification, catalogue and contract gaps and collect owner acceptance before D2 and D3.
 - Behavior decisions: all 38 defect dispositions, the browser-behavior
   decisions (D-017), and specialist scope (D-020, out of scope) are
   approved; see `docs/controlled/annper-architecture-decisions.md`
@@ -141,10 +223,9 @@ that says how to run it.
   [ADR-014](docs/controlled/annper-architecture-decisions.md#adr-014--desktop-and-laptop-layout-for-the-first-release)
 - Sign-in: OpenID Connect with a server-side session (D-005)
 - Data stores: engine-agnostic and configurable (D-013, D-004). PostgreSQL is
-  first under [ADR-013](docs/controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database). Its platform-store adapter
-  is built and is not yet qualified
-- Transport, deployment topology, dataset encoding and infrastructure: open
-  (D-002, D-003, D-007, D-014)
+  first under [ADR-013](docs/controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database). Both adapters await qualification.
+- [First-slice decisions](docs/controlled/annper-architecture-decisions.md#adr-015--service-transport) approved on 24 December 2026 include same-origin HTTPS with polling, typed JSON, separate host and worker, isolated databases, PostgreSQL jobs, approval per changed area and online-only operation.
+
 
 ## Controlled document set
 
@@ -210,6 +291,8 @@ evidence for the applicable requirements and [delivery gates](docs/controlled/an
 
 | Review | Evidence and scope |
 |---|---|
+| [24 December · Gate C review](docs/reviews/2026-12-24-gate-c/index.md) | Architecture decisions, PostgreSQL scope, dependency findings and all eight readiness criteria. |
+| [24 December · Deployment and rollback](docs/reviews/2026-12-24-deployment/index.md) | Repeat-build hashes, PostgreSQL isolation, health checks and software rollback. |
 | [23 December · Order validation](docs/reviews/2026-12-23-qualification/index.md) | Java and browser trial using synthetic data. Gate C remains open. |
 | [20 December · UI modularity](docs/reviews/2026-12-20-modularity/index.md) | [Baseline](docs/reviews/2026-12-20-modularity/baseline.md), [test entry points](docs/reviews/2026-12-20-modularity/test-bridge.md) and [experiment results](docs/reviews/2026-12-20-modularity/spike.md). Follow the [UI acceptance register](docs/IMPLEMENTATION_PLAN.md#ui-acceptance-register) for production work. |
 | [19 December · Usability](docs/reviews/2026-12-19-usability/index.html) | Prototype findings, [accessibility walkthrough](docs/reviews/2026-12-19-usability/index.html#assistive) and [regression coverage](docs/TECHNICAL_DESIGN.md#12-usability-remediation--19-december-2026). |

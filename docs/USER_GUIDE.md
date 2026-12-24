@@ -1,6 +1,6 @@
 # annper user guide
 
-**Version 1.0 · Prototype and deployment guide · Updated 21 December 2026**
+**Version 1.1 · Prototype and deployment guide · Updated 24 December 2026**
 
 The [controlled document register](controlled/annper-document-control.md#3-document-register) governs scope, precedence and approvals. This working document records no new approvals. Use the local prototype to explore Workspace and Studio. The deployment procedures below describe the planned application lifecycle.
 
@@ -96,7 +96,7 @@ control](controlled/annper-document-control.md). Those documents govern if wordi
 | Security administrator | Edits the draft's application roles and application users |
 | Approver | Approves the candidate. An approver cannot approve a draft they edited |
 
-The reference prototype asks for three approvals: Product, Security, and Test. The formal approval model is still an open decision (section 12).
+The reference prototype asks for Product, Security and Test reviews. In the first production slice, each changed area needs an independent approval for the exact candidate. An edit invalidates those approvals. See [the publication review decision](controlled/annper-architecture-decisions.md#adr-019--publication-reviews).
 
 ## 4. Before the first deployment: platform prerequisites
 
@@ -201,7 +201,6 @@ Steps 1 and 2 stop the access. Step 3 makes the configuration say so.
 | Decision | Question | Effect until it is decided |
 |---|---|---|
 | D-024 | How does an application configuration move from one environment to another, for example from test to production? In particular, is the application user list specific to each environment, or does it move with the rest of the configuration? | This guide and the design describe publication within one environment only |
-| D-015 | Which approvals does a publication need, and who may give them? | The reference prototype's three approvals are a candidate, not a rule |
 
 ## 13. Where each rule is defined
 

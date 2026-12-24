@@ -22,6 +22,7 @@ test.each([
   ['studio/pages/Page.tsx', "import { Table } from 'antd'; import { get } from '../../client'; import '../main'"],
   ['workspace/main.tsx', "import { Page } from '../components/Page'"],
   ['client/index.ts', "import { createApi } from '@reduxjs/toolkit/query/react'; fetch('/api/v1/session')"],
+  ['client/index.ts', "import type { paths } from '../target/generated/annper'"],
 ])('accepts allowed code in %s', (file, code) => {
   expect(check(file, code)).toEqual([])
 })
@@ -29,6 +30,8 @@ test.each([
 test.each([
   ['a static import', 'studio/main.tsx', "import { Grid } from '../workspace/Grid'"],
   ['a type import', 'studio/main.tsx', "import type { Grid } from '../workspace/Grid'"],
+  ['generated types outside the client', 'workspace/main.tsx', "import type { paths } from '../target/generated/annper'"],
+  ['other build outputs', 'client/index.ts', "import '../target/generated/unrelated'"],
   ['a re-export', 'studio/main.tsx', "export * from '../workspace/Grid'"],
   ['a dynamic import', 'studio/pages/Page.tsx', "const page = import('../../workspace/Grid')"],
   ['an import from the project root', 'studio/main.tsx', "import '/workspace/Grid'"],

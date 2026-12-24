@@ -15,7 +15,8 @@ final class PlatformDatabase implements AutoCloseable {
 
     private static PlatformDatabase shared;
 
-    private final PostgreSQLContainer server = new PostgreSQLContainer("postgres:19-alpine")
+    private final PostgreSQLContainer server = new PostgreSQLContainer(
+            System.getProperty("annper.test.postgres", "postgres:19-alpine"))
             .withDatabaseName("annper").withUsername("annper").withPassword(PASSWORD);
     private final int port;
 

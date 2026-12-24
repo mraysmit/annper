@@ -1,0 +1,66 @@
+# Only the HTTP host publishes a port. Compose assigns it on loopback.
+x-runtime: &runtime
+  image: ${D1_JAVA:?}
+  platform: linux/amd64
+  user: "10001:10001"
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  working_dir: /release
+  entrypoint: ["java", "-jar", "quarkus-run.jar"]
+
+x-store: &store
+  ANNPER_STORE_ENGINE: postgresql
+  ANNPER_STORE_URL: jdbc:postgresql://platform:5432/platform
+  ANNPER_STORE_USERNAME: platform_app
+  ANNPER_STORE_PASSWORD: ${D1_STORE_PASSWORD:?}
+
+x-postgres: &postgres
+  image: ${D1_POSTGRES:?}
+  platform: linux/amd64
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d $$POSTGRES_DB"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+
+services:
+  platform:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: platform
+      POSTGRES_PASSWORD: ${D1_PLATFORM_ADMIN:?}
+  business:
+    <<: *postgres
+    networks: [business]
+    environment:
+      POSTGRES_DB: business
+      POSTGRES_PASSWORD: ${D1_BUSINESS_ADMIN:?}
+  migrate:
+    <<: *runtime
+    profiles: [setup]
+    networks: [business]
+    entrypoint: ["java", "-cp", "lib/main/*:lib/boot/*", "/Migrate.java"]
+    environment:
+      BUSINESS_PASSWORD: ${D1_BUSINESS_ADMIN:?}
+    volumes:
+      - "${D1_DISK:?}/candidate/host:/release:ro"
+      - "./Migrate.java:/Migrate.java:ro"
+  host:
+    <<: *runtime
+    volumes:
+      - "${D1_DISK:?}/${D1_RELEASE:?}/host:/release:ro"
+    ports: ["127.0.0.1::8080"]
+    environment:
+      <<: *store
+      QUARKUS_HTTP_HOST: 0.0.0.0
+  worker:
+    <<: *runtime
+    volumes:
+      - "${D1_DISK:?}/${D1_RELEASE:?}/worker:/release:ro"
+    environment: *store
+
+networks:
+  business:
+    internal: true

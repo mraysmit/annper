@@ -1,7 +1,7 @@
 # annper Modern Web System Design
 
-**Version:** 0.26\
-**Date:** 2026-12-23\
+**Version:** 0.27\
+**Date:** 2026-12-24\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Target web architecture, component boundaries, interfaces, and verification
@@ -35,6 +35,8 @@
 | 0.23 | 2026-12-21 | Applied the Operations Hub write and adapter boundaries in ADR-011. |
 | 0.24 | 2026-12-23 | Recorded the technology and first database approved in ADR-012 and ADR-013 in sections 11.6, 32 and 34. Placed the production foundation before the section 35 review. |
 | 0.25 | 2026-12-23 | Applied D-027 to sections 7.1, 8.5 and 11.4. Removed the compact grid layout and the navigation drawer from the first release. |
+| 0.26 | 2026-12-23 | Clarified the build and test wording for NFR-BUILD-001, recorded in document control 0.30. |
+| 0.27 | 2026-12-24 | Aligned the first slice with ADR-015 through ADR-020. The section 35 readiness conditions remain unchanged. |
 
 ## 1. Purpose and authority
 
@@ -858,8 +860,10 @@ publication for validation, warnings, independent reviews and a nonblank
 reason. Link incomplete items to their controls. Replace a resolved refusal
 in place and retain the audit event. Confirm the environment, application,
 version, digest, scope and reason before explicit activation. The prototype
-uses Product, Security and Test reviewers. The approval model remains subject
-to D-015.
+uses Product, Security and Test reviewers. For the first slice, identify every
+changed area, require an independent review of the exact candidate for each
+area and block publication when coverage is unresolved
+([ADR-019](annper-architecture-decisions.md#adr-019--publication-reviews)).
 
 **Withdrawal and retirement admission rule.** Publication state overrides
 structural compatibility. No new query, change, action, report, or job execution
@@ -1165,19 +1169,19 @@ access and is never enabled by a client-side flag.
 
 **Satisfies:** FR-DC-*, FR-PARAM-*, FR-DML-*, FR-LOG-* (spec §§16, 18, 22, 29); NFR-PERF-001, NFR-REL-001, NFR-SEC-003, NFR-OBS-001, NFR-I18N-001.
 
-> **Candidate contract.** The transport, encoding, live-update channel, and
-> dataset wire shape in this section are the recommended candidate pending
-> decisions D-002 and D-007 in annper-migration-master.md section 7; they do not
-> pre-empt those decisions and become binding only through an approved ADR.
+> **First slice.** [ADR-015](annper-architecture-decisions.md#adr-015--service-transport)
+> and [ADR-017](annper-architecture-decisions.md#adr-017--dataset-encoding)
+> approve same-origin HTTPS, JSON, polling and lossless typed values.
+> The examples illustrate the proposed endpoint shapes. Dataset optimisation
+> and live streaming remain deferred.
 
 ### 13.1 Protocol baseline
 
 The browser/API boundary shall use TLS-protected, versioned HTTP APIs with a
 documented machine-readable contract. JSON is the default structured format;
-streaming downloads use appropriate file media types. The candidate live message
-channel is Server-Sent Events or WebSocket, to be confirmed by the D-002
-transport ADR against proxy, scale, and security requirements; neither is
-selected here. Polling remains the compatibility fallback in every case.
+streaming downloads use appropriate file media types. Use bounded authorized
+polling for the first slice. A later live channel requires proxy, reconnect,
+scale and security evidence. Retain polling as the compatibility fallback.
 
 Every request carries or receives:
 
@@ -1217,7 +1221,7 @@ DataClass.
 | `GET /api/v1/files/{fileId}` | Authorized, expiring generated-file download |
 | `GET/PUT/DELETE /api/v1/preferences/{type}/{scopeId}` | Read, replace, or reset validated user preferences |
 | `GET /api/v1/messages` | Current/paged message inbox |
-| `GET /api/v1/messages/stream` | Live message and invalidation channel (candidate shape; the D-002 ADR may replace it with a WebSocket endpoint) |
+| `GET /api/v1/messages/stream` | Deferred live message and invalidation channel. Use authorized polling for the first slice. |
 | `POST /api/v1/messages/{messageId}/acknowledgement` | Record required acknowledgement/read action |
 | `POST /api/v1/admin/metadata/drafts` | Submit control-plane definition data under section 11.4 and start non-executing validation |
 | `POST /api/v1/admin/metadata/versions/{versionId}/publish` | Publish an immutable candidate only after its separate digest-bound approval requirements are met |
@@ -1508,7 +1512,9 @@ rollback solely because publication failed. Cache readers validate a committed
 generation watermark or bypass a potentially stale entry while pending effects
 make the declared freshness bound unprovable. The provider ADR records this
 proof before the DataClass is cache-eligible. The first slice may use a database
-outbox/poller without a distributed broker; D-014 chooses any later broker.
+outbox/poller without a distributed broker. Use PostgreSQL for durable jobs.
+Defer external brokers, distributed caches and object storage under
+[ADR-018](annper-architecture-decisions.md#adr-018--jobs-caching-and-file-storage).
 
 Before commit, a single-row update/delete affecting more than one target row
 fails the entire atomic change set and triggers rollback (FR-DML-006,
@@ -2464,14 +2470,14 @@ assumption.
 | Join matches, export scope and host setting precedence | D-025 approved in [ADR-010](annper-architecture-decisions.md#adr-010--phase-1-behavior-decisions) | Functional specification §33.2 and design §§14.5, 18.3 and 27.3 |
 | Browser UI framework and design system | D-001 (decided: React with Unify's UI stack and design; ADR-012) | Accessibility and performance results from the production grid/form/tree/dialog/splitter/chart workflows |
 | API language/runtime and hosting model | D-008 (decided: Java 25 and Quarkus; ADR-012) | Team support, lifecycle, async/streaming, identity, provider drivers, telemetry, scale, and cost |
-| Contract style and live channel | D-002, D-007 | HTTP/JSON baseline, schema generation, event proxy behavior, reconnect, security, and compatibility |
+| Contract style and live channel | D-002, D-007 approved for the first slice | Same-origin HTTPS, typed JSON and polling. Verify dataset compatibility before publishing dataset endpoints. Review proxy behaviour and reconnect before enabling push. |
 | Metadata/platform database | D-013 (decided: engine-agnostic and configurable, section 11.6; ADR-005. PostgreSQL first; ADR-013) | PostgreSQL adapter qualified by Gate C; conformance suite on at least two engines before Gate E (WDES-025) |
-| Queue, cache, and object storage | D-014 | Delivery/lease semantics, durability, encryption, expiry, scale, portability, and support |
+| Queue, cache, and object storage | D-014 approved for the first slice | PostgreSQL jobs. External infrastructure deferred pending delivery, lease, durability, encryption, expiry, scale and support evidence. |
 | Authentication and authorization implementation | D-005 (decided: OpenID Connect with a server-side session, section 15.1; ADR-004) | Identity-provider product is a deployment choice; service identity for automated clients is decided before the first automated contract; WDES-026 |
 | Provider scope | D-004 (decided: provider-agnostic and configurable, section 14.2; ADR-005. PostgreSQL first; ADR-013) | PostgreSQL adapter qualified by Gate C; each further provider passes its matrix before it is enabled |
-| Deployment topology and cloud/on-premises placement | D-003 | Network/database reachability, identity, data residency, operations, resilience, recovery, and cost |
-| Metadata authoring scope | D-015 (adopted: governed web authoring in the first release, section 11.4) | Approval model and ownership |
-| Offline behavior | D-016 (default adopted: online-only, section 7.6) | Any offline editing requires an ADR with explicit encrypted storage, conflict, expiry, and support design |
+| Deployment topology and cloud/on-premises placement | D-003 approved for the first slice | Separate host and worker, isolated databases. Review network reachability, identity, residency, resilience, recovery and cost before production placement. |
+| Metadata authoring scope | D-015 approved for the first slice | Independent approval per changed area tied to the exact candidate, sections 11.2 and 11.4 |
+| Offline behavior | D-016 approved for online-only operation, section 7.6 | Any offline editing requires an ADR with explicit encrypted storage, conflict, expiry, and support design |
 | Desktop-bound behavior and legacy control scope | D-017 (approved; ADR-002) | Every functional specification section 32.1 row approved as section 7.7 states, including Detach and Reattach and responsive layout; legacy control scope rows FR-CTL-API-005 and FR-CTL-USE-005..007 and navigation depth FR-NAV-008 decided (section 9) |
 | Display scope | D-027 (decided: desktop and laptop displays in the first release; ADR-014) | NFR-UI-001 at every client-display profile, including 200% scaling. A compact layout for a later release needs a new decision for the whole suite |
 | Format token model | D-018 | Technology-neutral display and output format tokens and their mapping from the legacy VBA-format semantics (FR-ELEM-008) |

@@ -44,6 +44,9 @@ final class Program implements AutoCloseable {
 
     /** The folder that holds a packaged program and its libraries. */
     static Path packaged(String module) {
+        // A deployment rehearsal tests the distribution built by the pinned image.
+        var release = System.getProperty("annper.test.release");
+        if (release != null) return Path.of(release, module).toAbsolutePath().normalize();
         return Path.of("..", module, "target", "quarkus-app").toAbsolutePath().normalize();
     }
 

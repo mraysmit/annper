@@ -16,14 +16,15 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.MountableFile;
 
 /** PostgreSQL in a container, at the version ADR-013 selects. */
-final class PostgresEngine implements Engine {
+public final class PostgresEngine implements Engine {
 
     private static final String UNDO = "/U1__platform_store.sql";
 
-    private final PostgreSQLContainer server = new PostgreSQLContainer("postgres:19-alpine")
+    private final PostgreSQLContainer server = new PostgreSQLContainer(
+            System.getProperty("annper.test.postgres", "postgres:19-alpine"))
             .withCopyFileToContainer(MountableFile.forClasspathResource("db/platform-undo/U1__platform_store.sql"), UNDO);
 
-    PostgresEngine() {
+    public PostgresEngine() {
         server.start();
         migrate(server.getDatabaseName());
     }
@@ -93,7 +94,7 @@ final class PostgresEngine implements Engine {
         return source;
     }
 
-    DataSource source() {
+    public DataSource source() {
         return source(server.getDatabaseName());
     }
 

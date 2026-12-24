@@ -1,7 +1,7 @@
 # annper Document Control
 
-**Version:** 0.33\
-**Date:** 2026-12-23\
+**Version:** 0.38\
+**Date:** 2026-12-24\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Document authority, versions, evidence, traceability, and approvals
@@ -55,10 +55,10 @@ functional specification and migration-master gates define completeness.
 | Document | Version/status | Owner | Required baseline approval |
 |---|---|---|---|
 | Functional specification | 0.27 / controlled working baseline | Product/domain owner | Product, legacy technical, security, test/quality |
-| Modern web system design | 0.26 / controlled working baseline | Migration technical lead | Product, security, database, operations, UI/workflow, test/quality |
-| Migration master | 0.35 / controlled working baseline | Migration technical lead | Product, security, database, operations, legacy technical, test/quality |
-| Architecture decision records | 0.10 / controlled working baseline | Migration technical lead | Owners named by each ADR |
-| Document control | 0.33 / controlled working baseline | Test/quality owner | Owners of linked evidence and tests |
+| Modern web system design | 0.27 / controlled working baseline | Migration technical lead | Product, security, database, operations, UI/workflow, test/quality |
+| Migration master | 0.40 / controlled working baseline | Migration technical lead | Product, security, database, operations, legacy technical, test/quality |
+| Architecture decision records | 0.11 / controlled working baseline | Migration technical lead | Owners named by each ADR |
+| Document control | 0.38 / controlled working baseline | Test/quality owner | Owners of linked evidence and tests |
 
 ### 3.1 Derived and working artifacts
 
@@ -136,6 +136,11 @@ last present at commit `bb1991a`.
 | 2026-12-23 | Functional 0.27, design 0.26, master 0.34, ADRs 0.9, control 0.31 | Recorded the web server and worker, the second step of D1. | Working baseline. No new approvals. Gate C remains open. |
 | 2026-12-23 | Functional 0.27, design 0.26, master 0.35, ADRs 0.9, control 0.32 | Recorded the platform database, the third step of D1. | Working baseline. No new approvals. PostgreSQL qualification and Gate C remain open. |
 | 2026-12-23 | Functional 0.27, design 0.26, master 0.35, ADRs 0.10, control 0.33 | Amended the ADR-012 build layout to group business areas and adapters by Java package in six production modules. | Working baseline. No new approvals. Gate C remains open. |
+| 2026-12-24 | Functional 0.27, design 0.26, master 0.36, ADRs 0.10, control 0.34 | Recorded D1 step 4 and the PostgreSQL business provider tests against disposable tables. | Working baseline. No new approvals. D-010, PostgreSQL qualification and Gate C remain open. |
+| 2026-12-24 | Functional 0.27, design 0.26, master 0.37, ADRs 0.10, control 0.35 | Recorded D1 step 5, the first versioned API contract and generated client types. | Working baseline. No new approvals. D-007 and Gate C remain open. |
+| 2026-12-24 | Functional 0.27, design 0.26, master 0.38, ADRs 0.10, control 0.36 | Recorded D1 step 6, the shared controls, empty Workspace and Studio shells and packaged browser checks. | Working baseline. No new approvals. R-009 and Gate C remain open. |
+| 2026-12-24 | Functional 0.27, design 0.26, master 0.39, ADRs 0.10, control 0.37 | Recorded D1 step 7, the repeat builds, deployment and compatible software rollback in an isolated test environment. | Working baseline. No new approvals. PostgreSQL qualification and Gate C remain open. |
+| 2026-12-24 | Functional 0.27, design 0.27, master 0.40, ADRs 0.11, control 0.38 | Reviewed Gate C, recorded first-slice defaults and deferrals, proposed the provider outcome strategy and linked D1 evidence to traceability. | Mark Raysmith approved ADR-015 through ADR-020 for the first slice. ADR-021, PostgreSQL qualification, Gate C and baseline approval remain pending. |
 
 ## 7. Approval record
 
@@ -160,3 +165,6 @@ The 23 December 2026 decisions cover
 [production technology](annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code),
 [the first database](annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database)
 and [the display scope](annper-architecture-decisions.md#adr-014--desktop-and-laptop-layout-for-the-first-release).
+On 24 December 2026 Mark Raysmith approved the six first-slice defaults
+and deferrals in [ADR-015 through ADR-020](annper-architecture-decisions.md#adr-015--service-transport).
+The [Gate C review](../reviews/2026-12-24-gate-c/index.md) records the open items.

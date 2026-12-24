@@ -40,6 +40,20 @@ and review the fixture diff. The generator leaves historical review tables,
 configuration digests and legacy checksums untouched. The modularity suite
 checks the fixture without rewriting it.
 
+## API contract changes
+
+The [Java API](server/host/src/main/java/dev/mars/annper/api/) defines the contract.
+The UI builds before the host, so it uses the [checked-in OpenAPI document](server/host/src/main/openapi/openapi.json)
+as its input. Maven generates TypeScript in `ui/target/generated/` and tests the shared
+client against the packaged host.
+
+1. Run `mvn -T 1C package -DskipTests` to generate `server/host/target/contract/openapi.json`.
+2. Review its diff against `server/host/src/main/openapi/openapi.json`. Record the
+   compatibility or migration decision and retain tests for supported clients.
+3. For an intentional change, update the checked-in document from the generated JSON.
+   Run `mvn -T 1C clean verify` with Docker. The Java-only shortcut skips the live
+   TypeScript check.
+
 ## Documentation-first workflow
 
 1. Start from the controlled hierarchy in `docs/controlled/annper-document-control.md`. The

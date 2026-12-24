@@ -1,7 +1,7 @@
 # annper Architecture Decision Records
 
-**Version:** 0.10\
-**Date:** 2026-12-23\
+**Version:** 0.11\
+**Date:** 2026-12-24\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Architecture, security, and compatibility decisions
@@ -38,6 +38,13 @@ later ADR contains the governing rationale.
 | [ADR-012](#adr-012--production-technology-and-start-of-production-code) | D-001 and D-008 production technology and start of production code | Approved | 2026-12-23 |
 | [ADR-013](#adr-013--postgresql-as-the-first-database) | D-004 and D-013 first database | Approved | 2026-12-23 |
 | [ADR-014](#adr-014--desktop-and-laptop-layout-for-the-first-release) | D-027 desktop and laptop layout for the first release | Approved | 2026-12-23 |
+| [ADR-015](#adr-015--service-transport) | D-002 Service transport | Approved for first slice | 2026-12-24 |
+| [ADR-016](#adr-016--hosting-and-deployment) | D-003 Hosting and deployment | Approved for first slice | 2026-12-24 |
+| [ADR-017](#adr-017--dataset-encoding) | D-007 Dataset encoding | Approved for first slice | 2026-12-24 |
+| [ADR-018](#adr-018--jobs-caching-and-file-storage) | D-014 Jobs, caching and file storage | Approved for first slice | 2026-12-24 |
+| [ADR-019](#adr-019--publication-reviews) | D-015 Publication reviews | Approved for first slice | 2026-12-24 |
+| [ADR-020](#adr-020--online-operation) | D-016 Online operation | Approved for first slice | 2026-12-24 |
+| [ADR-021](#adr-021--postgresql-business-write-evidence) | D-004 PostgreSQL business write evidence | Proposed | 2026-12-24 |
 
 ## ADR-001 — Legacy defect disposition policy
 
@@ -563,3 +570,145 @@ then apply to every product in the suite.
 
 **Approved on 2026-12-23** by Mark Raysmith as Product/domain owner and
 UI/workflow owner.
+
+## ADR-015 — Service transport
+
+**Status:** Approved for the first slice on 2026-12-24\
+**Owner:** Migration technical lead\
+**Decision register ID:** D-002\
+**Affected requirements:** WDES-004, WDES-012, WDES-017, WDES-026\
+**Approved by:** Mark Raysmith as Migration technical lead.
+
+### Context
+
+The [v1 API](../../server/host/src/main/openapi/openapi.json) exercises JSON and structured problems. D1 exercised loopback HTTP. The live channel has no proxy, reconnect or revocation evidence yet.
+
+### Decision
+
+Use same-origin HTTPS, versioned HTTP endpoints under `/api/v1`, OpenAPI 3.1 and JSON. Keep the sign-in redirects separate as in design §13.2. Require server sessions, CSRF checks on changes and fresh authorization on every request. Use bounded polling for status and invalidation. Stop on access loss and resume from a fresh authorized read. Only the isolated D1 test uses loopback HTTP.
+
+### Consequences and validation
+
+Polling adds requests and limits how quickly updates arrive. Defer the live channel. Before enabling push, test proxy buffering, reconnect, duplicate delivery, session revocation and capacity. A stream failure must leave authorized polling available.
+
+## ADR-016 — Hosting and deployment
+
+**Status:** Approved for the first slice on 2026-12-24\
+**Owner:** Operations owner\
+**Decision register ID:** D-003\
+**Affected requirements:** NFR-AVAIL-001, NFR-REL-003, WDES-018, WDES-026\
+**Approved by:** Mark Raysmith as Operations owner.
+
+### Context
+
+The [rehearsal](../reviews/2026-12-24-deployment/index.md) proved separate host and worker processes, independent databases and compatible software rollback on one test machine. It supplied no production sizing or placement evidence.
+
+### Decision
+
+Retain an isolated nonproduction deployment. Serve both browser applications and the API from the host. Run the worker independently. Keep separate platform and business credentials and networks. Limit the business connection to authorized provider work. Use an approved HTTPS edge and injected secrets before authenticated access. Keep session and revocation state shared across hosts.
+
+### Consequences and validation
+
+Defer production platform, placement and replica counts. Before external exposure, review identity, database reachability, network policy, residency, availability, capacity, backup, recovery and cost. Exercise revocation across hosts and a compatible rollback. Keep the deployment isolated if any check fails.
+
+## ADR-017 — Dataset encoding
+
+**Status:** Approved for the first slice on 2026-12-24\
+**Owner:** Migration technical lead\
+**Decision register ID:** D-007\
+**Affected requirements:** WDES-004, WDES-005, NFR-I18N-001\
+**Approved by:** Mark Raysmith as Migration technical lead.
+
+### Context
+
+The first contract covers individual values. The [dataset example](annper-modern-web-system-design.md#133-typed-dataset-envelope) separates metadata from rows. No representative comparison of complete dataset encodings has been recorded.
+
+### Decision
+
+Use typed JSON with stable column IDs, a definition digest, column metadata and row keys and versions. Encode exact decimals and 64-bit integers as strings. Preserve date-only, time-only, local date-time and UTC instant as distinct values. Distinguish absent, null, empty text, zero and false. Use authorized references for large binary values. Reject unsupported values without coercion.
+
+### Consequences and validation
+
+Defer encoding optimisation. Before publishing a dataset endpoint, version its schema, generate the client types and test both screens with representative pages, precision limits, conditional reads and compatibility cases. Reject a lossy or incompatible representation. Introduce a new version if the wire format must break compatibility.
+
+## ADR-018 — Jobs, caching and file storage
+
+**Status:** Approved for the first slice on 2026-12-24\
+**Owner:** Operations owner\
+**Decision register ID:** D-014\
+**Affected requirements:** WDES-009, WDES-017, WDES-021, WDES-025\
+**Approved by:** Mark Raysmith as Operations owner.
+
+### Context
+
+D1 tested PostgreSQL job leases and recovery. The worker currently records its heartbeat. Operation receipts alone do not deliver post-commit effects.
+
+### Decision
+
+Use the platform store for durable jobs. For required effects, persist the intent with the business change and use a database poller with stable event IDs, bounded retries and deduplication. Preserve the approved DataClass caching rules. Bypass reuse when current access or freshness cannot be proven. No external broker, distributed cache or object store is required for the first two screens. Keep dependent file features disabled until controlled storage is available.
+
+### Consequences and validation
+
+Defer external infrastructure. Before enabling it, demonstrate delivery and lease semantics, recovery, encryption, expiry, access isolation and capacity. Verify crash recovery and invalidation before admitting cache reuse. Never replay the business write to recover delivery.
+
+## ADR-019 — Publication reviews
+
+**Status:** Approved for the first slice on 2026-12-24\
+**Owner:** Product/domain owner\
+**Decision register ID:** D-015\
+**Affected requirements:** WDES-007, WDES-019, WDES-027, WDES-028\
+**Approved by:** Mark Raysmith as Product/domain owner.
+
+### Context
+
+Studio already separates grant administration from publication. The prototype illustrates three review roles. Production needs an explicit way to determine which independent reviewers must sign a candidate.
+
+### Decision
+
+Require an independent approval for each area changed by a publication. Use the impact analysis to identify the affected areas, including security, connections, queries, actions and executable integrations. Refuse publication when an area or its reviewers cannot be resolved. Require a different eligible Approver for each required area, independent of the author and contributors. Bind each reason to the exact application, draft, digest, schema and compiler versions, diagnostics and warning decisions. Only an authorized Configurator may publish. The prototype's Product, Security and Test roster is illustrative.
+
+### Consequences and validation
+
+Recheck eligibility and the active base at activation, including scheduled activation. Refuse missing, revoked or conflicting approvals. Invalidate on edit even after undo. Retain eligible approvals on identical successful validation. Test stale schedules, changed warnings and reviewer independence before D4 publication. Keep publication blocked when coverage cannot be determined. Changes to this policy require review. Studio grants continue under ADR-007.
+
+## ADR-020 — Online operation
+
+**Status:** Approved for the first slice on 2026-12-24\
+**Owner:** UI/workflow owner\
+**Decision register ID:** D-016\
+**Affected requirements:** WDES-017, WDES-020, NFR-REL-003\
+**Approved by:** Mark Raysmith as UI/workflow owner.
+
+### Context
+
+Design §7.6 already adopts online-only operation. The first slice has no approved offline data store or conflict policy.
+
+### Decision
+
+Retain online-only operation. Indicate connectivity loss, suspend server work and preserve permitted unsaved input in the current view under the session rules. Do not persist private drafts in browser storage or queue writes for later replay. Recheck identity, grants and version on reconnect. Resolve an uncertain submission by its original identity before permitting another write.
+
+### Consequences and validation
+
+Test disconnect before and after submission, reconnect with changed permissions and expiry while editing. Clear or re-scope sensitive state on identity change. Offline editing requires a superseding decision addressing encryption, expiry, conflict handling and support.
+
+## ADR-021 — PostgreSQL business write evidence
+
+**Status:** Proposed on 2026-12-24\
+**Owner:** Database owner\
+**Decision register ID:** D-004\
+**Affected requirements:** WDES-005, WDES-011, WDES-020, WDES-021, WDES-024\
+**Approval:** Pending with Mark Raysmith as Database owner.
+
+### Context
+
+The platform and business databases commit independently. A lost reply can leave the platform operation unresolved after the business change commits. [ADR-013](#adr-013--postgresql-as-the-first-database) selects PostgreSQL. Design §14.6 requires the provider to prove the outcome.
+
+### Proposed decision
+
+Limit the evidence to single-target writes in the tested PostgreSQL 19 adapter. Reserve the operation on the platform first. The [provider](../../server/adapters/src/main/java/dev/mars/annper/adapter/provider/postgres/PostgresProvider.java) inserts a unique [receipt](../../server/adapters/src/main/resources/db/business/V1__provider_receipts.sql), performs the edits and records the ordered row IDs and versions in one business transaction. Uniqueness on operation ID and on subject, application, scope and request key prevents two committed copies. Reject reuse with different input.
+
+After an uncertain commit, look up the original operation and require a matching receipt, including the definition version, input digest and all row results. A missing or incomplete receipt leaves the outcome unknown. Keep the evidence and refuse fresh submission while unresolved. Do not treat a platform record alone as proof of commit.
+
+### Consequences and validation
+
+The [provider suite](../../server/adapters/src/test/java/dev/mars/annper/adapter/provider/postgres/PostgresProviderTest.java) proves contention, rollback and recovery after dropping the commit reply. It drives reconciliation explicitly. Before enabling an application, prove its key mappings, scoped grants and write semantics. Require separately proven durable effect intents and freshness checks before enabling dependent caching. Keep unsupported operations and dual-source writes disabled. Requalify on a change to the engine, driver, schema or transaction strategy.

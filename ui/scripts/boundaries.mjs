@@ -26,6 +26,7 @@ export function findViolations(root) {
         }
         if (!/^[./]/.test(target)) continue // a package
         const path = target.startsWith('/') ? target.slice(1) : posix.join(posix.dirname(file), target)
+        if (folder === 'client' && path === 'target/generated/annper') continue
         const owner = path.split('/')[0]
         if (owner !== folder && !allowed.includes(owner)) {
           found.push(`${file}: ${folder} must not import ${target}`)
