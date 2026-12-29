@@ -12,6 +12,12 @@
   <artifactId>annper-host</artifactId>
   <dependencies>
     <dependency>
+      <groupId>org.jacoco</groupId>
+      <artifactId>org.jacoco.core</artifactId>
+      <version>0.8.16</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>dev.mars.annper</groupId>
       <artifactId>annper-startup</artifactId>
     </dependency>
@@ -22,6 +28,10 @@
     <dependency>
       <groupId>dev.mars.annper</groupId>
       <artifactId>annper-ui</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-oidc</artifactId>
     </dependency>
     <dependency>
       <groupId>io.quarkus</groupId>
@@ -105,4 +115,80 @@
       </plugin>
     </plugins>
   </build>
+  <profiles>
+    <profile>
+      <id>coverage</id>
+      <dependencies>
+        <dependency>
+          <groupId>org.jacoco</groupId>
+          <artifactId>org.jacoco.agent</artifactId>
+          <version>0.8.16</version>
+          <classifier>runtime</classifier>
+          <scope>test</scope>
+        </dependency>
+      </dependencies>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-failsafe-plugin</artifactId>
+            <configuration>
+              <systemPropertyVariables>
+                <annper.coverage.agent>${settings.localRepository}/org/jacoco/org.jacoco.agent/0.8.16/org.jacoco.agent-0.8.16-runtime.jar</annper.coverage.agent>
+              </systemPropertyVariables>
+            </configuration>
+          </plugin>
+          <plugin>
+            <groupId>org.jacoco</groupId>
+            <artifactId>jacoco-maven-plugin</artifactId>
+            <version>0.8.16</version>
+            <executions>
+              <execution>
+                <goals><goal>prepare-agent</goal></goals>
+                <configuration><includes><include>dev.mars.annper.*</include></includes></configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <!-- Analyze the same bytecode as the child JVM, even if target/classes is rebuilt. -->
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-antrun-plugin</artifactId>
+            <version>3.2.0</version>
+            <dependencies>
+              <dependency>
+                <groupId>org.jacoco</groupId>
+                <artifactId>org.jacoco.ant</artifactId>
+                <version>0.8.16</version>
+              </dependency>
+            </dependencies>
+            <executions>
+              <execution>
+                <id>host-report</id>
+                <phase>verify</phase>
+                <goals><goal>run</goal></goals>
+                <configuration>
+                  <target xmlns:jacoco="antlib:org.jacoco.ant">
+                    <taskdef uri="antlib:org.jacoco.ant" resource="org/jacoco/ant/antlib.xml"
+                             classpathref="maven.plugin.classpath"/>
+                    <jacoco:report>
+                      <executiondata><file file="${project.build.directory}/jacoco.exec"/></executiondata>
+                      <structure name="annper-host">
+                        <classfiles>
+                          <fileset dir="${project.build.directory}/quarkus-app/app" includes="annper-host-*.jar"/>
+                        </classfiles>
+                        <sourcefiles encoding="UTF-8"><fileset dir="${project.build.sourceDirectory}"/></sourcefiles>
+                      </structure>
+                      <html destdir="${project.build.directory}/site/jacoco"/>
+                      <xml destfile="${project.build.directory}/site/jacoco/jacoco.xml"/>
+                      <csv destfile="${project.build.directory}/site/jacoco/jacoco.csv"/>
+                    </jacoco:report>
+                  </target>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>
