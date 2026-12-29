@@ -14,7 +14,13 @@ public interface OperationStore {
      */
     Reservation reserve(Submission submission);
 
+    /** A browser change must still belong to the active publication when reserved. */
+    Reservation reserveCurrent(Submission submission, long revision);
+
     Optional<Operation> find(UUID id);
+
+    /** Up to 20 submissions, unresolved first and then newest first, for one authenticated owner. */
+    java.util.List<Operation> recent(SubjectId subject, ApplicationId application);
 
     /** Finds an operation when the caller never received its ID. */
     Optional<Operation> find(SubjectId subject, ApplicationId application, String scope, UUID key);
@@ -25,4 +31,13 @@ public interface OperationStore {
      * @return false if there is no such operation or its outcome is already final
      */
     boolean settle(UUID id, Outcome outcome);
+
+    /** Claim a bounded batch for receipt checks. No claim grants permission to replay the write. */
+    java.util.List<Operation> claimChecks();
+
+    /** Deliver local invalidation exactly once for a separately proven, settled commit. */
+    void deliver(UUID id);
+
+    enum Delivery { PENDING, DELIVERED, ATTENTION, NONE }
+    Delivery delivery(UUID id);
 }
