@@ -1,0 +1,57 @@
+package dev.mars.annper.host;
+
+import static dev.mars.annper.release.ProviderCatalogue.Source.PROCEDURE;
+import static dev.mars.annper.release.ProviderCatalogue.Source.VIEW;
+
+import dev.mars.annper.access.BusinessPolicy;
+import dev.mars.annper.access.BusinessPolicy.Dataset;
+import dev.mars.annper.api.ApplicationCatalogue;
+import dev.mars.annper.release.ProviderCatalogue;
+import dev.mars.annper.release.ProviderCatalogue.Binding;
+import dev.mars.annper.release.ProviderCatalogue.Capability;
+import dev.mars.annper.values.ApplicationId;
+import jakarta.enterprise.inject.Produces;
+import jakarta.inject.Singleton;
+import java.util.Map;
+import java.util.Set;
+
+/** ADR-022 pins the logical catalogue independently of anything an author submits. No business connection is opened. */
+public class OperationsHub {
+    @Produces
+    @Singleton
+    public ApplicationCatalogue catalogue() {
+        var provider = new ProviderCatalogue(new ApplicationId("ops"), "ops-db", true, Map.of(
+                "orders", new Binding(VIEW, "orders-view", "orders-table", "id", "version"),
+                "customers", new Binding(PROCEDURE, "customers-query", "customers-table", "id", "version"),
+                "products", new Binding(VIEW, "products-view", null, "id", "version"),
+                "employees", new Binding(VIEW, "employees-view", null, "id", "version")), Map.of(
+                "orders", writable(Capability.READ_VIEW),
+                "customers", writable(Capability.CALL_PROCEDURE),
+                "products", Set.of(Capability.READ_VIEW, Capability.FIELD_PROJECTION),
+                "employees", Set.of(Capability.READ_VIEW, Capability.FIELD_PROJECTION)));
+        return new ApplicationCatalogue("ops-b3.1", "en-GB", provider, Map.of(
+                "orders", Set.of("New", "Edit", "Save", "Delete", "Refresh", "Filter", "Search", "GroupBy", "Detach"),
+                "customers", Set.of("Previous", "Next", "New", "Save", "Delete", "Refresh", "Detach")), business());
+    }
+
+    private static BusinessPolicy business() {
+        var lookup = new Dataset(false, Set.of("id", "name"), Set.of(), Set.of(), false);
+        return new BusinessPolicy(Map.of(
+                "orders", new Dataset(true,
+                        Set.of("id", "version", "customer", "region", "product", "orderDate", "amount",
+                                "status", "owner", "updatedAt"), Set.of(),
+                        Set.of("customer", "product", "orderDate", "amount", "status", "owner"), true),
+                "customers", new Dataset(true,
+                        Set.of("id", "version", "region", "name", "segment", "email", "phone", "active",
+                                "accountManager", "notes"), Set.of("creditLimit"),
+                        Set.of("name", "segment", "email", "phone", "creditLimit", "active", "accountManager", "notes"),
+                        false),
+                "products", lookup, "employees", lookup), Set.of("EU", "UK"));
+    }
+
+    private static Set<Capability> writable(Capability read) {
+        return Set.of(read, Capability.FIELD_PROJECTION, Capability.REGION_SCOPE, Capability.INSERT,
+                Capability.UPDATE, Capability.LOGICAL_DELETE, Capability.GENERATED_KEY,
+                Capability.VERSION_CHECK, Capability.ATOMIC_BATCH, Capability.RECEIPT);
+    }
+}
