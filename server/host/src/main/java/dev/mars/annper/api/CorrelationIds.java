@@ -25,15 +25,33 @@ class CorrelationIds {
             var id = CorrelationId.keepOrCreate(context.request().getHeader(HEADER)).toString();
             MDC.put(LOG_FIELD, id);
             context.response().putHeader(HEADER, id);
+            if (context.normalizedPath().startsWith("/api/v1/")) context.response().putHeader("Cache-Control", "no-store");
 
-            // The path leaves out the query, which may hold private values.
-            var path = context.normalizedPath();
-            if (path.startsWith("/api/") && !path.startsWith("/api/v1/health")) {
+            var route = loggedRoute(context.normalizedPath());
+            if (route != null) {
+                var method = loggedMethod(context.request().method().name());
                 long started = System.nanoTime();
-                context.addEndHandler(_ -> LOG.infof("%s %s answered %d in %d ms", context.request().method(), path,
+                context.addEndHandler(_ -> LOG.infof("%s %s answered %d in %d ms", method, route,
                         context.response().getStatusCode(), Duration.ofNanos(System.nanoTime() - started).toMillis()));
             }
             context.next();
         }, BEFORE_SIGN_IN);
+    }
+
+    // Unknown paths and extension methods can both contain private caller input.
+    private static String loggedRoute(String path) {
+        return switch (path) {
+            case "/api/v1/health", "/api/v1/health/live", "/api/v1/health/ready",
+                    "/api/v1/health/started", "/api/v1/health/well" -> null;
+            case "/api/v1/values/validate", "/api/v1/session", "/api/v1/openapi" -> path;
+            default -> path.startsWith("/api/") ? "unmatched" : null;
+        };
+    }
+
+    private static String loggedMethod(String method) {
+        return switch (method) {
+            case "GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD" -> method;
+            default -> "OTHER";
+        };
     }
 }
