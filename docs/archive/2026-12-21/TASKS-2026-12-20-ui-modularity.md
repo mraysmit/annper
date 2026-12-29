@@ -4,7 +4,7 @@
 
 **20 December 2026 · Proposed engineering backlog**
 
-[Design and findings](DESIGN-2026-12-20-ui-modularity.md) · [Line-by-line scope](../../reviews/2026-12-20-modularity/index.md) · [Production sequence](PLAN-2026-12-21-java-server-api-ui.md) · [Gate D backlog](PLAN-2026-12-19-first-production-slice.md) · [Browser evidence](TEST-DESIGN-2026-12-13-browser-tests.md)
+[Design and findings](DESIGN-2026-12-20-ui-modularity.md) · [Line-by-line scope](../../reviews/2026-12-20-modularity/ui-modularity.md) · [Production sequence](PLAN-2026-12-21-java-server-api-ui.md) · [Gate D backlog](PLAN-2026-12-19-first-production-slice.md) · [Browser evidence](TEST-DESIGN-2026-12-13-browser-tests.md)
 
 **Goal.** A component can display every supported state and report input with only frozen display data and an event collector. The same workflow can finish without a browser. All state changes, policy decisions and external effects have named owners and independent tests.
 
@@ -28,9 +28,9 @@ For each move, identify the source range, its replacement module, a public behav
 
 **Lead** Test and product · **Depends on** source review · **Evidence** WDES-002, 013, 018
 
-- [x] Match the [inventory](../../reviews/2026-12-20-modularity/index.md) to the working tree. Recheck changed ranges and record the commit or working snapshot used for comparison. Capture runner versions, configuration digests, browser matrix, failing cases and screenshots.
+- [x] Match the [inventory](../../reviews/2026-12-20-modularity/ui-modularity.md) to the working tree. Recheck changed ranges and record the commit or working snapshot used for comparison. Capture runner versions, configuration digests, browser matrix, failing cases and screenshots.
 - [x] Map W1–W13, S1–S8, configuration variants, combined journey and demo to the slice or an E increment. Confirm sample differences in the [slice catalogue](PLAN-2026-12-19-first-production-slice.md) including scope, precision, cache, output and review policy.
-- [x] Turn the [eight reproduced cases](../../reviews/2026-12-20-modularity/index.md#reproduced-behavior) into repeatable regression tests. Mark each expected failure against the current implementation and require the corrected behavior in the replacement.
+- [x] Turn the [eight reproduced cases](../../reviews/2026-12-20-modularity/ui-modularity.md#reproduced-behavior) into repeatable regression tests. Mark each expected failure against the current implementation and require the corrected behavior in the replacement.
 - [x] **Pass when** each surface and high-priority finding has a named owner, baseline example and expected outcome. Distinguish reproduced behavior from static risks and unresolved product decisions.
 
 [M01 evidence and comparison matrix](../../reviews/2026-12-20-modularity/baseline.md) · [Eight executable cases](../../../tests/contracts/modularity.cjs). The reference run reports eight expected failures separately from the 112 passing contracts. Chrome passed all journeys. Edge stopped during date and time entry in S2 and S7. The M02 keyboard change addresses both cases.
