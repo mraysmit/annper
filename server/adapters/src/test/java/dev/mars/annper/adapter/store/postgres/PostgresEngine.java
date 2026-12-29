@@ -18,11 +18,11 @@ import org.testcontainers.utility.MountableFile;
 /** PostgreSQL in a container, at the version ADR-013 selects. */
 public final class PostgresEngine implements Engine {
 
-    private static final String UNDO = "/U1__platform_store.sql";
+    private static final String UNDO_V1 = "/U1__platform_store.sql";
 
     private final PostgreSQLContainer server = new PostgreSQLContainer(
             System.getProperty("annper.test.postgres", "postgres:19-alpine"))
-            .withCopyFileToContainer(MountableFile.forClasspathResource("db/platform-undo/U1__platform_store.sql"), UNDO);
+            .withCopyFileToContainer(MountableFile.forClasspathResource("db/platform-undo" + UNDO_V1), UNDO_V1);
 
     public PostgresEngine() {
         server.start();
@@ -51,7 +51,8 @@ public final class PostgresEngine implements Engine {
     @Override
     public Stores restoreBackup() {
         var restored = createDatabase();
-        run("pg_dump", "--format=custom", "--file=/tmp/backup", server.getDatabaseName());
+        run("pg_dump", "--format=custom", "--exclude-table-data=public.web_session",
+                "--file=/tmp/backup", server.getDatabaseName());
         run("pg_restore", "--exit-on-error", "--single-transaction", "--dbname=" + restored, "/tmp/backup");
         // Flyway checks that the restored schema is the one this release expects.
         flyway(restored).validate();
@@ -69,7 +70,8 @@ public final class PostgresEngine implements Engine {
 
             @Override
             public void back() {
-                run("psql", "--dbname=" + name, "--single-transaction", "--set", "ON_ERROR_STOP=1", "--file", UNDO);
+                run("psql", "--dbname=" + name, "--single-transaction", "--set", "ON_ERROR_STOP=1",
+                        "--file", UNDO_V1);
             }
 
             @Override
@@ -100,7 +102,8 @@ public final class PostgresEngine implements Engine {
 
     private Stores open(String database) {
         var source = source(database);
-        return new Stores(new PostgresReleases(source), new PostgresOperations(source), new PostgresJobs(source));
+        return new Stores(new PostgresReleases(source), new PostgresOperations(source), new PostgresJobs(source),
+                new PostgresSessions(source));
     }
 
     /** Docker may choose another port when it starts the container again, so this asks each time. */
