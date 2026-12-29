@@ -1,7 +1,7 @@
 # annper Architecture Decision Records
 
-**Version:** 0.11\
-**Date:** 2026-12-24\
+**Version:** 0.15\
+**Date:** 2026-12-27\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Architecture, security, and compatibility decisions
@@ -44,7 +44,9 @@ later ADR contains the governing rationale.
 | [ADR-018](#adr-018--jobs-caching-and-file-storage) | D-014 Jobs, caching and file storage | Approved for first slice | 2026-12-24 |
 | [ADR-019](#adr-019--publication-reviews) | D-015 Publication reviews | Approved for first slice | 2026-12-24 |
 | [ADR-020](#adr-020--online-operation) | D-016 Online operation | Approved for first slice | 2026-12-24 |
-| [ADR-021](#adr-021--postgresql-business-write-evidence) | D-004 PostgreSQL business write evidence | Proposed | 2026-12-24 |
+| [ADR-021](#adr-021--postgresql-business-write-evidence) | D-004 PostgreSQL business write evidence | Approved for D1 | 2026-12-26 |
+| [ADR-022](#adr-022--operations-hub-connection-policy) | D-010 Operations Hub connection policy | Approved for Operations Hub | 2026-12-26 |
+| [ADR-023](#adr-023--first-slice-contracts-and-boundaries) | D-028 First-slice contracts and boundaries | Approved for Operations Hub | 2026-12-27 |
 
 ## ADR-001 — Legacy defect disposition policy
 
@@ -447,23 +449,27 @@ the gate reviews.
   [D1 foundation](../IMPLEMENTATION_PLAN.md#first-production-work--d1).
   Gate C reviews D1. Later packages wait for Gate C.
 
-| Component | Version at 23 December 2026 |
+| Component | Version at 27 December 2026 |
 |---|---|
 | Node.js and npm, for building only | 22.22.2 and 10.9.4 |
 | React and React DOM | 18.3.1 |
 | TypeScript | 5.7.2 |
-| Vite | 6.4.3 |
+| Vite | 6.4.6 |
 | Ant Design and Ant Design icons | 5.26.5 and 5.6.1 |
-| React Router | 7.18.2 |
+| React Router | 7.18.8 |
 | Redux Toolkit, for RTK Query, and React Redux | 2.10.1 and 9.2.0 |
 | Zustand | 5.0.8 |
 | Zod | 4.2.1 |
 | Recharts | 3.1.2 |
 
+On 27 December 2026 Mark Raysmith approved the [coordinated suite update](../reviews/2026-12-27-gate-c.md#suite-update).
+It replaces Vite 6.4.3 and React Router 7.18.2 where installed and aligns
+Vitest and its V8 coverage plugin at 4.1.12.
+
 ### Consequences and validation
 
 The owner chose one stack for the suite. No scored comparison with other
-frameworks was made. The [order validation program](../reviews/2026-12-23-qualification/index.md)
+frameworks was made. The [order validation program](../reviews/2026-12-23-qualification/order-validation.md)
 showed most of these tools working together in one small form, in Chrome
 only and with an older Zod version. Grids, trees, charts, screen-reader
 speech and performance have not been checked. R-009 therefore stays open.
@@ -522,12 +528,22 @@ This selects PostgreSQL. It does not qualify it. Before Gate C, the store
 adapter must pass the store conformance suite (WDES-025) and the provider
 adapter must pass real tests of typed values, row versions, exact row counts,
 rollback, restart and lost acknowledgements (WDES-005, WDES-011, WDES-020).
-The Operations Hub schema remains open under D-010. If an adapter cannot
+The Operations Hub connection policy is covered by ADR-022. If an adapter cannot
 pass, select another engine through a superseding decision. The adapter
 boundary limits that change to the adapter, its migrations and configuration.
 
 **Approved on 2026-12-23** by Mark Raysmith as Database owner and
 Migration technical lead.
+
+**D1 qualification on 2026-12-26.** Mark Raysmith approved both adapters
+subject to a successful [rehearsal](../reviews/2026-12-26-gate-c.md#platform-v2).
+The upgrade and software rollback passed with platform V2 retained.
+D-013 covers the tested PostgreSQL 19.0 platform store. D-004 covers the
+PostgreSQL 19.0 business provider for single-target transactions under ADR-021.
+Both use JDBC 42.7.14 and Flyway 13.12.2. The owner accepted the Flyway
+verification warning through PostgreSQL 18 for this tested scope. Recheck
+migrations and both suites on upgrades. Production deployment and Gate C
+require separate decisions.
 
 ## ADR-014 — Desktop and laptop layout for the first release
 
@@ -601,7 +617,7 @@ Polling adds requests and limits how quickly updates arrive. Defer the live chan
 
 ### Context
 
-The [rehearsal](../reviews/2026-12-24-deployment/index.md) proved separate host and worker processes, independent databases and compatible software rollback on one test machine. It supplied no production sizing or placement evidence.
+The [rehearsal](../reviews/2026-12-24-deployment.md) proved separate host and worker processes, independent databases and compatible software rollback on one test machine. It supplied no production sizing or placement evidence.
 
 ### Decision
 
@@ -693,22 +709,139 @@ Test disconnect before and after submission, reconnect with changed permissions 
 
 ## ADR-021 — PostgreSQL business write evidence
 
-**Status:** Proposed on 2026-12-24\
+**Status:** Approved for D1 on 2026-12-26\
 **Owner:** Database owner\
 **Decision register ID:** D-004\
 **Affected requirements:** WDES-005, WDES-011, WDES-020, WDES-021, WDES-024\
-**Approval:** Pending with Mark Raysmith as Database owner.
+**Approved by:** Mark Raysmith as Database owner, conditional on the rehearsal that passed on 26 December.
 
 ### Context
 
 The platform and business databases commit independently. A lost reply can leave the platform operation unresolved after the business change commits. [ADR-013](#adr-013--postgresql-as-the-first-database) selects PostgreSQL. Design §14.6 requires the provider to prove the outcome.
 
-### Proposed decision
+### Decision
 
 Limit the evidence to single-target writes in the tested PostgreSQL 19 adapter. Reserve the operation on the platform first. The [provider](../../server/adapters/src/main/java/dev/mars/annper/adapter/provider/postgres/PostgresProvider.java) inserts a unique [receipt](../../server/adapters/src/main/resources/db/business/V1__provider_receipts.sql), performs the edits and records the ordered row IDs and versions in one business transaction. Uniqueness on operation ID and on subject, application, scope and request key prevents two committed copies. Reject reuse with different input.
 
-After an uncertain commit, look up the original operation and require a matching receipt, including the definition version, input digest and all row results. A missing or incomplete receipt leaves the outcome unknown. Keep the evidence and refuse fresh submission while unresolved. Do not treat a platform record alone as proof of commit.
+Derive the expected number of results from the immutable change set. Record it
+with the input digest on the platform before dispatch. The [platform baseline](../../server/adapters/src/main/resources/db/platform/V1__platform_store.sql)
+allows an absent count for earlier reservations. Preserve those operations
+for lookup and support review. Never reconstruct a missing count from the
+receipt being checked.
+
+After an uncertain commit, require a matching receipt including the definition
+version and input digest. The header count and number of ordered results must
+both match the platform count. Require consecutive positions starting at zero
+and positive row IDs and versions. Missing or inconsistent evidence leaves the
+outcome unknown. Keep the evidence and refuse fresh submission while unresolved.
+The platform record alone cannot prove a commit.
 
 ### Consequences and validation
 
 The [provider suite](../../server/adapters/src/test/java/dev/mars/annper/adapter/provider/postgres/PostgresProviderTest.java) proves contention, rollback and recovery after dropping the commit reply. It drives reconciliation explicitly. Before enabling an application, prove its key mappings, scoped grants and write semantics. Require separately proven durable effect intents and freshness checks before enabling dependent caching. Keep unsupported operations and dual-source writes disabled. Requalify on a change to the engine, driver, schema or transaction strategy.
+
+## ADR-022 — Operations Hub connection policy
+
+**Status:** Approved for Operations Hub on 2026-12-26\
+**Owner:** Database owner\
+**Decision register ID:** D-010\
+**Affected requirements:** FR-ACC-008, FR-ACC-011, WDES-005, WDES-011, WDES-020, WDES-024\
+**Approved by:** Mark Raysmith as Database owner.
+
+### Context
+
+The [approved catalogue](../../tests/fixtures/operations-hub.mjs) uses dataset-specific
+codes. The D1 provider accepts positive numeric IDs. The [fixture checks](../../tests/contracts/Test-OperationsHub.mjs)
+demonstrate a lossless conversion for the sample records. Approval covers the
+mapping and connection policy and allows testing with disposable objects.
+
+### Decision
+
+Use one registered business connection, `ops-db`, isolated from the platform.
+The installer owns migrations. Give the provider only the approved reads,
+single-target writes and receipt access. Keep credentials outside authored
+metadata. Resolve every object through the approved catalogue.
+
+| Dataset | Read | Change target | Key prefix |
+|---|---|---|---|
+| Orders | `orders-view` | `orders-table` | O |
+| Customers | `customers-query`, read-only with no application parameters | `customers-table` | C |
+| Products | `products-view` | None | P |
+| Employees | `employees-view` | None | E |
+
+Map the expected prefix and a canonical positive decimal suffix to the
+dataset and signed 64-bit key. Reject aliases, overflow and mismatched prefixes.
+Enforce row scope from the authenticated region, including lookups, and require
+the original row version on updates and logical deletes. Check field grants
+before returning data. Preserve existing inactive customer links and exclude
+inactive customers from new choices.
+
+### Consequences and validation
+
+Before enabling the mapping, verify object definitions and grants with the
+runtime identity. Exercise O52 and C43, exact GBP values, hidden credit,
+stale versions, cross-region denials, read-only lookup targets and blocked
+deletion of referenced customers. Reject any incompatible mapping and return
+it to the database owner for review. Other applications require their own
+D-010 decisions.
+
+## ADR-023 — First-slice contracts and boundaries
+
+**Status:** Approved for Operations Hub on 2026-12-27\
+**Owner:** Migration technical lead, security and operations owners\
+**Decision register ID:** D-028\
+**Affected requirements:** WDES-001, WDES-003, WDES-004, WDES-027, WDES-028, NFR-OBS-001, NFR-SEC-003\
+**Approved by:** Mark Raysmith for the first slice.
+
+### Context
+
+Design §35 requires versioned interfaces and agreed security and operations
+boundaries before work starts on the two Operations Hub screens. The
+[26 December review](../reviews/2026-12-26-gate-c.md#proposed-contracts-for-the-first-slice)
+sets out the compatibility checks for each interface.
+
+### Decision
+
+Use the [release manifest](../../scripts/release/contracts.json). The API
+under `/api/v1`, metadata schema, compiler, policy, provider, UI components
+and telemetry each start at 1.0.0. The Operations Hub catalogue is `ops-b3.1`.
+Record the exact combination with each candidate. Patch changes preserve
+observable behaviour. Minor versions may add optional features that earlier
+consumers can ignore. Breaking changes require a new major version and
+tested migration and rollback. Reject unsupported combinations before
+publication and renew approvals when a reviewed version changes.
+
+On 27 December 2026 Mark Raysmith approved API 1.1.0 for Operations Hub
+subject to [verification](../reviews/2026-12-27-published-access.md#verification).
+The checks passed. The addition is `GET /api/v1/session` for the signed-in
+subject's published application and permitted display options. The existing
+validation operation and other version pins are unchanged. This approval
+excludes business data, writes and production deployment.
+
+Mark Raysmith also approved API 1.2.0 and metadata schema and compiler
+1.1.0 for Operations Hub on 27 December 2026, subject to successful
+[verification](../reviews/2026-12-27-operations.md#verification).
+The checks passed on disposable databases and Keycloak. The approval
+covers scoped queries and changes, Studio drafts, review and publication,
+administrative session termination and provider sign-out. The catalogue,
+policy, provider, component and telemetry versions remain unchanged.
+Production deployment is excluded.
+
+- Use same-origin HTTPS, a server session, CSRF checks and fresh authorization.
+  Deny stale sessions and clear protected client state on revocation.
+- Restrict worker claims and renewals to the platform store. Recover expired
+  leases without repeating business writes.
+- Separate runtime and migration grants. Limit access to approved objects
+  and scoped operations under ADR-022. Keep business credentials out of
+  authored definitions and the browser.
+- Restrict and audit diagnostic access. Keep credentials, private request
+  values and row contents out of logs. Test trace continuity and sink failures.
+
+### Consequences and validation
+
+The release check compares the API and catalogue to their declared versions.
+The other versions define implementation targets. Require the
+[boundary checks](../reviews/2026-12-26-gate-c.md#boundary-review-for-owners)
+before enabling each capability. The shared platform owner login in the
+disposable D1 environment cannot demonstrate separate runtime privileges.
+Keep production deployment and environment promotion under their own review.
