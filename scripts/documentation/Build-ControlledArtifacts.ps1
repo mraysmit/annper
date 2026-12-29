@@ -231,20 +231,68 @@ foreach ($line in Get-Content -LiteralPath $DesignPath) {
 $foundation = @{
     'NFR-BUILD-001' = 'Repeat builds and identical deployment checked'
     'NFR-OBS-001'   = 'HTTP and job correlation checked. Provider telemetry pending'
-    'NFR-SEC-003'   = 'Secret scan clear for checked inputs. Seven UI dependency findings open'
-    'WDES-005'      = 'Scalar and PostgreSQL fixture round trips passed. Application mappings pending'
-    'WDES-011'      = '11 PostgreSQL provider tests passed. Application and external adapter coverage pending'
+    'NFR-SEC-003'   = 'No secret detections or high or critical package matches in the checked D1 inputs. Injection testing pending'
+    'WDES-005'      = 'Scalar and PostgreSQL fixture round trips passed. Published application bindings pending'
+    'WDES-011'      = '20 provider and five Operations Hub database tests passed. External adapter coverage pending'
     'WDES-012'      = 'HTTP and job identifiers checked. Full operation lineage pending'
     'WDES-013'      = 'Shell keyboard, zoom and automated checks passed. Workflow and speech review pending'
-    'WDES-018'      = 'Reproducibility, health and compatible rollback passed. Findings and production promotion open'
-    'WDES-020'      = 'Lost commit reply and receipt recovery passed. Authorized status and client recovery pending'
-    'WDES-025'      = '29 PostgreSQL store tests passed. Qualification review and second engine pending'
+    'WDES-018'      = 'Reproducibility, health and compatible rollback passed. Production promotion pending'
+    'WDES-020'      = 'Provider receipt and lost commit reply checks'
+    'WDES-025'      = '31 PostgreSQL store tests passed. PostgreSQL 19.0 qualified for D1. Second engine pending'
 }
 foreach ($id in $foundation.Keys) {
     $row = @($rows | Where-Object Id -eq $id)
     if ($row.Count -ne 1) { throw "D1 evidence must refer to one controlled requirement: $id" }
-    $row[0].Runtime = "[D1 review](../reviews/2026-12-24-gate-c/index.md) · " + $foundation[$id]
+    $row[0].Runtime = "[D1 review](../reviews/2026-12-27-gate-c.md) · " + $foundation[$id]
     $row[0].Status = 'Foundation evidence recorded. Acceptance pending'
+}
+
+$policy = @{
+    'FR-SEC-002' = 'Inactive and missing application subjects denied'
+    'FR-SEC-003' = 'At least one active role required in the requested application'
+    'FR-SEC-004' = 'First authorized default or first authorized application in supplied group order'
+    'FR-SEC-005' = 'Application membership and display options checked. Menu filtering pending'
+    'FR-SEC-006' = 'Active role grants combined independent of order'
+    'FR-SEC-007' = 'Disabled screen options remain disabled after grants and overrides'
+    'FR-SEC-008' = 'A screen override replaces the full role result, including explicit denial'
+    'WDES-027'   = 'Foreign role and screen references rejected. [Published definition checks](../../server/host/src/test/java/dev/mars/annper/api/PublishedDefinitionTest.java) cover provider bindings. [Session checks](../../server/host/src/test/java/dev/mars/annper/acceptance/BrowserSignInIT.java) cover publication changes, rollback and digest mismatch'
+}
+foreach ($id in $policy.Keys) {
+    $row = @($rows | Where-Object Id -eq $id)
+    if ($row.Count -ne 1) { throw "Policy evidence must refer to one controlled requirement: $id" }
+    $row[0].Runtime = '[Core policy tests](../../server/core/src/test/java/dev/mars/annper/release/PolicyCompilerTest.java) · ' + $policy[$id]
+    $row[0].Status = 'Core policy evidence recorded. End-to-end acceptance pending'
+}
+
+$session = @($rows | Where-Object Id -eq 'WDES-026')
+if ($session.Count -ne 1) { throw 'Expected one WDES-026 requirement' }
+$session[0].Runtime = '[Two-host sign-in](../../server/host/src/test/java/dev/mars/annper/acceptance/BrowserSignInIT.java) · PKCE, secure cookie attributes, verified subject, published options, logout CSRF and cross-host revocation. [Store tests](../../server/adapters/src/test/java/dev/mars/annper/adapter/store/conformance/StoreConformance.java) cover idle and absolute expiry'
+$session[0].Runtime += '. [Keycloak and Chrome](../../server/host/src/test/java/dev/mars/annper/acceptance/KeycloakIT.java) cover HTTPS host sign-in, browser cookie handling and local sign-out'
+$session[0].Status = 'Disposable Keycloak tested. Deployment and full route coverage pending'
+
+$publication = @($rows | Where-Object Id -eq 'WDES-027')
+$publication[0].Runtime += '. [Publication checks](../../server/host/src/test/java/dev/mars/annper/api/PublicationChecks.java) cover reviewed digest, stale revision and lost provider capability'
+$journey = '[Operations Hub journey](../../server/host/src/test/java/dev/mars/annper/acceptance/HubJourneyIT.java)'
+$session[0].Runtime += ". $journey covers administrative termination and provider sign-out"
+$recovery = @($rows | Where-Object Id -eq 'WDES-020')
+$recovery[0].Runtime += ". $journey covers interrupted responses, status by key, restart, owner isolation and withdrawal. [Store checks](../../server/adapters/src/test/java/dev/mars/annper/adapter/store/conformance/StoreConformance.java) cover competing keys and the bounded list"
+$recovery[0].Status = 'Operations Hub user and worker recovery exercised. Retention policy pending'
+$effects = @($rows | Where-Object Id -eq 'WDES-021')
+$effects[0].Runtime = "$journey covers failed delivery, restart and independent workers. [Delivery checks](../../server/adapters/src/test/java/dev/mars/annper/adapter/store/postgres/PostgresStoreTest.java) cover duplicate events and retry limits"
+$effects[0].Status = 'Local invalidation exercised. Cache reuse disabled'
+$publication[0].Runtime += ". $journey covers Studio publication and application role isolation"
+$publication[0].Status = 'Operations Hub publication exercised. General authoring pending'
+
+$operations = @{
+    'WDES-019' = 'Draft editing, validation, separate area reviews, scheduled publication without a host or browser and rollback'
+    'WDES-028' = 'Administrator separation, approval of grants and separation of Studio and application access'
+    'FR-ACC-011' = 'Order insert, update and logical delete plus customer editing and two-session conflict resolution'
+}
+foreach ($id in $operations.Keys) {
+    $row = @($rows | Where-Object Id -eq $id)
+    if ($row.Count -ne 1) { throw "Expected one requirement for $id" }
+    $row[0].Runtime = "$journey · " + $operations[$id]
+    $row[0].Status = 'Operations Hub examples exercised. Full acceptance pending'
 }
 
 # ---------------------------------------------------------- write matrix
