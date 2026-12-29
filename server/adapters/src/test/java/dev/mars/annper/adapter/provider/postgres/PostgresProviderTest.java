@@ -92,9 +92,7 @@ class PostgresProviderTest {
         assertTrue(stores.releases().save(stores.releases().publication(APP).publish(1), "test", EDITOR));
 
         business.start();
-        var owner = source();
-        owner.setUser(business.getUsername());
-        owner.setPassword(business.getPassword());
+        var owner = installer();
         Flyway.configure().dataSource(owner).locations("classpath:db/business").load().migrate();
         try (var connection = owner.getConnection(); var statement = connection.createStatement();
                 var fixture = getClass().getResourceAsStream("/provider/business.sql")) {
@@ -163,7 +161,7 @@ class PostgresProviderTest {
                 var editor = new RequestContext(new SubjectId(changes.edits().getFirst().fields().get("name").toString()),
                         CorrelationId.create());
                 var accepted = assertInstanceOf(Accepted.class, operations.reserve(
-                        new Submission(APP, 1, SCOPE, UUID.randomUUID(), changes.digest(1), editor)));
+                        new Submission(APP, 1, SCOPE, UUID.randomUUID(), changes, editor)));
                 barrier.await(10, TimeUnit.SECONDS);
                 return provider.apply(accepted, changes).outcome();
             })).toList();
@@ -327,6 +325,87 @@ class PostgresProviderTest {
         assertEquals(1, count("select count(*) from annper_evidence.receipt where operation_id = ?", operation.id()));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "delete from annper_evidence.changed_row where operation_id = ?",
+            "delete from annper_evidence.changed_row where operation_id = ? and ordinal = 1",
+            "update annper_evidence.changed_row set ordinal = 2 where operation_id = ? and ordinal = 1",
+            "update annper_evidence.changed_row set row_id = 0 where operation_id = ? and ordinal = 0",
+            "update annper_evidence.changed_row set row_version = -1 where operation_id = ? and ordinal = 1",
+            "update annper_evidence.receipt set row_count = 1 where operation_id = ?"
+    })
+    void damagedReceiptCannotProveCommitOrPermitReplay(String damage) throws SQLException {
+        String name = UUID.randomUUID().toString();
+        var changes = batch(insert(Map.of("name", name)), insert(Map.of("name", name)));
+        var accepted = reserve(changes);
+        var operation = accepted.operation();
+        var written = provider.apply(accepted, changes);
+        assertEquals(COMMITTED, written.outcome());
+        assertEquals(written, provider.receipt(operation).orElseThrow());
+
+        // Only the fixture owner can simulate missing or damaged recovery evidence.
+        try (var connection = installer().getConnection(); var statement = connection.prepareStatement(damage)) {
+            statement.setObject(1, operation.id());
+            assertTrue(statement.executeUpdate() > 0);
+        }
+        assertTrue(provider.receipt(operation).isEmpty());
+        var duplicate = provider.apply(accepted, changes);
+        assertEquals(UNKNOWN, duplicate.outcome());
+        assertTrue(duplicate.rows().isEmpty());
+        assertEquals(2, count("select count(*) from sample where label = ?", name));
+    }
+
+    @Test
+    void statusAndDuplicateDispatchRejectAConsistentlyShortenedReceipt() throws SQLException {
+        String name = UUID.randomUUID().toString();
+        var changes = batch(insert(Map.of("name", name)), insert(Map.of("name", name)));
+        var accepted = reserve(changes);
+        assertEquals(COMMITTED, provider.apply(accepted, changes).outcome());
+        try (var connection = installer().getConnection()) {
+            for (String sql : List.of("delete from annper_evidence.changed_row where operation_id = ? and ordinal = 1",
+                    "update annper_evidence.receipt set row_count = 1 where operation_id = ?")) {
+                try (var statement = connection.prepareStatement(sql)) {
+                    statement.setObject(1, accepted.operation().id());
+                    assertEquals(1, statement.executeUpdate());
+                }
+            }
+        }
+        assertTrue(operations.settle(accepted.operation().id(), UNKNOWN));
+        var reloaded = platform.open().operations().find(accepted.operation().id()).orElseThrow();
+        assertEquals(2, reloaded.submission().expectedRows());
+        assertTrue(provider.receipt(reloaded).isEmpty(), "A shortened receipt cannot prove the entire batch");
+        assertEquals(UNKNOWN, provider.apply(accepted, changes).outcome());
+        assertEquals(2, count("select count(*) from sample where label = ?", name));
+    }
+
+    @Test
+    void aMismatchedReservationNeverReachesTheBusinessTable() throws SQLException {
+        String name = UUID.randomUUID().toString();
+        var changes = batch(insert(Map.of("name", name)));
+        var inconsistent = new Submission(APP, 1, SCOPE, UUID.randomUUID(), changes.digest(1), 2, EDITOR);
+        var accepted = assertInstanceOf(Accepted.class, operations.reserve(inconsistent));
+        assertEquals(REJECTED, provider.apply(accepted, changes).outcome());
+        assertEquals(0, count("select count(*) from sample where label = ?", name));
+        assertEquals(0, count("select count(*) from annper_evidence.receipt where operation_id = ?", accepted.operation().id()));
+    }
+
+    @Test
+    void aLegacyOperationDoesNotTakeItsExpectedCountFromTheReceipt() throws SQLException {
+        var changes = batch(insert(Map.of()));
+        var accepted = reserve(changes);
+        assertEquals(COMMITTED, provider.apply(accepted, changes).outcome());
+        var id = accepted.operation().id();
+        try (var connection = platform.source().getConnection();
+                var statement = connection.prepareStatement("update operation set expected_rows = null where id = ?")) {
+            statement.setObject(1, id);
+            assertEquals(1, statement.executeUpdate());
+        }
+        var legacy = operations.find(id).orElseThrow();
+        assertTrue(provider.receipt(legacy).isEmpty());
+        assertEquals(new Reservation.Repeated(legacy), operations.reserve(accepted.operation().submission()));
+        assertEquals(REJECTED, provider.apply(new Accepted(legacy), changes).outcome());
+    }
+
     private RowVersion save(Edit edit) {
         var changes = batch(edit);
         var saved = provider.apply(reserve(changes), changes);
@@ -335,7 +414,7 @@ class PostgresProviderTest {
     }
 
     private Accepted reserve(ChangeSet changes) {
-        var submission = new Submission(APP, 1, SCOPE, UUID.randomUUID(), changes.digest(1), EDITOR);
+        var submission = new Submission(APP, 1, SCOPE, UUID.randomUUID(), changes, EDITOR);
         return assertInstanceOf(Accepted.class, operations.reserve(submission));
     }
 
@@ -364,6 +443,13 @@ class PostgresProviderTest {
     private int port() {
         var ports = business.getCurrentContainerInfo().getNetworkSettings().getPorts().getBindings();
         return Integer.parseInt(ports.get(new ExposedPort(5432))[0].getHostPortSpec());
+    }
+
+    private PGSimpleDataSource installer() {
+        var owner = source();
+        owner.setUser(business.getUsername());
+        owner.setPassword(business.getPassword());
+        return owner;
     }
 
     private PGSimpleDataSource source() {
