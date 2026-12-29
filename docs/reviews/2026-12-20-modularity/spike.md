@@ -1,6 +1,6 @@
 # Workspace and Studio modularity evidence
 
-20 December 2026 · [Tasks](../../IMPLEMENTATION_PLAN.md#ui-acceptance-register) · [Run the experiment](../../../spikes/modularity/README.md) · [Reviewed source ranges](index.md) · [Reference inventory changes](test-bridge.md)
+20 December 2026 · [Tasks](../../IMPLEMENTATION_PLAN.md#ui-acceptance-register) · [Run the experiment](../../../spikes/modularity/README.md) · [Reviewed source ranges](ui-modularity.md) · [Reference inventory changes](test-bridge.md)
 
 ## Decision boundary
 
@@ -31,7 +31,7 @@ A clean copy regenerated the same traceability file. Six deliberate errors in a 
 
 ## Movement and acceptance ledger
 
-W and S identify the Workspace and Studio snapshots in the [original review](index.md). Each row describes a path omitted from the new entry point. The existing offline pages and legacy extraction helpers still have reference consumers. Removing them now would break that comparison. The [M02 bridge](test-bridge.md) lists the remaining consumers. No production route has been switched.
+W and S identify the Workspace and Studio snapshots in the [original review](ui-modularity.md). Each row describes a path omitted from the new entry point. The existing offline pages and legacy extraction helpers still have reference consumers. Removing them now would break that comparison. The [M02 bridge](test-bridge.md) lists the remaining consumers. No production route has been switched.
 
 | Work and reviewed lines | Replacement and observable evidence | Remaining acceptance |
 |---|---|---|
