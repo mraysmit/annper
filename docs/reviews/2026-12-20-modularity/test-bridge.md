@@ -1,6 +1,6 @@
 # M02 · Testing across file moves
 
-**20 December 2026** · [Backlog](../../IMPLEMENTATION_PLAN.md#ui-acceptance-register) · [Original review](index.md) · [M01 baseline](baseline.md)
+**20 December 2026** · [Backlog](../../IMPLEMENTATION_PLAN.md#ui-acceptance-register) · [Original review](ui-modularity.md) · [M01 baseline](baseline.md)
 
 Workspace and the Node contracts now call the same [field validator](../../../prototype/workspace-validation.js). It accepts field definitions and a values object and returns problems in field order. The page loads a classic script for local `file://` use. The Node entry exports `validate` directly. This move preserves the sample’s conversion and date rules. Exact decimals and calendar semantics remain in M09.
 
@@ -64,7 +64,7 @@ In a separate native date-time control, entering 07092026, Tab and 1001 gave an 
 
 The combined inventory matched 46 files and 16,942 lines. No configuration digest changed.
 
-Use the [original normalization](index.md#snapshot-inventory) and the following replacements and additions. The historical review ranges refer to their recorded snapshot. In the current Workspace page, the original service through form collector moved down eight lines and the code following validation moved up twelve lines. Use the named entries above for the reorganized test runner.
+Use the [original normalization](ui-modularity.md#snapshot-inventory) and the following replacements and additions. The historical review ranges refer to their recorded snapshot. In the current Workspace page, the original service through form collector moved down eight lines and the code following validation moved up twelve lines. Use the named entries above for the reorganized test runner.
 
 | File | Lines | SHA-256 prefix |
 |---|---:|---|
