@@ -3,6 +3,7 @@ package dev.mars.annper.acceptance;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -70,6 +71,13 @@ class WebServerIT {
     }
 
     @Test
+    void cannotSignInWithoutAnIdentityProvider() throws Exception {
+        var response = get("/auth/login");
+        assertTrue(List.of(401, 403, 404).contains(response.statusCode()), "Unexpected status " + response.statusCode());
+        assertTrue(response.headers().allValues("Set-Cookie").isEmpty());
+    }
+
+    @Test
     void packagedAndPublishedContractMatchTheClientBaseline() throws Exception {
         var expected = JSON.readTree(Files.readString(Path.of("src/main/openapi/openapi.json")));
         var packaged = JSON.readTree(Files.readString(Path.of("target/contract/openapi.json")));
@@ -77,8 +85,16 @@ class WebServerIT {
         var response = get("/api/v1/openapi", "Accept", "application/json");
         assertEquals(200, response.statusCode());
         assertEquals("3.1.0", expected.path("openapi").asString());
-        assertEquals("1.0.0", expected.path("info").path("version").asString());
+        assertEquals("1.4.0", expected.path("info").path("version").asString());
+        assertEquals("readSession", expected.path("paths").path("/api/v1/session").path("get").path("operationId").asString());
         assertEquals(expected, JSON.readTree(response.body()), "Published contract differs from the generated client input");
+    }
+
+    @Test
+    void anonymousRequestsCannotSelectAnIdentity() throws Exception {
+        var denied = get("/api/v1/session", "X-Subject", "east");
+        assertEquals(401, denied.statusCode());
+        assertEquals("sign-in-required", JSON.readTree(denied.body()).path("code").asString());
     }
 
     @Test
@@ -175,22 +191,37 @@ class WebServerIT {
     @Test
     void keepsTheCorrelationIdOfTheCallerAndLogsIt() throws Exception {
         var sent = UUID.randomUUID().toString();
-        assertEquals(sent, correlationId(get("/api/v1/kept", CORRELATION_ID, sent)));
-        assertEquals(sent, server.awaitLog("GET /api/v1/kept answered 404").path("correlationId").asString());
+        assertEquals(sent, correlationId(get(VALIDATE, CORRELATION_ID, sent)));
+        assertTrue(server.awaitRequestLog(sent).path("message").asString().startsWith("GET " + VALIDATE + " answered 405"));
     }
 
     @Test
     void replacesACorrelationIdThatIsNotAUuid() throws Exception {
-        var used = correlationId(get("/api/v1/replaced", CORRELATION_ID, "not a UUID"));
-        assertNotEquals("not a UUID", used);
-        assertEquals(used, server.awaitLog("/api/v1/replaced").path("correlationId").asString());
+        var used = correlationId(get("/api/v1/replaced", CORRELATION_ID, "private-header"));
+        assertEquals(4, UUID.fromString(used).version());
+        server.awaitRequestLog(used);
+        assertFalse(server.output().contains("private-header"));
     }
 
     @Test
-    void keepsTheQueryOutOfTheLog() throws Exception {
-        get("/api/v1/search?name=private-value");
-        server.awaitLog("GET /api/v1/search answered 404");
-        assertFalse(server.output().contains("private-value"), server.output());
+    void keepsUnmatchedPathsQueriesAndCookiesOutOfTheLog() throws Exception {
+        var response = get("/api/v1/health-private-record?name=private-query", "Cookie", "token=private-cookie");
+        assertEquals(404, response.statusCode());
+        var log = server.awaitRequestLog(correlationId(response));
+        assertTrue(log.path("message").asString().startsWith("GET unmatched answered 404"));
+        assertFalse(server.output().contains("private-"));
+    }
+
+    @Test
+    void keepsCustomMethodsAndPayloadsOutOfTheLog() throws Exception {
+        var request = HttpRequest.newBuilder(URI.create(address + "/api/v1/missing"))
+                .timeout(Duration.ofSeconds(10))
+                .method("PRIVATE-METHOD", HttpRequest.BodyPublishers.ofString("private-body")).build();
+        var response = client.send(request, BodyHandlers.ofString());
+        var log = server.awaitRequestLog(correlationId(response));
+        assertTrue(log.path("message").asString().startsWith("OTHER unmatched answered " + response.statusCode()));
+        assertFalse(server.output().contains("PRIVATE-METHOD"));
+        assertFalse(server.output().contains("private-body"));
     }
 
     private HttpResponse<String> get(String path, String... headers) throws Exception {
