@@ -1,7 +1,7 @@
 # annper Delivery and Governance Plan
 
-**Version:** 0.40\
-**Date:** 2026-12-24\
+**Version:** 0.46\
+**Date:** 2026-12-27\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Delivery sequence, ownership, decisions, risks, and quality gates
@@ -28,21 +28,21 @@ linked from section 7 and governed by
 
 ### 1.1 Current position
 
-| Area | Position at 24 December 2026 |
+| Area | Position at 27 December 2026 |
 |---|---|
-| Delivery phase | Gates A and B passed on 21 December 2026. Phase 2 is active and starts with the production foundation, [D1](../IMPLEMENTATION_PLAN.md#first-production-work--d1) |
+| Delivery phase | Gates A and B passed on 21 December 2026. Gate C passed on 27 December. Phase 3 starts with D2 security and D3 metadata for Operations Hub. |
 | Reference baseline | All 300 files matched the reviewed manifest on 21 December 2026 (section 9.2). ADR-009 establishes the canonical source for each component |
 | Prototypes | Workspace runs the versions published by Studio. The 19 December usability changes cover 13 findings (functional specification section 33.1). The prototype suite comprises 112 contract checks and [60 browser journey passes](../reviews/2026-12-20-modularity/test-bridge.md) covering 486 steps. The live automatic demo runs the same 35 chapters across 10 topics as its regression journey. It exercises nine sample Workspace screens and visits 18 Studio pages. The [test design](../TECHNICAL_DESIGN.md#live-browser-journey) records the coverage limits. The previous player remains available for reference. Keyboard, forced-color and accessibility-tree checks are recorded in the [review](../reviews/2026-12-19-usability/index.html#assistive). Screen-reader speech and owner review remain pending. |
-| Replacement code | Production code is approved to start under [ADR-012](annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code). The [project structure](../IMPLEMENTATION_PLAN.md#first-production-work--d1) is built, with checks that reject forbidden dependencies. The web server and worker start, check their settings, write structured logs and connect to the platform database. There are no business features or business data yet. The [modularity experiment](../reviews/2026-12-20-modularity/spike.md) and the [order validation program](../reviews/2026-12-23-qualification/index.md) stay separate from it and establish no production result. |
+| Replacement code | Production code is approved to start under [ADR-012](annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code). The [project structure](../IMPLEMENTATION_PLAN.md#first-production-work--d1) is built, with checks that reject forbidden dependencies. The web server and worker start, check their settings, write structured logs and connect to the platform database. There are no business features or business data yet. The [modularity experiment](../reviews/2026-12-20-modularity/spike.md) and the [order validation program](../reviews/2026-12-23-qualification/order-validation.md) stay separate from it and establish no production result. |
 | Behavior | B1 resolved all 18 requirements. D-011, D-017 and D-020 remain approved. D-021 limits Operations Hub to single-target business writes. |
 | First application | Mark Raysmith owns Operations Hub and approved its B3 catalogue, 14 acceptance scenarios and `ops-b3.1` fixtures on 21 December 2026. |
 | Authentication | D-005 approved: OpenID Connect with a server-side session |
-| Data stores | D-004 and D-013 establish provider neutrality. PostgreSQL is the first provider and store engine ([ADR-013](annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database)). The platform store passes its conformance suite. The [business provider tests](../../server/adapters/src/test/java/dev/mars/annper/adapter/provider/postgres/PostgresProviderTest.java) cover typed data, concurrency, rollback and recovery with disposable tables. Qualification remains open for both adapters at Gate C. |
+| Data stores | Both PostgreSQL 19.0 adapters are [qualified for D1](annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database). The business scope is single-target writes with independent platform row counts. Production deployment remains open. |
 | Technology | [ADR-012](annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code) selects Java 25, Quarkus and Unify's UI stack for D-001 and D-008. The [first-slice decisions](annper-architecture-decisions.md#adr-015--service-transport) cover transport, hosting, encoding, infrastructure, publication reviews and online operation. |
 | API | The [first OpenAPI contract](../../server/host/src/main/openapi/openapi.json) covers scalar validation and shared problems. The UI build generates TypeScript types. D-007 adopts typed JSON for the first slice. Dataset endpoints remain to be built. |
 | UI foundation | Workspace and Studio have separate entry points and share Unify's theme, navigation, search and help patterns. [Browser checks](../../server/host/src/test/java/dev/mars/annper/acceptance/ShellChecks.java) cover the empty shells. Business workflows and screen-reader speech remain open. |
-| Test environment | The [D1 rehearsal](../../README.md#rehearse-deployment-and-rollback) checks repeatable packaging, identical tested and deployed files, database separation, health and software rollback. Production placement and promotion remain open. |
-| Next gate | [Gate C review](../reviews/2026-12-24-gate-c/index.md) held on 24 December. PostgreSQL qualification, dependency findings and design §35 readiness remain open. |
+| Test environment | The [D1 rehearsal](../../README.md#rehearse-deployment-and-rollback) checks repeatable packaging, identical tested and deployed files, database separation, health and restart. Cross-version rollback is deferred during development. Production placement and promotion remain open. |
+| Next gate | [Gate D](#gate-d--vertical-slice-proven) requires a working, tested Operations Hub slice. |
 
 ### 1.2 Evidence boundary
 
@@ -240,12 +240,15 @@ packages start after it passes.
   infrastructure types; secrets remain outside source and logs
   (NFR-BUILD-001, NFR-OBS-001, NFR-SEC-003).
 
-**Reviewed on 24 December 2026. Gate C remains open.** Mark Raysmith approved
+**Gate C passed on 27 December 2026.** Mark Raysmith approved
 the six [first-slice decisions](annper-architecture-decisions.md#adr-015--service-transport)
-and their stated deferrals. The [review record](../reviews/2026-12-24-gate-c/index.md)
-separates the passing adapter suites from the remaining qualification,
-dependency findings, object catalogue, contracts and owner acceptance.
-D2 and D3 wait for the gate decision.
+and their stated deferrals. The [follow-up](../reviews/2026-12-26-gate-c.md)
+records D1 database qualification and the Operations Hub connection policy.
+On 27 December Mark Raysmith approved the [contract versions and boundaries](annper-architecture-decisions.md#adr-023--first-slice-contracts-and-boundaries).
+After the successful release, rollback and security checks, Mark Raysmith
+accepted the [Phase 3 plan](../reviews/2026-12-27-gate-c.md) for the six
+roles in design §35 and approved Gate C as migration technical lead.
+This authorizes D2 and D3 for Operations Hub. Production deployment remains open.
 
 ### Gate D — Vertical slice proven
 
@@ -299,14 +302,14 @@ overdue pending owner review.
 |---|---|---|---|---|---|
 | R-001 | Wrong source copy becomes the reference | Active | Legacy technical owner | 2026-12-21 | Apply ADR-009 and reopen affected selections if the manifest changes or source evidence contradicts them |
 | R-002 | Source reading misstates behavior | Open | Test/quality owner | 2026-12-21 | Resolve ambiguous rows by decision and test the decided behavior |
-| R-004 | Provider behavior diverges from the typed contract | Open | Database owner | 2026-12-23 | D1 provider tests passed. Decide how Operations Hub keys map to the provider under D-010 and prove the mapping. |
+| R-004 | Provider behavior diverges from the typed contract | Open | Database owner | 2026-12-23 | D-010 key mapping passed the disposable database checks. Verify the authored bindings, policy and business journeys at Gate D. |
 | R-005 | Unsafe legacy behavior is reproduced | Controlled | Security owner | 2026-12-23 | D-011 permits only approved Fix, Retire, or justified Preserve dispositions |
 | R-006 | Late ambiguity changes a delivered workflow | Open | Product/domain owner | 2026-12-21 | Unresolved behavior blocks Gate B |
 | R-007 | Authoring accepts unsafe executable definitions | Open | Migration technical lead | 2026-12-23 | Compiler validation plus authoring security tests |
 | R-008 | Caches leak data or serve stale results | Open | Migration technical lead | 2026-12-23 | Scoped keys, authorization recheck, durable invalidation, isolation tests |
 | R-009 | Framework is selected without accessibility/performance evidence | Open | UI/workflow owner | 2026-12-23 | ADR-012 selected the framework before this evidence existed. Check the shared controls in D1. Screen-reader speech and performance on the production screens are required by Gate D |
 | R-011 | Unrealistic test data creates false confidence | Open | Test/quality owner | 2026-12-23 | Versioned synthetic data at section 44 profiles |
-| R-012 | Toolchain creates workstation-specific builds | Open | Operations owner | 2026-12-23 | [Repeat builds](../reviews/2026-12-24-deployment/index.md) matched. Repeat on a reviewed commit after resolving the [dependency findings](../reviews/2026-12-24-gate-c/index.md#dependency-and-secret-checks). |
+| R-012 | Toolchain creates workstation-specific builds | Open | Operations owner | 2026-12-23 | [Repeat builds](../reviews/2026-12-24-deployment.md) matched. Repeat on a reviewed commit after resolving the [dependency findings](../reviews/2026-12-24-gate-c.md#dependency-and-secret-checks). |
 | R-014 | Historical features enter scope accidentally | Controlled | Product/domain owner | 2026-12-23 | D-019 and D-020 gate inclusion |
 | R-015 | Generic UI behavior is simplified prematurely | Controlled | UI/workflow owner | 2026-12-23 | Map replacements to FR-CMD-* and FR-CTL-* requirements |
 | R-016 | Access to the reference source is lost | Open | Legacy technical owner | 2026-12-21 | Maintain the checksum baseline and a controlled archival copy |
@@ -334,16 +337,16 @@ safe default permits deferral only where Gate C explicitly allows it.
 | D-001 | Select the browser framework and design system | UI/workflow owner | Gate C | Approved | [ADR-012](annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code) |
 | D-002 | Select the service transport | Migration technical lead | Gate C or safe deferral | HTTPS and JSON with polling approved. Push deferred | [ADR-015](annper-architecture-decisions.md#adr-015--service-transport) |
 | D-003 | Select hosting and deployment topology | Operations owner | Gate C or safe deferral | Separate host, worker and databases approved. Production placement deferred | [ADR-016](annper-architecture-decisions.md#adr-016--hosting-and-deployment) |
-| D-004 | Select and qualify application providers; none is privileged | Database owner | First at Gate C; later per Phase 4 group | PostgreSQL selected first; D1 provider suite passed, qualification pending | [ADR-005](annper-architecture-decisions.md#adr-005--engine-agnostic-platform-store-and-configurable-providers), [ADR-013](annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database), [ADR-021 proposal](annper-architecture-decisions.md#adr-021--postgresql-business-write-evidence) |
+| D-004 | Select and qualify application providers; none is privileged | Database owner | First at Gate C; later per Phase 4 group | PostgreSQL 19.0 qualified for D1 single-target writes on 26 December 2026 | [ADR-005](annper-architecture-decisions.md#adr-005--engine-agnostic-platform-store-and-configurable-providers), [ADR-013](annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database), [ADR-021](annper-architecture-decisions.md#adr-021--postgresql-business-write-evidence) |
 | D-005 | Use OpenID Connect with a server-side session; automated-client identity remains open | Security owner | Gate C | Interactive sign-in approved | [ADR-004](annper-architecture-decisions.md#adr-004--openid-connect-sign-in-with-a-server-side-session) |
 | D-006 | Compatibility duration | — | — | Closed: not applicable | — |
 | D-007 | Select the dataset wire contract using representative payloads | Migration technical lead | Gate C or safe deferral | Typed JSON approved. Optimisation deferred | [ADR-017](annper-architecture-decisions.md#adr-017--dataset-encoding) |
 | D-008 | Select the supported implementation runtime and toolchain | Migration technical lead | Gate C | Approved | [ADR-012](annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code) |
 | D-009 | Select canonical reference source per component | Legacy technical owner | Gate A | Approved | [ADR-009](annper-architecture-decisions.md#adr-009--canonical-reference-source-by-component) |
-| D-010 | Define each authored application's database schema or connection policy | Database owner | Before application database design | Open per application | Pending |
+| D-010 | Define each authored application's database schema or connection policy | Database owner | Before application database design | Operations Hub approved on 26 December 2026. Open for other applications | [ADR-022](annper-architecture-decisions.md#adr-022--operations-hub-connection-policy) |
 | D-011 | Fix or Retire legacy defects by default; Preserve requires a reason | Product/domain owner | Gate B entry | Approved | [ADR-001](annper-architecture-decisions.md#adr-001--legacy-defect-disposition-policy) |
 | D-012 | Side-by-side routing unit | — | — | Closed: not applicable | — |
-| D-013 | Keep the platform store engine-agnostic and qualify engines through one conformance suite | Migration technical lead | First at Gate C; second by Gate E | PostgreSQL selected first; D1 store suite passed, qualification pending | [ADR-005](annper-architecture-decisions.md#adr-005--engine-agnostic-platform-store-and-configurable-providers), [ADR-013](annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database) |
+| D-013 | Keep the platform store engine-agnostic and qualify engines through one conformance suite | Migration technical lead | First at Gate C; second by Gate E | PostgreSQL 19.0 platform store qualified for D1 on 26 December 2026 | [ADR-005](annper-architecture-decisions.md#adr-005--engine-agnostic-platform-store-and-configurable-providers), [ADR-013](annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database) |
 | D-014 | Select queue, distributed cache, and object storage when needed | Operations owner | Before the dependent phase | PostgreSQL jobs approved. External broker, distributed cache and object store deferred | [ADR-018](annper-architecture-decisions.md#adr-018--jobs-caching-and-file-storage) |
 | D-015 | Deliver governed web authoring in the first release and decide its approval model | Product/domain owner | Approval model at Gate C | Independent digest-bound approval for each changed area approved | [ADR-019](annper-architecture-decisions.md#adr-019--publication-reviews) |
 | D-016 | Confirm online-only behavior or approve a secure offline design | UI/workflow owner | Gate C or safe deferral | Online-only approved | [ADR-020](annper-architecture-decisions.md#adr-020--online-operation) |
@@ -358,22 +361,17 @@ safe default permits deferral only where Gate C explicitly allows it.
 | D-025 | Define multiple-match joins, active dataset exports and host setting precedence | Product/domain owner | Gate B | Approved | [ADR-010](annper-architecture-decisions.md#adr-010--phase-1-behavior-decisions) |
 | D-026 | Select the first application, accountable owner and initial screens | Product/domain owner | Gate B | Approved | [ADR-011](annper-architecture-decisions.md#adr-011--operations-hub-scope) |
 | D-027 | Support desktop and laptop displays in the first release, without a compact layout | Product/domain and UI/workflow owners | Before the D1 UI foundation | Approved | [ADR-014](annper-architecture-decisions.md#adr-014--desktop-and-laptop-layout-for-the-first-release) |
+| D-028 | Version the first-slice contracts and agree security and operations boundaries | Migration technical lead, security and operations owners | Gate C | Approved for Operations Hub with [API 1.2.0 and metadata schema and compiler 1.1.0](../reviews/2026-12-27-operations.md#verification) | [ADR-023](annper-architecture-decisions.md#adr-023--first-slice-contracts-and-boundaries) |
 
 ## 8. Immediate actions and blockers
 
 Work proceeds in this order:
 
-1. Build the [D1 production foundation](../IMPLEMENTATION_PLAN.md#first-production-work--d1)
-   under ADR-012 and ADR-013. The project structure, the web server and worker,
-   the platform store, the first business provider, the first API contract
-   and the UI shells are built. The isolated deployment and rollback checks passed.
-2. Qualify the PostgreSQL platform-store and application-provider adapters
-   independently in the production modules.
-3. Settle D-010 before designing the Operations Hub database.
-4. Resolve the seven UI dependency findings, version the remaining slice contracts,
-   confirm security and operations boundaries and collect owner acceptance.
-   Recheck [design §35](annper-modern-web-system-design.md#35-definition-of-implementation-ready)
-   and record the Gate C outcome before D2 and D3 start.
+1. Implement D2 sessions, authorization and the threat model alongside D3
+   compiler, catalogue and store operations in the [delivery plan](../IMPLEMENTATION_PLAN.md).
+2. Validate bindings against the [Operations Hub catalogue](../reviews/2026-12-26-gate-c.md#operations-hub-key-review).
+   Recheck PostgreSQL qualification on any change to the tested combination.
+3. Integrate the two packages in D4 and demonstrate the complete slice at Gate D.
 
 ## 9. Reference baseline
 
@@ -507,5 +505,14 @@ decision status and delivery deadline remain canonical in section 7.
 | ADR-010 | D-025 join matches, export scope and host configuration | Approved |
 | ADR-011 | D-026 first application and D-019/D-021 slice boundaries | Approved for Operations Hub |
 | ADR-012 | D-001 and D-008 production technology and start of production code | Approved |
-| ADR-013 | D-004 and D-013 first database | Approved; qualification pending |
+| ADR-013 | D-004 and D-013 first database | Approved and qualified for D1 |
 | ADR-014 | D-027 desktop and laptop layout for the first release | Approved |
+| ADR-015 | D-002 service transport | Approved for first slice |
+| ADR-016 | D-003 hosting and deployment | Approved for first slice |
+| ADR-017 | D-007 dataset encoding | Approved for first slice |
+| ADR-018 | D-014 jobs, caching and file storage | Approved for first slice |
+| ADR-019 | D-015 publication reviews | Approved for first slice |
+| ADR-020 | D-016 online operation | Approved for first slice |
+| ADR-021 | D-004 PostgreSQL business write evidence | Approved for D1 |
+| ADR-022 | D-010 Operations Hub connection policy | Approved for Operations Hub |
+| ADR-023 | D-028 First-slice contracts and boundaries | Approved for Operations Hub |
