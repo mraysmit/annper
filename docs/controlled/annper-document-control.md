@@ -1,7 +1,7 @@
 # annper Document Control
 
-**Version:** 0.38\
-**Date:** 2026-12-24\
+**Version:** 0.44\
+**Date:** 2026-12-27\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Document authority, versions, evidence, traceability, and approvals
@@ -55,10 +55,10 @@ functional specification and migration-master gates define completeness.
 | Document | Version/status | Owner | Required baseline approval |
 |---|---|---|---|
 | Functional specification | 0.27 / controlled working baseline | Product/domain owner | Product, legacy technical, security, test/quality |
-| Modern web system design | 0.27 / controlled working baseline | Migration technical lead | Product, security, database, operations, UI/workflow, test/quality |
-| Migration master | 0.40 / controlled working baseline | Migration technical lead | Product, security, database, operations, legacy technical, test/quality |
-| Architecture decision records | 0.11 / controlled working baseline | Migration technical lead | Owners named by each ADR |
-| Document control | 0.38 / controlled working baseline | Test/quality owner | Owners of linked evidence and tests |
+| Modern web system design | 0.28 / controlled working baseline | Migration technical lead | Product, security, database, operations, UI/workflow, test/quality |
+| Migration master | 0.46 / controlled working baseline | Migration technical lead | Product, security, database, operations, legacy technical, test/quality |
+| Architecture decision records | 0.15 / controlled working baseline | Migration technical lead | Owners named by each ADR |
+| Document control | 0.44 / controlled working baseline | Test/quality owner | Owners of linked evidence and tests |
 
 ### 3.1 Derived and working artifacts
 
@@ -141,6 +141,12 @@ last present at commit `bb1991a`.
 | 2026-12-24 | Functional 0.27, design 0.26, master 0.38, ADRs 0.10, control 0.36 | Recorded D1 step 6, the shared controls, empty Workspace and Studio shells and packaged browser checks. | Working baseline. No new approvals. R-009 and Gate C remain open. |
 | 2026-12-24 | Functional 0.27, design 0.26, master 0.39, ADRs 0.10, control 0.37 | Recorded D1 step 7, the repeat builds, deployment and compatible software rollback in an isolated test environment. | Working baseline. No new approvals. PostgreSQL qualification and Gate C remain open. |
 | 2026-12-24 | Functional 0.27, design 0.27, master 0.40, ADRs 0.11, control 0.38 | Reviewed Gate C, recorded first-slice defaults and deferrals, proposed the provider outcome strategy and linked D1 evidence to traceability. | Mark Raysmith approved ADR-015 through ADR-020 for the first slice. ADR-021, PostgreSQL qualification, Gate C and baseline approval remain pending. |
+| 2026-12-26 | Functional 0.27, design 0.27, master 0.41, ADRs 0.11, control 0.39 | [Gate C follow-up](../reviews/2026-12-26-gate-c.md) records two removed advisories, the isolated suite patch trial and fixture key checks. | No new approvals. Gate C remains open. |
+| 2026-12-26 | Functional 0.27, design 0.27, master 0.42, ADRs 0.12, control 0.40 | Added independent platform counts, verified rollback and tested the Operations Hub connection policy. | Mark Raysmith approved ADR-022 and qualified both PostgreSQL 19.0 adapters for D1 under ADR-013 and ADR-021 subject to the successful rehearsal. Gate C and production approval remain open. |
+| 2026-12-27 | Functional 0.27, design 0.28, master 0.43, ADRs 0.13, control 0.41 | [Readiness review](../reviews/2026-12-27-gate-c.md) covers the coordinated UI upgrade, contract versions and security and operations boundaries. | Mark Raysmith approved ADR-023 for Operations Hub. Gate C and production approval remain open. |
+| 2026-12-27 | Functional 0.27, design 0.28, master 0.44, ADRs 0.13, control 0.42 | Recorded [Gate C](annper-migration-master.md#gate-c--architecture-approved) after the upgraded release passed verification. | Mark Raysmith accepted the Operations Hub Phase 3 plan and approved Gate C. Production and baseline approval remain open. |
+| 2026-12-27 | Functional 0.27, design 0.28, master 0.45, ADRs 0.14, control 0.43 | Recorded [API 1.1.0 verification](../reviews/2026-12-27-published-access.md#verification) under ADR-023. | Mark Raysmith renewed approval for the Operations Hub session read on successful verification. No business records, writes or production approval. |
+| 2026-12-27 | Functional 0.27, design 0.28, master 0.46, ADRs 0.15, control 0.44 | Recorded [Operations Hub verification](../reviews/2026-12-27-operations.md#verification) under ADR-023. | Mark Raysmith approved API 1.2.0 and metadata schema and compiler 1.1.0 on successful verification. Production deployment remains excluded. |
 
 ## 7. Approval record
 
@@ -167,4 +173,13 @@ The 23 December 2026 decisions cover
 and [the display scope](annper-architecture-decisions.md#adr-014--desktop-and-laptop-layout-for-the-first-release).
 On 24 December 2026 Mark Raysmith approved the six first-slice defaults
 and deferrals in [ADR-015 through ADR-020](annper-architecture-decisions.md#adr-015--service-transport).
-The [Gate C review](../reviews/2026-12-24-gate-c/index.md) records the open items.
+On 26 December 2026 Mark Raysmith approved [D-010 for Operations Hub](annper-architecture-decisions.md#adr-022--operations-hub-connection-policy)
+and approved D1 qualification of the PostgreSQL store and provider subject to
+a successful rehearsal with [independent receipt checks](annper-architecture-decisions.md#adr-021--postgresql-business-write-evidence).
+The [rehearsal](../reviews/2026-12-26-gate-c.md#platform-v2) met that condition.
+On 27 December 2026 Mark Raysmith approved [ADR-023](annper-architecture-decisions.md#adr-023--first-slice-contracts-and-boundaries)
+for the Operations Hub contract versions and security and operations boundaries.
+On the same date Mark Raysmith accepted the [Operations Hub plan](../reviews/2026-12-27-gate-c.md)
+as product, security, database, UI/workflow, operations and test owner and
+approved Gate C as migration technical lead. This leaves the baseline
+decisions above and production promotion open.
