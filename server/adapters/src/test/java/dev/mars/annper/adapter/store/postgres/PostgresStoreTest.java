@@ -12,13 +12,14 @@ import dev.mars.annper.values.CorrelationId;
 import dev.mars.annper.values.Digest;
 import dev.mars.annper.values.RequestContext;
 import dev.mars.annper.values.SubjectId;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
 
-/** Runs the common store tests on PostgreSQL, and checks two promises that only its own SQL can break. */
+/** Runs the common store tests on PostgreSQL and verifies PostgreSQL-specific behavior. */
 class PostgresStoreTest extends StoreConformance {
 
     private final RequestContext author = new RequestContext(new SubjectId("author"), CorrelationId.create());
@@ -34,7 +35,7 @@ class PostgresStoreTest extends StoreConformance {
     @Test
     void aSubmissionThatWaitedForAWithdrawalIsNotAdmitted() throws Exception {
         var application = publish("waiting");
-        var submission = new Submission(application, 1, "orders:save", UUID.randomUUID(), Digest.of("input"), author);
+        var submission = new Submission(application, 1, "orders:save", UUID.randomUUID(), Digest.of("input"), 1, author);
         try (var release = engine.source().getConnection()) {
             release.setAutoCommit(false);
             execute(release, "update publication set revision = revision + 1 where application = 'waiting'");
@@ -49,6 +50,22 @@ class PostgresStoreTest extends StoreConformance {
     }
 
     @Test
+    void undoCannotEraseReservedCounts() throws Exception {
+        var application = publish("counted");
+        var submission = new Submission(application, 1, "orders:save", UUID.randomUUID(), Digest.of("batch"), 3, author);
+        var accepted = (Reservation.Accepted) engine.open().operations().reserve(submission);
+        try (var connection = engine.source().getConnection();
+                var script = getClass().getResourceAsStream("/db/platform-undo/U1__platform_store.sql")) {
+            connection.setAutoCommit(false);
+            var sql = new String(script.readAllBytes(), StandardCharsets.UTF_8);
+            var refused = assertThrows(SQLException.class, () -> execute(connection, sql));
+            assertEquals("P0001", refused.getSQLState());
+            connection.rollback();
+        }
+        assertEquals(accepted.operation(), engine.open().operations().find(accepted.operation().id()).orElseThrow());
+    }
+
+    @Test
     void versionsAndHistoryCannotBeRewritten() throws SQLException {
         publish("immutable");
         try (var connection = engine.source().getConnection()) {
@@ -59,6 +76,70 @@ class PostgresStoreTest extends StoreConformance {
                     "delete from release_event where application = 'immutable'"}) {
                 var refused = assertThrows(SQLException.class, () -> execute(connection, sql), sql);
                 assertEquals("P0001", refused.getSQLState(), sql);
+            }
+        }
+    }
+
+    @Test
+    void unresolvedWorkEscalatesAndDuplicateDeliveryAdvancesOnlyOnce() throws Exception {
+        var app = publish("ops");
+        var operations = engine.open().operations();
+        var submission = new Submission(app,1,"customers",UUID.randomUUID(),Digest.of("sample"),1,author);
+        var id = ((Reservation.Accepted) operations.reserveCurrent(submission,1)).operation().id();
+        assertThrows(IllegalStateException.class, () -> operations.deliver(id));
+        try (var connection = engine.source().getConnection()) {
+            for (int attempt=0; attempt<8; attempt++) {
+                execute(connection,"update operation set check_after=now() where id='" + id + "'");
+                assertEquals(id, operations.claimChecks().getFirst().id());
+                assertEquals(0, operations.claimChecks().size());
+            }
+            assertEquals("ATTENTION",operations.delivery(id).name());
+            assertEquals("IN_PROGRESS",operations.find(id).orElseThrow().outcome().name());
+            operations.settle(id,dev.mars.annper.changes.Outcome.COMMITTED);
+            operations.deliver(id);
+            operations.deliver(id);
+            assertEquals("DELIVERED",operations.delivery(id).name());
+            try (var statement = connection.createStatement();
+                 var rows = statement.executeQuery("select count(*),sum(generation) from hub_generation")) {
+                rows.next();
+                assertEquals(2,rows.getInt(1));
+                assertEquals(2,rows.getInt(2));
+            }
+        }
+    }
+
+    @Test
+    void scheduledReleaseRechecksGrantsAndDropsApprovalsOnProviderFailure() throws Exception {
+        var app = new ApplicationId("schedule");
+        var studio = new PostgresStudio(engine.source(), java.util.Set.of("first","second"));
+        var reviewer = new RequestContext(new SubjectId("reviewer"),CorrelationId.create());
+        try (var db = engine.source().getConnection()) {
+            execute(db,"""
+                    insert into studio_grant(subject,authority,proposed_by,approved_by) values
+                    ('author','CONFIGURATOR','first','second'),('reviewer','REVIEW_LAYOUT','first','second')
+                    """);
+            studio.run(app,author,tx -> {
+                tx.replace("candidate",java.util.Set.of("LAYOUT"),java.util.Set.of("author"));
+                return null;
+            });
+            for (int attempt=0; attempt<2; attempt++) {
+                studio.run(app,reviewer,tx -> { tx.review("LAYOUT","Checked"); return null; });
+                studio.run(app,author,tx -> { tx.schedule(java.time.Instant.now().plusSeconds(60),"Publish"); return null; });
+                execute(db,"update studio_schedule set due_at=now() where application='schedule'");
+                if (attempt==0) execute(db,"delete from studio_grant where subject='author'");
+                int round = attempt;
+                studio.publishDue(app, () -> {
+                    assertEquals(1,round,"Revoked publisher must be rejected before the provider check");
+                    throw new IllegalStateException("Provider changed");
+                });
+                if (attempt==0) execute(db,"insert into studio_grant values('author','CONFIGURATOR','first','second')");
+                studio.run(app,author,tx -> {
+                    assertEquals(null,tx.scheduledAt());
+                    assertEquals(0,tx.draft().reviews().size());
+                    assertEquals(0,tx.versions().size());
+                    assertEquals("scheduleCancelled",tx.history().getFirst().action());
+                    return null;
+                });
             }
         }
     }
