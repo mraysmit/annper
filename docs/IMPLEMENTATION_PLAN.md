@@ -466,6 +466,32 @@ a save. The worker carries the operation ID and original correlation ID
 into receipt and delivery logs. Broader diagnostics for other workloads
 and manual speech review remain open for Gate D.
 
+On 29 December 2026, both clean builds in rehearsal `d1-b95ddae379e7`
+produced byte-identical packages. All 167 Java tests, 74 UI tests and
+10 contract checks passed with no skips. V8 measured 96.10% line and
+88.81% branch coverage in the UI. In Chrome, a Support operator found
+a customer conflict using the save reference. The API returned at most
+20 matches for a shared reference, denied the next lookup after revocation
+and returned HTTP 503 without save details when the audit insert failed.
+Deployment `annper-a163aedc99ec` passed startup and restart checks.
+Recovery from invalid configuration took 12.334 seconds, including
+shutdown, rejection of the replacement and verification of stored data.
+
+Cleanup profile `47e89e52f190` repeated the 1,000 failures on API 1.6.0
+with the same mix as API 1.5.0. Across all 11 samples the connection and
+temporary file counts matched the earlier run. Median host handles fell
+from 903 to 858. Both orders kept their original versions and values.
+No transaction produced a receipt.
+
+In profile `0dc9117e0768`, 50 editors completed 400 reads and 100
+atomic updates of 100 rows each. The read p95 was 182.368 ms. The
+update p95 was 438.645 ms and the slowest update took 442.897 ms.
+All requests had distinct correlation IDs in the host log. The forced
+timeout on row 100 rolled back in 1.104 seconds without a receipt.
+Trivy 0.72.0 found no high or critical matches across 427 UI and 274
+Java package entries and detected no secrets in the scanned source
+or rehearsal logs (private report `security-1527fcf7`).
+
 For the manual accessibility review, use a disposable signed-in session
 and record the browser, screen reader, zoom and keyboard sequence. Check
 that the screen reader announces the selected application and tab, active
@@ -480,8 +506,8 @@ without copying customer data. Automated scans cannot establish this result.
 
 **Remaining acceptance work.** Verify the deployed issuer and business
 objects with their owners. Complete isolated authoring preview, operational
-escalation and the
-remaining accessibility, failure and load cases before Gate D.
+escalation and the remaining accessibility, failure and load cases before
+Gate D.
 
 This plan applies the [functional specification](controlled/annper-functional-specification.md), [web system design](controlled/annper-modern-web-system-design.md), [architecture decisions](controlled/annper-architecture-decisions.md) and [migration gates](controlled/annper-migration-master.md) to the requested three-layer architecture. The [first slice backlog](IMPLEMENTATION_PLAN.md#operations-hub-backlog) details D1–D9. This plan changes no controlled decision or approval status.
 
@@ -500,7 +526,7 @@ is named.
 | Draft to publication · permissions copied from another application | PolicyCompilerTest rejects foreign references and ambiguous overrides. Publish a role removal and prove the next request loses the option while another application stays unchanged. Exercise rollback and urgent session termination separately. WDES-027. |
 | Studio to Workspace · administrative privilege used for business access | Check a Studio-only user against both screens and an editor against Studio. Test self-approval, a revoked approver and attempts to remove the second remaining administrator. Verify the recorded decisions. WDES-028. |
 | Host to provider · UI grants used to bypass data scope | Recheck the command, dataset, fields and row scope on the server. Reuse an allowed screen option with a UK record as an EU editor. Refuse the change and preserve the row version. Omit hidden credit from reads, lookups and exports. WDES-003. |
-| Worker and support · stale jobs or sensitive diagnostic output | Recheck authority at execution and deny a revoked job before business effects. Restrict diagnostic reads, audit the reader and check redaction during a sink failure. WebServerIT covers request summaries only. WDES-003, NFR-OBS-001, NFR-SEC-003. |
+| Worker and support · stale jobs or sensitive diagnostic output | HubJourneyIT checks save lookup permissions, audit records for hits, misses and denials, redaction on audit failure and worker correlation during recovery. WebServerIT covers request summaries. Recheck authority at execution and deny a revoked job before business effects. WDES-003, NFR-OBS-001, NFR-SEC-003. |
 
 ### A1 reference verification
 
