@@ -1,0 +1,126 @@
+import { useEffect, useState } from 'react'
+import { Button } from 'antd'
+import { AppstoreOutlined, LogoutOutlined, ReloadOutlined } from '@ant-design/icons'
+import { getSession, type Session } from '../client'
+import { getLayout, recentOperations, RequestError, rows, type Layout, type Row, type SaveStatus } from '../client/hub'
+import { signOut } from '../client/signOut'
+import { Dialog, EmptyState } from '../components/Controls'
+import { Records } from './Records'
+
+type Application = Session['applications'][number]
+type Loaded = { layout: Layout; lookups: Record<string, Row[]> }
+
+export function Workspace() {
+  const [session, setSession] = useState<Session>()
+  const [notice, setNotice] = useState('')
+  const [denied, setDenied] = useState(false)
+  useEffect(() => {
+    let alive = true
+    let request = 0
+    async function check() {
+      const ticket = ++request
+      try {
+        const reply = await getSession()
+        if (!alive || ticket !== request) return
+        setSession(reply.ok ? reply.session : undefined)
+        setDenied(!reply.ok && reply.problem.status === 403)
+        setNotice(reply.ok || reply.problem.status === 401 ? '' : reply.problem.detail)
+      } catch {
+        if (alive && ticket === request) {
+          setSession(undefined)
+          setNotice('Unable to check your session. Refresh to try again.')
+        }
+      }
+    }
+    void check()
+    const timer = window.setInterval(check, 30000)
+    window.addEventListener('focus', check)
+    return () => { alive = false; clearInterval(timer); window.removeEventListener('focus', check) }
+  }, [])
+  const app = session?.applications[0]
+  if (!session || !app) return <><EmptyState icon={<AppstoreOutlined aria-hidden />} title="No applications yet">
+    <span>Published applications you can use will appear here.</span>
+    {notice && <span role="alert"> {notice}</span>}
+    <br />{denied ? <Button onClick={() => void signOut(true).catch(() => setNotice('Sign out failed'))}>Sign out</Button>
+      : <a href="/auth/login">Sign in</a>} · <a href="/studio/">Studio</a>
+  </EmptyState>{denied && <div className="workbench"><History /></div>}</>
+  return <Hub key={[session.subject, app.definitionVersion, app.revision].join('/')} app={app} />
+}
+
+const outcomes: Record<SaveStatus['outcome'], string> = {
+  COMMITTED: 'Committed', IN_PROGRESS: 'In progress', UNKNOWN: 'Unconfirmed',
+  REJECTED: 'Rejected', FAILED: 'Failed', CONFLICT: 'Conflict',
+}
+
+function History() {
+  const [open, show] = useState(false)
+  const [epoch, refresh] = useState(0)
+  const [history, setHistory] = useState<SaveStatus[]>()
+  const [error, fail] = useState('')
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    setHistory(undefined)
+    fail('')
+    recentOperations().then(items => { if (active) setHistory(items) }).catch(reason => {
+      if (active) fail(reason instanceof RequestError ? reason.message : 'Unable to check operations.')
+    })
+    return () => { active = false }
+  }, [open, epoch])
+  return <>
+    <Button onClick={() => show(true)}>Recent operations</Button>
+    {open && <Dialog title="Recent operations" close={() => { show(false); setHistory(undefined) }}>
+      <div className="toolbar"><h3>Last 20 saves</h3>
+        <Button onClick={() => refresh(n => n + 1)} icon={<ReloadOutlined aria-hidden />}>Check status</Button></div>
+      {error ? <p role="alert">{error}</p> : !history ? <p role="status">Checking operations…</p>
+        : !history.length ? <p role="status">No recent operations.</p> : <>
+          {history.some(item => ['IN_PROGRESS', 'UNKNOWN'].includes(item.outcome)) &&
+            <p role="alert">Wait for confirmation before saving again. Give support the operation reference if the status stays unresolved.</p>}
+          <div className="scroll"><table><thead><tr><th>Operation</th><th>Status</th><th>Refresh</th><th>Started (UTC)</th></tr></thead>
+            <tbody>{history.map(item => <tr key={item.operation}>
+              <td>{item.dataset === 'orders' ? 'Orders' : 'Customers'}<div className="reference">{item.operation}</div></td>
+              <td>{outcomes[item.outcome]}</td>
+              <td>{({ PENDING: 'Pending', DELIVERED: 'Delivered', ATTENTION: 'Contact support', NONE: '—' })[item.delivery ?? 'NONE']}</td>
+              <td>{new Date(item.acceptedAt).toLocaleString('en-GB', { timeZone: 'UTC' })}</td>
+            </tr>)}</tbody></table></div>
+        </>}
+    </Dialog>}
+  </>
+}
+
+function Hub({ app }: { app: Application }) {
+  const [loaded, setLoaded] = useState<Loaded>()
+  const [error, setError] = useState('')
+  const [revision, refresh] = useState(0)
+  const [selected, select] = useState(new URLSearchParams(location.search).get('screen') ?? 'orders')
+  useEffect(() => {
+    let alive = true
+    const version = app.definitionVersion
+    Promise.all([getLayout(version), rows('customers', version), rows('products', version), rows('employees', version)])
+      .then(([layout, customers, products, employees]) => {
+        if (alive) { setLoaded({ layout, lookups: { customers, products, employees } }); setError('') }
+      }).catch(reason => {
+        if (!alive) return
+        setLoaded(undefined)
+        setError(reason instanceof RequestError ? reason.message : 'Unable to load Operations Hub.')
+      })
+    return () => { alive = false }
+  }, [app.definitionVersion, revision])
+  const screens = loaded?.layout.screens ?? []
+  const screen = screens.find(item => item.id === selected) ?? screens[0]
+  return <div className="workbench">
+    <div className="toolbar"><h2>Operations Hub</h2><a href="/studio/">Studio</a>
+      <History />
+      <Button icon={<LogoutOutlined />} onClick={() => void signOut(true).catch(() => setError('Sign out failed'))}>Sign out</Button>
+    </div>
+    {error && <div role="alert">{error} <Button icon={<ReloadOutlined />} onClick={() => refresh(revision + 1)}>Retry</Button></div>}
+    {!loaded && !error && <p aria-live="polite">Loading Operations Hub…</p>}
+    {loaded && screen && <section className="card">
+      <div className="tabs">{screens.map(item => <button key={item.id} className="tab"
+        aria-pressed={item.id === screen.id} onClick={() => select(item.id)}>{item.title}</button>)}</div>
+      <Records key={screen.id} screen={screen} layout={loaded.layout} lookups={loaded.lookups}
+        version={app.definitionVersion} options={app.screens.find(item => item.id === screen.id)?.options ?? []}
+        changed={() => refresh(n => n + 1)} />
+    </section>}
+  </div>
+}
