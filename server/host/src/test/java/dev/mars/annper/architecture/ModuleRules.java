@@ -63,7 +63,7 @@ final class ModuleRules {
             entry("api", new Rule("host", CORE, anythingExcept(DATABASE))),
             // Knows no database product, so that every engine passes the same tests.
             entry("adapter.store.conformance", new Rule("adapters",
-                    Set.of("values", "release", "changes", "jobs"), anythingExcept(both(WEB, DATABASE)))),
+                    Set.of("values", "access", "release", "changes", "jobs"), anythingExcept(both(WEB, DATABASE)))),
             // These three may create data sources but leave SQL to the adapters.
             entry("startup", new Rule("startup", union(CORE, ADAPTERS), anythingExcept(both(WEB, "java.sql")))),
             entry("host", new Rule("host", union(CORE, ADAPTERS, Set.of("api", "startup")), anythingExcept("java.sql"))),
