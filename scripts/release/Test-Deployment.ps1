@@ -7,12 +7,12 @@ $PSNativeCommandUseErrorActionPreference = $true
 . "$PSScriptRoot/Distribution.ps1"
 $Run = (Resolve-Path -LiteralPath $Run).Path
 $inputs = Get-Content "$Run/inputs.json" -Raw | ConvertFrom-Json
-$actual = Get-FileHash "$Run/inputs.json","$Run/previous.sha256","$Run/candidate.sha256" | Select-Object -ExpandProperty Hash
+$actual = Get-FileHash "$Run/inputs.json","$Run/repeat.sha256","$Run/candidate.sha256" | Select-Object -ExpandProperty Hash
 if (Compare-Object (Get-Content "$Run/verified.sha256") $actual -CaseSensitive -SyncWindow 0) {
     throw 'The inputs or distributions do not match the verified run.'
 }
 Assert-Distribution "$Run/candidate"
-Assert-Distribution "$Run/previous"
+Assert-Distribution "$Run/repeat"
 
 # Every run owns a fresh Compose project. No external networks, named data volumes or fixed ports.
 $project = 'annper-' + [guid]::NewGuid().ToString('N').Substring(0,12)
@@ -58,26 +58,24 @@ function Start-Distribution([string]$Name, [int]$Generation) {
         if ($html.Content -notmatch "<title>annper · $page</title>") { throw "Missing $page" }
     }
     $api = Invoke-WebRequest "$endpoint/api/v1/openapi" -Headers @{Accept='application/json'} -SkipHttpErrorCheck -TimeoutSec 5
-    if ($Name -eq 'candidate') {
-        if ($api.StatusCode -ne 200 -or ($api.Content | ConvertFrom-Json).info.version -ne $inputs.api) {
-            throw 'The deployed API version differs from the tested contract.'
-        }
-    } elseif ($api.StatusCode -ne 404) { throw 'Expected the pre-API version of the host.' }
+    if ($api.StatusCode -ne 200 -or ($api.Content | ConvertFrom-Json).info.version -ne $inputs.api) {
+        throw 'The deployed API version differs from the tested contract.'
+    }
 
     if ($Generation -eq 1) {
-        # One unsettled platform operation and one durable provider receipt must survive both swaps.
+        # One unsettled platform operation and one durable provider receipt must survive the restart.
         Invoke-Database platform @'
 insert into publication(application,revision,latest_version) values ('rehearsal',1,1);
 insert into definition_version(application,version,digest,content,created_by,correlation_id)
     values ('rehearsal',1,repeat('a',64),'test','release',gen_random_uuid());
-insert into operation(id,subject,application,version,publication_revision,scope,key,input_digest,correlation_id)
+insert into operation(id,subject,application,version,publication_revision,scope,key,input_digest,expected_rows,correlation_id)
     values ('11111111-1111-4111-8111-111111111111','release','rehearsal',1,1,'test',
-            '22222222-2222-4222-8222-222222222222',repeat('b',64),gen_random_uuid());
+            '22222222-2222-4222-8222-222222222222',repeat('b',64),1,gen_random_uuid());
 '@
     }
     $platform = Invoke-Database platform @'
 select count(*) from operation where id='11111111-1111-4111-8111-111111111111'
-    and outcome='IN_PROGRESS' and settled_at is null and to_regnamespace('annper_evidence') is null;
+    and outcome='IN_PROGRESS' and settled_at is null and expected_rows=1 and to_regnamespace('annper_evidence') is null;
 '@
     $business = Invoke-Database business @'
 select count(*) from annper_evidence.receipt join annper_evidence.changed_row using(operation_id)
@@ -103,7 +101,7 @@ $settings = @{
     D1_JAVA = $inputs.builder
     D1_POSTGRES = $inputs.postgres
     D1_DISK = $Run.Replace('\','/')
-    D1_RELEASE = 'previous'
+    D1_RELEASE = 'candidate'
     D1_STORE_PASSWORD = [guid]::NewGuid().ToString('N')
     D1_PLATFORM_ADMIN = [guid]::NewGuid().ToString('N')
     D1_BUSINESS_ADMIN = [guid]::NewGuid().ToString('N')
@@ -126,9 +124,8 @@ insert into annper_evidence.receipt(operation_id,application,definition_version,
 insert into annper_evidence.changed_row(operation_id,ordinal,row_id,row_version)
     values ('11111111-1111-4111-8111-111111111111',0,42,2);
 '@
-    Start-Distribution previous 1
-    Start-Distribution candidate 2
-    Start-Distribution previous 3
+    Start-Distribution candidate 1
+    Start-Distribution repeat 2
 } finally {
     try {
         docker @compose logs --no-color host worker *>> $log
@@ -139,4 +136,4 @@ insert into annper_evidence.changed_row(operation_id,ordinal,row_id,row_version)
         }
     }
 }
-Write-Host "Deployment and rollback passed. Evidence in $evidence"
+Write-Host "Startup and restart passed. Evidence in $evidence"
