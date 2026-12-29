@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { expect, test } from 'vitest'
-import { readValidation, type Problem, type Values } from '../client'
+import { createServer } from 'node:http'
+import { signOut } from '../client/signOut'
+import { readSession, readValidation, type Problem, type Session, type Values } from '../client'
 
 const correlationId = 'cf667496-6e55-4866-bdd0-bcdfa9034c74'
 const problem: Problem = {
@@ -24,6 +26,50 @@ function reply(body: unknown, status = 200) {
     },
   })
 }
+
+test('sign out sends the required POST and rejects a refused logout', async () => {
+  let status = 204
+  const server = createServer((request, response) => {
+    const valid = request.method === 'POST' && request.url === '/auth/logout' &&
+      request.headers['x-annper-csrf'] === 'logout'
+    response.writeHead(valid ? status : 400).end()
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  try {
+    const address = server.address()
+    if (address == null || typeof address === 'string') throw new Error('Missing loopback port')
+    Object.defineProperty(globalThis, 'location', {
+      value: new URL(`http://127.0.0.1:${address.port}`), configurable: true,
+    })
+    await signOut()
+    status = 403
+    await expect(signOut()).rejects.toThrow('Sign out failed')
+  } finally {
+    Reflect.deleteProperty(globalThis, 'location')
+    server.close()
+  }
+})
+
+test('accepts published display options and keeps the revision exact', async () => {
+  const application = {
+    id: 'ops', definitionVersion: 'b'.repeat(64), revision: '9007199254740993',
+    screens: [{ id: 'orders', options: ['Refresh'] }],
+  }
+  const session: Session = { subject: 'east', locale: 'en-GB', applications: [application] }
+  expect(await readSession(reply(session))).toStrictEqual({ ok: true, correlationId, session })
+  for (const change of [{ revision: 2 }, { revision: '0' }, { definitionVersion: 'v1' },
+    { connection: 'private' }, { screens: [{ id: 'orders', options: [], grants: [] }] }]) {
+    await expect(readSession(reply({ ...session, applications: [{ ...application, ...change }] }))).rejects.toThrow()
+  }
+  await expect(readSession(reply({ ...session, roles: ['editor'] }))).rejects.toThrow()
+  await expect(readSession(reply({ ...session, applications: [] }))).rejects.toThrow()
+})
+
+test('keeps session denials distinct from malformed errors', async () => {
+  const denied = { ...problem, status: 403, code: 'no-application', issues: [] }
+  expect(await readSession(reply(denied, 403))).toStrictEqual({ ok: false, correlationId, problem: denied })
+  await expect(readSession(reply(denied, 401))).rejects.toThrow()
+})
 
 test('preserves exact wire values and keeps missing fields absent', async () => {
   const values: Values = {
