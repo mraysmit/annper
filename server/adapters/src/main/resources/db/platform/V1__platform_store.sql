@@ -66,6 +66,9 @@ create table operation (
     scope varchar(200) not null,
     key uuid not null,
     input_digest char(64) not null,
+    expected_rows integer check (expected_rows > 0),
+    check_after timestamptz not null default now(),
+    check_attempts integer not null default 0,
     correlation_id uuid not null,
     outcome text not null default 'IN_PROGRESS'
         check (outcome in ('IN_PROGRESS', 'COMMITTED', 'REJECTED', 'CONFLICT', 'FAILED', 'UNKNOWN')),
@@ -74,6 +77,19 @@ create table operation (
     unique (subject, application, scope, key),
     foreign key (application, version) references definition_version,
     check ((outcome = 'IN_PROGRESS') = (settled_at is null))
+);
+
+create index hub_work_due on operation(check_after, accepted_at)
+    where application='ops' and scope in ('customers','orders')
+        and outcome in ('IN_PROGRESS','UNKNOWN','COMMITTED') and check_attempts < 8;
+
+create table hub_change_event (
+    operation_id uuid primary key references operation,
+    delivered_at timestamptz not null default clock_timestamp()
+);
+create table hub_generation (
+    dataset text primary key,
+    generation bigint not null
 );
 
 create table job (
@@ -111,4 +127,70 @@ create table worker (
     id uuid primary key,
     started_at timestamptz not null default clock_timestamp(),
     last_seen_at timestamptz not null default clock_timestamp()
+);
+
+-- Short-lived host state. Never restore live browser sessions from a backup.
+create table web_session (
+    handle_digest varchar(64) primary key check (handle_digest ~ '^[0-9a-f]{64}$'),
+    subject_digest varchar(64),
+    encrypted_state text not null check (length(encrypted_state) > 0),
+    idle_ms bigint not null check (idle_ms > 0),
+    expires_at timestamptz not null,
+    absolute_expiry timestamptz not null,
+    check (expires_at <= absolute_expiry)
+);
+create index web_session_expiry on web_session (expires_at);
+create index session_subject on web_session(subject_digest);
+
+create table studio_grant (
+    subject varchar(255) not null,
+    authority text not null,
+    proposed_by varchar(255) not null,
+    approved_by varchar(255),
+    primary key(subject, authority),
+    check (subject <> proposed_by and subject <> approved_by and proposed_by <> approved_by)
+);
+create table studio_draft (
+    application varchar(64) primary key,
+    generation bigint not null,
+    base_revision bigint not null,
+    content text not null,
+    digest char(64) not null,
+    contributors text[] not null,
+    areas text[] not null
+);
+create table studio_review (
+    application varchar(64) not null references studio_draft on delete cascade,
+    generation bigint not null,
+    digest char(64) not null,
+    area text not null,
+    reviewer varchar(255) not null,
+    reason text not null,
+    primary key(application, area),
+    unique(application, reviewer)
+);
+create sequence studio_generation;
+create table studio_event (
+    id bigint generated always as identity primary key,
+    happened_at timestamptz not null default clock_timestamp(),
+    actor varchar(255) not null,
+    correlation_id uuid not null,
+    action text not null,
+    detail text not null,
+    reason text not null
+);
+create trigger protect_studio_event before update or delete on studio_event
+    for each row execute function reject_rewrite();
+
+-- The draft and reviews remain live until the exact scheduled candidate activates.
+create table studio_schedule (
+    application varchar(64) primary key references studio_draft on delete cascade,
+    generation bigint not null,
+    base_revision bigint not null,
+    digest char(64) not null,
+    publisher varchar(255) not null,
+    correlation_id uuid not null,
+    reason text not null,
+    due_at timestamptz not null,
+    compiler text not null
 );
