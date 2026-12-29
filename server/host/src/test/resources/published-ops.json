@@ -1,0 +1,29 @@
+{
+  "catalogue": "ops-b3.1",
+  "compilerVersion": "1.0.0",
+  "providerVersion": "1.0.0",
+  "policyVersion": "1.0.0",
+  "connection": "ops-db",
+  "datasets": {
+    "orders": {"view":"orders-view","target":"orders-table","key":"id","version":"version"},
+    "customers": {"procedure":"customers-query","target":"customers-table","key":"id","version":"version"},
+    "products": {"view":"products-view","target":null,"key":"id","version":"version"},
+    "employees": {"view":"employees-view","target":null,"key":"id","version":"version"}
+  },
+  "policy": {
+    "schemaVersion": "1.0.0",
+    "application": "ops",
+    "screens": [
+      {"id":"orders","options":{"Edit":true,"Refresh":true}},
+      {"id":"customers","options":{"Refresh":true}}
+    ],
+    "roles": [
+      {"id":"reader","active":true,"grants":[{"screen":{"application":"ops","id":"orders"},"options":["Refresh"]}]},
+      {"id":"editor","active":true,"grants":[{"screen":{"application":"ops","id":"orders"},"options":["Edit"]}]}
+    ],
+    "users": [
+      {"subject":"east","active":true,"preferred":true,"roles":[{"application":"ops","id":"reader"}],"overrides":[]},
+      {"subject":"other","active":true,"preferred":false,"roles":[{"application":"ops","id":"editor"}],"overrides":[]}
+    ]
+  }
+}
