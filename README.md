@@ -95,9 +95,8 @@ docker run --detach --name annper-platform --publish 127.0.0.1:5433:5432 `
   --env POSTGRES_USER=$env:ANNPER_STORE_USERNAME --env POSTGRES_PASSWORD=$env:ANNPER_STORE_PASSWORD postgres:19-alpine
 ```
 
-Start each program in its own terminal. Each one creates or updates the tables when
-it starts. It stops with a message if a setting is missing or wrong, or if it cannot
-reach the database.
+Start each program in its own terminal. Both can initialise a fresh platform
+database. On restart they validate the [development baseline](#development-databases).
 
 ```powershell
 java -jar server/host/target/quarkus-app/quarkus-run.jar     # start the web server
@@ -126,23 +125,126 @@ includes the database, and `/api/v1/health/well`, which shows whether a worker i
 running. Each response has an `X-Correlation-ID` header, and the log lines for that request
 carry the same ID.
 
-Back up the platform database with `pg_dump` before you install a new version. Each
-[migration](server/adapters/src/main/resources/db/platform/) has an
-[undo script](server/adapters/src/main/resources/db/platform-undo/)
-that says how to run it.
+### Development databases
+
+Edit the [platform baseline](server/adapters/src/main/resources/db/platform/V1__platform_store.sql)
+directly during development. Keep one V1 per database. Flyway creates
+the tables on first startup and validates the baseline on restart.
+After editing V1, use a fresh disposable platform database for both
+programs and run a clean build. This also applies to databases created
+with the former V1–V5 scripts. An old checksum stops startup safely.
+Startup never resets existing data. The [cleanup script](server/adapters/src/main/resources/db/platform-undo/U1__platform_store.sql)
+is for empty test databases only.
+
+For the local container above, you can create another database without
+removing the old one. Run the first command once and set the URL in
+both terminals before starting the programs.
+
+```powershell
+docker exec annper-platform createdb -U $env:ANNPER_STORE_USERNAME annper_dev
+$env:ANNPER_STORE_URL = "jdbc:postgresql://localhost:5433/annper_dev"
+```
+
+Keep any database whose contents you need. When taking a backup, use
+`pg_dump --exclude-table-data=public.web_session` to exclude session
+rows. Restoring them could revive a revoked session.
 
 The business provider uses a separate database and credentials. Its
 [receipt migration](server/adapters/src/main/resources/db/business/V1__provider_receipts.sql)
 belongs only in the business database. The host and worker currently migrate
 only the platform store. The [provider tests](server/adapters/src/test/java/dev/mars/annper/adapter/provider/postgres/PostgresProviderTest.java)
-create their own disposable tables while the Operations Hub schema remains open.
+create disposable tables. The [Operations Hub checks](server/adapters/src/test/java/dev/mars/annper/adapter/provider/postgres/OperationsHubTest.java)
+exercise the [approved connection policy](docs/controlled/annper-architecture-decisions.md#adr-022--operations-hub-connection-policy)
+with separate editor and reader accounts. The fixture is for tests only.
+
+### Browser sign-in
+
+Sign-in is off by default. The application shells and scalar validation endpoint
+remain public. Enable the trusted identity provider to use Studio or Workspace.
+No application users, credentials or business records are installed at startup.
+
+After login, `GET /api/v1/session` reads the current Operations Hub publication
+and returns the verified subject, locale, definition digest, revision and
+allowed display options. The shared client calls it through `getSession()`.
+Only the integration test creates sample publications. A new store has none.
+The host returns 401 without a valid session, 403 without an accessible
+publication and 503 when it cannot validate the published definition.
+Display options do not authorize commands or data access.
+
+The [packaged test](server/host/src/test/java/dev/mars/annper/acceptance/BrowserSignInIT.java)
+uses a loopback provider, two hosts and disposable PostgreSQL. It relays
+Secure cookies explicitly. A deployment needs one trusted HTTPS origin,
+an identity provider registered for that origin's `/auth/login` callback,
+and the following settings on every host.
+
+| Environment setting | Purpose |
+|---|---|
+| `QUARKUS_OIDC_TENANT_ENABLED` | Set to `true` only with the rest of this configuration in place. |
+| `QUARKUS_OIDC_AUTH_SERVER_URL`, `QUARKUS_OIDC_CLIENT_ID` | Trusted issuer with discovery and the registered confidential client. |
+| `QUARKUS_OIDC_CREDENTIALS_SECRET`, `QUARKUS_OIDC_TOKEN_STATE_MANAGER_ENCRYPTION_SECRET` | Separate shared secrets supplied by the deployment secret store. Keep them outside source and logs. |
+| `ANNPER_SESSION_ORIGIN` | Exact public HTTPS origin without a trailing slash. Only accept that host at the trusted ingress. |
+| `ANNPER_SESSION_IDLE`, `ANNPER_SESSION_ABSOLUTE` | Positive ISO 8601 durations within the security owner's limits. The idle lifetime cannot exceed the absolute lifetime. No deployment defaults are assumed. |
+| `ANNPER_ADMINISTRATORS` | Comma-separated OIDC subject IDs of at least two independent bootstrap administrators. Without this setting Studio administration is unavailable. |
+| `ANNPER_BUSINESS_URL` | Separate PostgreSQL JDBC URL without credentials or query parameters. The platform database is not a business target. |
+| `ANNPER_BUSINESS_EDITOR`, `ANNPER_BUSINESS_EU`, `ANNPER_BUSINESS_UK` | Passwords from the deployment secret store for the approved `eu_editor`, `eu_reader` and `uk_reader` database roles. |
+
+Navigate to `GET /auth/login` to start the [Quarkus authorization code flow](https://quarkus.io/guides/security-oidc-code-flow-authentication/).
+The host requires PKCE and a nonce. A successful sign-in redirects to
+`/workspace/`. The browser receives an opaque HttpOnly, Secure, SameSite=Lax
+session cookie. PostgreSQL stores the handle digest and encrypted ID token.
+The host checks both deadlines on each protected request. Provider token
+expiry can end the session earlier. Expired rows are removed at sign-in.
+
+Send a same-origin `POST /auth/logout` with the session cookie, matching
+`Origin`, a same-origin `Referer` and `X-Annper-CSRF: logout`. This ends the local session across
+hosts. The [shared sign-out client](ui/client/signOut.ts) sends only the
+origin as referrer for this request because both shells normally suppress
+it. The Sign out button also requests provider logout. Register
+`/workspace/` on the same HTTPS origin as a post-logout redirect. If the
+provider advertises an end-session endpoint, the browser visits it for
+confirmation. Without one, only the local session ends. A Studio security
+administrator can end all local sessions for a subject from Sessions.
+
+The [Keycloak integration test](server/host/src/test/java/dev/mars/annper/acceptance/KeycloakIT.java)
+runs during Maven verification. Docker needs the pinned Keycloak 26.8.2
+image from Quay. The test creates a temporary realm, a disposable PostgreSQL
+store and a fresh Chrome profile. It uses HTTPS for the host with a one-day
+certificate trusted by that profile only. The test realm uses HTTP on a
+loopback port. Deployment-specific issuer, TLS and proxy checks remain open.
+
+The [publication checks](server/host/src/test/java/dev/mars/annper/api/PublicationChecks.java)
+compile and publish the test definition before login. Business authorization
+uses the verified token's `region` claim and the active roles in the current
+publication. A missing or unsupported region prevents a business request.
+The browser cannot supply or change this scope. The [Operations Hub guide](docs/reviews/2026-12-27-operations.md)
+describes grants, publication, business requests and the executable browser journey.
+
+### Background work and coverage
+
+For Operations Hub, supply the same business database settings and bootstrap
+administrator IDs to the worker and host. The worker needs the business
+connection to check receipts and validate provider permissions. It needs no
+browser, TLS or OIDC client credentials. Without business settings it records
+its heartbeat only. Use the [worker and coverage review](docs/reviews/2026-12-28-worker.md)
+for scheduling, retry limits, evidence and outstanding checks.
+
+Run `mvn clean verify -Pcoverage` from the repository root. Keep the
+generated HTML reports private. Open `ui/target/coverage/index.html`
+for React and client tests and `server/host/target/site/jacoco/index.html`
+for the Java host and its API package. The coverage profile collects data
+from the actual host processes before the tests stop them.
 
 ### Rehearse deployment and rollback
 
+During development the check covers startup and restart on the same
+baseline. Cross-version upgrades and rollback are deferred until a
+release needs to preserve an earlier database. Earlier reviews describe
+the checks that ran with the previous schema history.
+
 Run the [release check](scripts/release/Test-Release.ps1) in PowerShell 7.4 or
 later on Windows with Maven 3.9.11, JDK 25, Git, tar and Docker Compose v2
-or newer. Use Linux containers and a clone that contains commit `8b60999`.
-The release check pins Chrome 159.0.8154.112. Set `ANNPER_BROWSER` to that
+or newer. Use Linux containers.
+The release check pins Chrome 159.0.8154.113. Set `ANNPER_BROWSER` to that
 test executable if your normal browser has a different version.
 
 ```powershell
@@ -152,10 +254,16 @@ test executable if your normal browser has a different version.
 The script copies the root POM, `server/` and `ui/` into a new directory. It
 includes uncommitted source files listed by Git. Check `git status` before
 running it. It never checks out a different revision in your working tree.
-It packages the candidate and the pre-API revision in a digest-pinned Maven
-image and checks that a second clean build of the candidate produces
+It packages the candidate in a digest-pinned Maven image and checks
+that a second clean build of the candidate produces
 identical files. The Windows runner runs the full Maven suite, including the browser
 and PostgreSQL tests, against the candidate packages from that image.
+
+The runner also checks the [first-slice versions](scripts/release/contracts.json)
+against the OpenAPI baseline, Operations Hub fixture and acceptance references.
+The pinned Node runtime writes the test results to `contracts.log`. The runner
+records the versions and review file hashes in `inputs.json`. Review files stay
+outside the distribution archive.
 
 The [Compose environment](scripts/release/compose.yaml) has two PostgreSQL
 servers with different credentials. Only the HTTP port is published, on
@@ -163,15 +271,14 @@ loopback. The host and worker can reach the platform store. A separate
 installer runs the candidate's business migrations using Flyway. No
 business credentials go to the host or worker at this stage.
 
-The rehearsal starts the old programs, switches to the candidate and
-restores the old programs against the same databases. It checks hashes,
-both UI pages, the API version, health, fresh worker registrations and
-preservation of a pending operation and its receipt. It leaves the schemas
-in place during rollback. The temporary services and volumes are removed
-at the end.
+The check starts the candidate and then starts the identical second
+build against the same databases. It checks hashes, both UI pages, the
+API version, health, fresh worker registrations and preservation of a
+pending operation, its edit count and receipt. The temporary services
+and volumes are removed at the end.
 
 Look in the printed `artifacts/d1-…/` directory for source archives,
-the previous and candidate distributions, checksums, logs, test reports
+both builds, checksums, logs, test reports
 under `source/` and a deployment record in JSON Lines format. Keep this
 directory private. To repeat the deployment with the same verified files,
 replace the path below with the printed directory.
@@ -180,10 +287,33 @@ replace the path below with the printed directory.
 ./scripts/release/Test-Deployment.ps1 -Run 'artifacts/d1-<run>'
 ```
 
+### Check release dependencies and secrets
+
+Refresh the two Trivy databases, then run the [offline check](scripts/release/Test-ReleaseSecurity.ps1)
+against a completed rehearsal. Use the run directory printed by the release script.
+
+```powershell
+docker run --rm --volume annper-d1-trivy:/root/.cache/trivy aquasec/trivy:0.72.0 fs --download-db-only
+docker run --rm --volume annper-d1-trivy:/root/.cache/trivy aquasec/trivy:0.72.0 fs --download-java-db-only
+./scripts/release/Test-ReleaseSecurity.ps1 -Run 'artifacts/d1-<run>'
+```
+
+The check verifies the archived source and candidate files, scans the UI lock
+including development dependencies and checks both packaged Java applications.
+It scans source, current release scripts and rehearsal logs for secrets. It fails
+on high or critical matches, secret detections or missing evidence. Keep the
+reports under the run's `security-…` directory private.
+
 ### API contract
 
 With the web host running, request the [OpenAPI 3.1 document](server/host/src/main/openapi/openapi.json)
-as JSON. The validation endpoint checks wire types without reading or saving business data.
+as JSON. API 1.2.0 adds Studio commands, layouts, scoped reads and changes
+to the [session API](docs/reviews/2026-12-27-published-access.md).
+API 1.3.0 adds [recent operations and status checks](docs/reviews/2026-12-27-operations.md#recover-a-save)
+for the signed-in user. The 1.4.0 candidate adds delivery status and Studio
+scheduling. Approval for both changes under ADR-023 is pending.
+The validation endpoint checks wire types without
+reading or saving business data.
 
 ```powershell
 $api = 'http://localhost:8080/api/v1'
@@ -204,16 +334,17 @@ baseline. See [contract changes](CONTRIBUTING.md#api-contract-changes) for the r
 
 - Functional specification: Controlled working baseline 0.27; framework and
   metadata-schema scope defined; applications are authored
-- Modern web system design: Controlled working baseline 0.27; complete,
+- Modern web system design: Controlled working baseline 0.28; complete,
   technology-neutral logical design
-- Migration master: Controlled working baseline 0.40
-- Architecture decision records: Controlled working baseline 0.11
-- Document control: Controlled working baseline 0.38
+- Migration master: Controlled working baseline 0.46
+- Architecture decision records: Controlled working baseline 0.15
+- Document control: Controlled working baseline 0.44
 - Gate A passed on 21 December 2026 after [all 300 reference files matched](docs/IMPLEMENTATION_PLAN.md#a1-reference-verification)
   and the legacy technical owner approved [ADR-009](docs/controlled/annper-architecture-decisions.md#adr-009--canonical-reference-source-by-component).
 - [Gate B](docs/controlled/annper-migration-master.md#gate-b--behavior-decided) passed on 21 December 2026 with approval of the [Operations Hub catalogue, scenarios and fixtures](docs/IMPLEMENTATION_PLAN.md#b3-acceptance-catalogue).
-- Phase 2 is active. [D1 steps 1–7](docs/IMPLEMENTATION_PLAN.md#first-production-work--d1) passed their foundation checks. No business features are exposed yet.
-- [Gate C remains open](docs/reviews/2026-12-24-gate-c/index.md). Resolve the dependency findings, qualification, catalogue and contract gaps and collect owner acceptance before D2 and D3.
+- Phase 3 is active. [Operations Hub](docs/reviews/2026-12-27-operations.md) now includes Studio publication and the secured Orders and Customers screens. Production deployment remains separate.
+- [PostgreSQL 19.0 is qualified for D1](docs/reviews/2026-12-26-gate-c.md#platform-v2). The Operations Hub connection policy is approved and tested on disposable databases. Production deployment remains open.
+- [Gate C passed on 27 December 2026](docs/reviews/2026-12-27-gate-c.md). The suite update cleared all five outstanding UI matches. Release and rollback passed. [ADR-023](docs/controlled/annper-architecture-decisions.md#adr-023--first-slice-contracts-and-boundaries) approves the contract versions and boundaries.
 - Behavior decisions: all 38 defect dispositions, the browser-behavior
   decisions (D-017), and specialist scope (D-020, out of scope) are
   approved; see `docs/controlled/annper-architecture-decisions.md`
@@ -291,15 +422,26 @@ evidence for the applicable requirements and [delivery gates](docs/controlled/an
 
 | Review | Evidence and scope |
 |---|---|
-| [24 December · Gate C review](docs/reviews/2026-12-24-gate-c/index.md) | Architecture decisions, PostgreSQL scope, dependency findings and all eight readiness criteria. |
-| [24 December · Deployment and rollback](docs/reviews/2026-12-24-deployment/index.md) | Repeat-build hashes, PostgreSQL isolation, health checks and software rollback. |
-| [23 December · Order validation](docs/reviews/2026-12-23-qualification/index.md) | Java and browser trial using synthetic data. Gate C remains open. |
-| [20 December · UI modularity](docs/reviews/2026-12-20-modularity/index.md) | [Baseline](docs/reviews/2026-12-20-modularity/baseline.md), [test entry points](docs/reviews/2026-12-20-modularity/test-bridge.md) and [experiment results](docs/reviews/2026-12-20-modularity/spike.md). Follow the [UI acceptance register](docs/IMPLEMENTATION_PLAN.md#ui-acceptance-register) for production work. |
+| [28–29 December · Worker and test coverage](docs/reviews/2026-12-28-worker.md) | Save recovery, scheduled publication, UI and API coverage, and signed-in accessibility checks. |
+| [27 December · Operations Hub](docs/reviews/2026-12-27-operations.md) | Studio publication, Workspace queries, changes and recovery after interrupted saves. |
+| [27 December · Sessions and access drafts](docs/reviews/2026-12-27-sessions.md) | Two-host sign-in, logout and session storage checks, draft parsing and limits of the local provider. |
+| [27 December · Published access](docs/reviews/2026-12-27-published-access.md) | Operations Hub session API, provider checks, permission changes and rollback across hosts. |
+| [27 December · Operations Hub readiness](docs/reviews/2026-12-27-gate-c.md) | Coordinated suite upgrade, first-slice contracts and the eight design checks for Gate C. |
+| [26 December · Gate C follow-up](docs/reviews/2026-12-26-gate-c.md) | Dependency fixes and upgrade trial, Operations Hub key checks and proposed slice contracts. |
+| [24 December · Gate C review](docs/reviews/2026-12-24-gate-c.md) | Architecture decisions, PostgreSQL scope, dependency findings and all eight readiness criteria. |
+| [24 December · Deployment and rollback](docs/reviews/2026-12-24-deployment.md) | Repeat-build hashes, PostgreSQL isolation, health checks and software rollback. |
+| [23 December · Order validation](docs/reviews/2026-12-23-qualification/order-validation.md) | Java and browser trial using synthetic data before Gate C. |
+| [20 December · UI modularity](docs/reviews/2026-12-20-modularity/ui-modularity.md) | [Baseline](docs/reviews/2026-12-20-modularity/baseline.md), [test entry points](docs/reviews/2026-12-20-modularity/test-bridge.md) and [experiment results](docs/reviews/2026-12-20-modularity/spike.md). Follow the [UI acceptance register](docs/IMPLEMENTATION_PLAN.md#ui-acceptance-register) for production work. |
 | [19 December · Usability](docs/reviews/2026-12-19-usability/index.html) | Prototype findings, [accessibility walkthrough](docs/reviews/2026-12-19-usability/index.html#assistive) and [regression coverage](docs/TECHNICAL_DESIGN.md#12-usability-remediation--19-december-2026). |
 
 ## Reference source
 
 Set `LEGACY_SOURCE_ROOT` to the root of the read-only reference source tree.
+For repeated checks on one machine, put the absolute path to the GDFramework
+directory on one line in `legacy-source.user` at the repository root. Git
+ignores this local file. The two read-only checks use it when no parameter
+or environment setting supplies the path. The generator still requires an
+explicit source root to regenerate the baseline.
 The reviewed snapshot is identified by the checksum baseline under `baseline/`
 and described in the delivery and governance plan, section 9. The tools embed
 no share or machine path; when the root is unreachable, the generator reuses
