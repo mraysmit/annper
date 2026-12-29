@@ -1,8 +1,13 @@
 // WebServerIT supplies the loopback address of the packaged host and the Maven-installed Node runtime.
 import assert from 'node:assert/strict'
-import { validateValues } from '../client/index.ts'
+import { getSession, validateValues } from '../client/index.ts'
 
 globalThis.location = new URL(process.argv[2])
+const anonymous = await getSession()
+assert.equal(anonymous.ok, false)
+assert.equal(anonymous.problem.status, 401)
+assert.equal(anonymous.problem.code, 'sign-in-required')
+assert.equal(anonymous.problem.correlationId, anonymous.correlationId)
 const values = {
   decimal: '12345678901234567890.123400',
   integer: '9007199254740993',
