@@ -1,7 +1,7 @@
 # annper Modern Web System Design
 
-**Version:** 0.27\
-**Date:** 2026-12-24\
+**Version:** 0.28\
+**Date:** 2026-12-27\
 **Author:** Mark Ray-Smith — Cityline Ltd\
 **Status:** Controlled working baseline\
 **Scope:** Target web architecture, component boundaries, interfaces, and verification
@@ -37,6 +37,7 @@
 | 0.25 | 2026-12-23 | Applied D-027 to sections 7.1, 8.5 and 11.4. Removed the compact grid layout and the navigation drawer from the first release. |
 | 0.26 | 2026-12-23 | Clarified the build and test wording for NFR-BUILD-001, recorded in document control 0.30. |
 | 0.27 | 2026-12-24 | Aligned the first slice with ADR-015 through ADR-020. The section 35 readiness conditions remain unchanged. |
+| 0.28 | 2026-12-27 | Linked the approved Operations Hub contract versions and boundaries to D-028 and ADR-023. |
 
 ## 1. Purpose and authority
 
@@ -2471,6 +2472,7 @@ assumption.
 | Browser UI framework and design system | D-001 (decided: React with Unify's UI stack and design; ADR-012) | Accessibility and performance results from the production grid/form/tree/dialog/splitter/chart workflows |
 | API language/runtime and hosting model | D-008 (decided: Java 25 and Quarkus; ADR-012) | Team support, lifecycle, async/streaming, identity, provider drivers, telemetry, scale, and cost |
 | Contract style and live channel | D-002, D-007 approved for the first slice | Same-origin HTTPS, typed JSON and polling. Verify dataset compatibility before publishing dataset endpoints. Review proxy behaviour and reconnect before enabling push. |
+| Contract versions and security and operations boundaries | D-028 approved for Operations Hub in [ADR-023](annper-architecture-decisions.md#adr-023--first-slice-contracts-and-boundaries) | Keep the [version manifest](../../scripts/release/contracts.json) with each verified candidate. Check compatibility, authorization, restricted access and redaction before enabling each capability. |
 | Metadata/platform database | D-013 (decided: engine-agnostic and configurable, section 11.6; ADR-005. PostgreSQL first; ADR-013) | PostgreSQL adapter qualified by Gate C; conformance suite on at least two engines before Gate E (WDES-025) |
 | Queue, cache, and object storage | D-014 approved for the first slice | PostgreSQL jobs. External infrastructure deferred pending delivery, lease, durability, encryption, expiry, scale and support evidence. |
 | Authentication and authorization implementation | D-005 (decided: OpenID Connect with a server-side session, section 15.1; ADR-004) | Identity-provider product is a deployment choice; service identity for automated clients is decided before the first automated contract; WDES-026 |
