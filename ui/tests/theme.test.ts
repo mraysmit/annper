@@ -15,7 +15,7 @@ test('Ant Design and native controls use the same suite colours and font', () =>
   expect(css).toContain('font: 16px ' + font)
   expect(theme.token).toMatchObject({
     fontFamily: font, colorText: tokens.ink, colorPrimary: tokens.blue, colorError: tokens.red,
-    controlHeight: 33, borderRadius: 6,
+    colorErrorHover: tokens.red, controlHeight: 33, borderRadius: 6,
   })
 })
 
