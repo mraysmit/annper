@@ -14,9 +14,13 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reportsDirectory: 'target/coverage',
-      include: ['client/**/*.ts', '{workspace,studio}/state/**/*.ts'],
+      include: ['{client,components,workspace,studio}/**/*.{ts,tsx}'],
+      reporter: ['text', 'html', 'json-summary'],
       thresholds: {
         'client/**': { branches: 80 },
+        'components/**': { branches: 80 },
+        'workspace/**': { branches: 80 },
+        'studio/**': { branches: 80 },
         '{workspace,studio}/state/**': { branches: 80 },
       },
     },
