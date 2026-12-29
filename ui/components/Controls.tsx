@@ -12,6 +12,7 @@ export function EmptyState({ icon, title, children }: { icon: ReactNode; title: 
 }
 
 type DialogProps = {
+  cancelLabel?: string
   title: string
   palette?: boolean
   children: ReactNode
@@ -19,7 +20,7 @@ type DialogProps = {
 }
 
 /** Mount only while open. Native modal focus containment and restoration also apply to Escape. */
-export function Dialog({ title, palette, children, close }: DialogProps) {
+export function Dialog({ title, palette, children, close, cancelLabel }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const heading = useId()
   useLayoutEffect(() => {
@@ -37,6 +38,6 @@ export function Dialog({ title, palette, children, close }: DialogProps) {
       </button>
     </div>}
     <div className="dialogBody">{children}</div>
-    <div className="dialogFoot"><Button onClick={close}>{messages.close}</Button></div>
+    <div className="dialogFoot"><Button onClick={close}>{cancelLabel ?? messages.close}</Button></div>
   </dialog>
 }
