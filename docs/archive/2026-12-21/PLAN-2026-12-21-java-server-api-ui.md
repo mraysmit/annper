@@ -172,7 +172,7 @@ Keep PLM, aggregation and specialist limit processing outside scope under D-020.
 
 ## 6. Acceptance and production readiness
 
-Carry forward the [M01–M15 scenarios](TASKS-2026-12-20-ui-modularity.md), [source review](../../reviews/2026-12-20-modularity/index.md) and [experiment results](../../reviews/2026-12-20-modularity/spike.md) as test inputs. Keep the prototype and Node/SQLite experiment isolated. Their passing tests establish reference behavior only. Reproduce all eight findings against the delivered layers.
+Carry forward the [M01–M15 scenarios](TASKS-2026-12-20-ui-modularity.md), [source review](../../reviews/2026-12-20-modularity/ui-modularity.md) and [experiment results](../../reviews/2026-12-20-modularity/spike.md) as test inputs. Keep the prototype and Node/SQLite experiment isolated. Their passing tests establish reference behavior only. Reproduce all eight findings against the delivered layers.
 
 | Regression | Required production test |
 |---|---|
