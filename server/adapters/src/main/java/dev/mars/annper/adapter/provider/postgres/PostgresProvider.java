@@ -45,18 +45,21 @@ public final class PostgresProvider implements BusinessProvider {
         var operation = reservation.operation();
         var submission = operation.submission();
         if (operation.outcome() != Outcome.IN_PROGRESS || !matches(operation) || !table.accepts(changes)
+                || !Objects.equals(submission.expectedRows(), changes.edits().size())
                 || !changes.digest(submission.version()).equals(submission.input())) {
             return result(Outcome.REJECTED);
         }
-        boolean committing = false;
+        boolean mayHaveCommitted = false;
         try (var connection = source.getConnection()) {
             connection.setAutoCommit(false);
             try {
                 // The unique insert waits for any competing transaction before deciding who can write.
                 if (!reserve(connection, operation, changes.edits().size())) {
-                    var existing = receipt(connection, operation);
+                    // Another transaction owns the key. A lookup failure cannot prove it rolled back.
+                    mayHaveCommitted = true;
+                    var existing = readReceipt(connection, operation);
                     connection.rollback();
-                    return existing.orElseGet(() -> result(Outcome.REJECTED));
+                    return existing;
                 }
                 var rows = new ArrayList<RowVersion>();
                 for (var edit : changes.edits()) {
@@ -68,11 +71,11 @@ public final class PostgresProvider implements BusinessProvider {
                     rows.add(changed.get());
                 }
                 recordRows(connection, operation, rows);
-                committing = true;
+                mayHaveCommitted = true;
                 connection.commit();
                 return new Result(Outcome.COMMITTED, rows);
             } catch (SQLException failure) {
-                if (committing) return result(Outcome.UNKNOWN);
+                if (mayHaveCommitted) return result(Outcome.UNKNOWN);
                 try {
                     connection.rollback();
                 } catch (SQLException lost) {
@@ -86,7 +89,7 @@ public final class PostgresProvider implements BusinessProvider {
                 throw failure;
             }
         } catch (SQLException unavailable) {
-            return result(committing ? Outcome.UNKNOWN : Outcome.FAILED);
+            return result(mayHaveCommitted ? Outcome.UNKNOWN : Outcome.FAILED);
         }
     }
 
@@ -139,32 +142,41 @@ public final class PostgresProvider implements BusinessProvider {
 
     @Override
     public Optional<Result> receipt(Operation operation) {
-        if (!matches(operation)) return Optional.empty();
+        if (!matches(operation) || operation.submission().expectedRows() == null) return Optional.empty();
         try (var connection = source.getConnection()) {
-            return receipt(connection, operation);
+            var proof = readReceipt(connection, operation);
+            return proof.outcome() == Outcome.COMMITTED ? Optional.of(proof) : Optional.empty();
         } catch (SQLException failure) {
             throw new IllegalStateException("Business receipt lookup failed", failure);
         }
     }
 
-    private static Optional<Result> receipt(Connection connection, Operation operation) throws SQLException {
+    // A conflicting key with a different identity rejects dispatch. A matching header with
+    // missing or invalid rows leaves the original outcome unresolved, even for zero rows.
+    private static Result readReceipt(Connection connection, Operation operation) throws SQLException {
         try (var query = connection.prepareStatement("""
-                select r.row_count, c.row_id, c.row_version
-                from annper_evidence.receipt r join annper_evidence.changed_row c using (operation_id)
+                select r.row_count, c.ordinal, c.row_id, c.row_version
+                from annper_evidence.receipt r left join annper_evidence.changed_row c using (operation_id)
                 where operation_id = ? and application = ? and definition_version = ? and subject = ?
                   and scope = ? and request_key = ? and input_digest = ?
                 order by c.ordinal
                 """)) {
             identity(query, operation);
             try (var evidence = query.executeQuery()) {
-                if (!evidence.next()) return Optional.empty();
-                int expected = evidence.getInt(1);
+                if (!evidence.next()) return result(Outcome.REJECTED);
+                // An internally consistent but shortened receipt cannot prove the original batch.
+                int expected = operation.submission().expectedRows();
+                if (evidence.getInt(1) != expected) return result(Outcome.UNKNOWN);
                 var rows = new ArrayList<RowVersion>();
                 do {
-                    rows.add(new RowVersion(evidence.getLong(2), evidence.getLong(3)));
+                    int ordinal = evidence.getInt(2);
+                    if (evidence.wasNull() || ordinal != rows.size() || ordinal >= expected) return result(Outcome.UNKNOWN);
+                    var row = new RowVersion(evidence.getLong(3), evidence.getLong(4));
+                    if (row.id() <= 0 || row.version() <= 0) return result(Outcome.UNKNOWN);
+                    rows.add(row);
                 } while (evidence.next());
-                if (rows.size() != expected) throw new SQLException("Incomplete business receipt");
-                return Optional.of(new Result(Outcome.COMMITTED, rows));
+                if (rows.size() != expected) return result(Outcome.UNKNOWN);
+                return new Result(Outcome.COMMITTED, rows);
             }
         }
     }
