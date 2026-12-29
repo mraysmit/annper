@@ -4,7 +4,7 @@
 
 **20 December 2026 · Proposed modular design for review**
 
-[Source review](../../reviews/2026-12-20-modularity/index.md) · [Delivery tasks](TASKS-2026-12-20-ui-modularity.md) · [Production plan](PLAN-2026-12-21-java-server-api-ui.md) · [First slice](PLAN-2026-12-19-first-production-slice.md)
+[Source review](../../reviews/2026-12-20-modularity/ui-modularity.md) · [Delivery tasks](TASKS-2026-12-20-ui-modularity.md) · [Production plan](PLAN-2026-12-21-java-server-api-ui.md) · [First slice](PLAN-2026-12-19-first-production-slice.md)
 
 ## 1. Decision and scope
 
@@ -16,7 +16,7 @@ The [system design](../../controlled/annper-modern-web-system-design.md) §§6.3
 
 ## 2. Findings that drive the split
 
-These are implementation risks in the reference mockups. The [review results](../../reviews/2026-12-20-modularity/index.md#reproduced-behavior) distinguish eight isolated reproductions from the wider static inspection. The scenarios in the last column are acceptance tests to add. The [line inventory](../../reviews/2026-12-20-modularity/index.md) assigns the rest of the source, fixtures and tools.
+These are implementation risks in the reference mockups. The [review results](../../reviews/2026-12-20-modularity/ui-modularity.md#reproduced-behavior) distinguish eight isolated reproductions from the wider static inspection. The scenarios in the last column are acceptance tests to add. The [line inventory](../../reviews/2026-12-20-modularity/ui-modularity.md) assigns the rest of the source, fixtures and tools.
 
 | Priority and source | Observable mechanism and risk | Required boundary and proof |
 |---|---|---|
