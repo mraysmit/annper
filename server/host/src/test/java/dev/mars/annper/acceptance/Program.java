@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -20,6 +21,7 @@ final class Program implements AutoCloseable {
     private static final long LIMIT_SECONDS = 30;
 
     private final Process process;
+    private final HostCoverage coverage;
     private final BlockingQueue<String> lines = new LinkedBlockingQueue<>();
     private final StringBuffer output = new StringBuffer();
     private final Thread reader;
@@ -31,6 +33,7 @@ final class Program implements AutoCloseable {
      */
     Program(String module, Path directory, Map<String, String> environment, String... options) throws IOException {
         var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString()));
+        coverage = HostCoverage.attach(module, command);
         command.addAll(List.of(options));
         command.addAll(List.of("-Dquarkus.http.port=0", "-jar", packaged(module).resolve("quarkus-run.jar").toString()));
 
@@ -38,7 +41,12 @@ final class Program implements AutoCloseable {
         // A setting on the developer's computer must not decide the result.
         builder.environment().keySet().removeIf(name -> name.startsWith("ANNPER_") || name.startsWith("QUARKUS_"));
         builder.environment().putAll(environment);
-        process = builder.start();
+        try {
+            process = builder.start();
+        } catch (IOException failure) {
+            if (coverage != null) coverage.close();
+            throw failure;
+        }
         reader = Thread.ofVirtual().start(this::read);
     }
 
@@ -56,12 +64,21 @@ final class Program implements AutoCloseable {
 
     /** Waits for the next log line whose message contains the text. Every line before it must also be JSON. */
     JsonNode awaitLog(String text) throws InterruptedException {
+        return awaitLog(text, log -> log.path("message").asString().contains(text));
+    }
+
+    JsonNode awaitRequestLog(String id) throws InterruptedException {
+        return awaitLog(id, log -> id.equals(log.path("correlationId").asString())
+                && log.path("message").asString().contains(" answered "));
+    }
+
+    private JsonNode awaitLog(String text, Predicate<JsonNode> matches) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(LIMIT_SECONDS);
         while (true) {
             var line = lines.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
             if (line == null) throw new AssertionError("No log line with \"" + text + "\" in:\n" + output);
             var log = JSON.readTree(line);
-            if (log.path("message").asString().contains(text)) return log;
+            if (matches.test(log)) return log;
         }
     }
 
@@ -87,8 +104,12 @@ final class Program implements AutoCloseable {
     }
 
     @Override
-    public void close() throws InterruptedException {
-        process.destroyForcibly().waitFor();
+    public void close() throws InterruptedException, IOException {
+        try (coverage) {
+            if (coverage != null && process.isAlive()) coverage.collect();
+        } finally {
+            process.destroyForcibly().waitFor();
+        }
     }
 
     private void read() {
