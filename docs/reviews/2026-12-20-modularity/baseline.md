@@ -1,6 +1,6 @@
 # M01 · Workspace and Studio reference baseline
 
-**20 December 2026** · [Backlog](../../IMPLEMENTATION_PLAN.md#ui-acceptance-register) · [Source review](index.md) · [Design](../../TECHNICAL_DESIGN.md#component-boundaries)
+**20 December 2026** · [Backlog](../../IMPLEMENTATION_PLAN.md#ui-acceptance-register) · [Source review](ui-modularity.md) · [Design](../../TECHNICAL_DESIGN.md#component-boundaries)
 
 This record preserves the pre-migration results. [M02](test-bridge.md) tracks the validator move, the test fixtures and the subsequent Edge results.
 
@@ -8,7 +8,7 @@ The reference reproduces **eight known failures** alongside 112 passing contract
 
 ## Snapshot and runner
 
-The comparison uses the working tree over `464ea607487b7a0430d3c56ae1257c55f025db2c`, including uncommitted browser changes and both untracked topic files. Before adding M01 tests, all 42 [inventory](index.md#snapshot-inventory) line counts and normalized SHA-256 prefixes matched. The 160 primary ranges covered lines 1 through the end of each file exactly once, totalling 16,562 lines. This is a source comparison. The [original counts](index.md#scope-and-method) describe that snapshot.
+The comparison uses the working tree over `464ea607487b7a0430d3c56ae1257c55f025db2c`, including uncommitted browser changes and both untracked topic files. Before adding M01 tests, all 42 [inventory](ui-modularity.md#snapshot-inventory) line counts and normalized SHA-256 prefixes matched. The 160 primary ranges covered lines 1 through the end of each file exactly once, totalling 16,562 lines. This is a source comparison. The [original counts](ui-modularity.md#scope-and-method) describe that snapshot.
 
 The only source differences introduced by M01 are below. Use the original inventory's CRLF normalization for these prefixes. All 43 resulting source files matched the combined inventory, totalling 16,770 lines. The existing browser runner, configuration and both application pages stayed unchanged.
 
@@ -72,7 +72,7 @@ The normal contract run reports 112 passes and eight separate `XFAIL` results. O
 | [fields](../../../tests/contracts/modularity.cjs#L158-L164) · M09 draft owner | 9007199254740993 loses one unit. False equals null. | Preserve the exact text and keep false distinct from null. |
 | [schedule](../../../tests/contracts/modularity.cjs#L165-L184) · M14 release service | A due tick while viewing history leaves three releases. Returning to the draft creates the fourth. | Activate once at the first tick and clear the schedule. The second tick does nothing. M14 must also prove execution with browsers closed. |
 
-The [source review](index.md#reproduced-behavior) records the original inputs. Controlled promise resolution and explicit ticks make these cases repeatable. They do not prove every input is reachable through the UI.
+The [source review](ui-modularity.md#reproduced-behavior) records the original inputs. Controlled promise resolution and explicit ticks make these cases repeatable. They do not prove every input is reachable through the UI.
 
 ## Journey ownership
 
