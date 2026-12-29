@@ -1,9 +1,28 @@
-// Check the B3 fixture contract only. These assertions do not exercise a production service.
+// Check the B3 fixture and release baselines without starting a service.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { catalogue as app, subjects, studio, isolation, records, queries, conflicts,
   admission, scenarios } from '../fixtures/operations-hub.mjs';
+
+test('release contracts match the reviewed first slice and its published API', () => {
+  const load = path => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
+  const contracts = load('../../scripts/release/contracts.json');
+  const api = load('../../server/host/src/main/openapi/openapi.json');
+  assert.deepEqual(contracts, {
+    api: '1.4.0', catalogue: app.version, metadataSchema: '1.1.0', compiler: '1.1.0',
+    policy: '1.0.0', provider: '1.0.0', components: '1.0.0', telemetry: '1.0.0'
+  });
+  assert.equal(contracts.api, api.info.version);
+  assert.ok(api.paths['/api/v1/values/validate'].post);
+  assert.equal(api.paths['/api/v1/session'].get.operationId, 'readSession');
+  assert.equal(api.paths['/api/v1/hub/layout'].get.operationId, 'hubLayout');
+  assert.equal(api.paths['/api/v1/hub/operations'].get.operationId, 'hubOperations');
+  assert.equal(api.paths['/api/v1/hub/{dataset}/rows'].get.operationId, 'hubRows');
+  assert.equal(api.paths['/api/v1/hub/{dataset}/changes'].post.operationId, 'hubChanges');
+  assert.equal(api.paths['/api/v1/studio'].get.operationId, 'studioState');
+  assert.equal(api.paths['/api/v1/studio'].post.operationId, 'studioCommand');
+});
 
 test('only the reviewed two-screen application and its dependencies are declared', () => {
   assert.equal(app.version, 'ops-b3.1');
@@ -64,6 +83,55 @@ test('keys are unique and field values satisfy the proposed logical bindings', (
   }
   const retired = records.customers.find(row => !row.active);
   assert.ok(records.orders.some(row => row.customer === retired.id && !row.deleted_at));
+});
+
+// D-010 feasibility check only. Fixture codes are dataset-specific labels.
+// The Java provider accepts positive long keys. Keep exact integers out of JS Number.
+const prefix = { orders: 'O', customers: 'C', products: 'P', employees: 'E' };
+
+function numericKey(dataset, code) {
+  if (!Object.hasOwn(prefix, dataset) || typeof code !== 'string'
+      || code[0] !== prefix[dataset] || !/^[1-9][0-9]{0,18}$/.test(code.slice(1))) {
+    throw new RangeError('Invalid fixture key');
+  }
+  const value = BigInt(code.slice(1));
+  if (value > 9223372036854775807n) throw new RangeError('Key exceeds int64');
+  return value;
+}
+
+test('dataset keys and lookup bindings round-trip through positive int64 values', () => {
+  assert.deepEqual(Object.keys(prefix).sort(), Object.keys(app.datasets).sort());
+  for (const [dataset, rows] of Object.entries(records)) {
+    const fields = app.screens[dataset]?.fields ?? {};
+    for (const row of rows) {
+      const id = numericKey(dataset, row.id);
+      assert.equal(prefix[dataset] + id, row.id);
+      for (const [name, field] of Object.entries(fields)) {
+        if (field.type !== 'lookup') continue;
+        const target = app.lists[field.list].dataset;
+        const code = row[field.column ?? name];
+        const key = numericKey(target, code);
+        const matches = records[target].filter(item => numericKey(target, item.id) === key);
+        assert.equal(matches.length, 1);
+        assert.equal(matches[0].id, code);
+        if (target === 'customers') assert.equal(matches[0].region, row.region);
+      }
+    }
+  }
+  assert.equal(numericKey('orders', 'O9223372036854775807'), 9223372036854775807n);
+  for (const invalid of ['C52', '52', 'O0', 'O052', 'O-1', 'O1.0', 'O1 ', 'O9223372036854775808', null]) {
+    assert.throws(() => numericKey('orders', invalid), RangeError);
+  }
+});
+
+test('the confirmed EU order preserves its inactive customer, version and exact zero amount', () => {
+  const order = records.orders.find(row => numericKey('orders', row.id) === 52n);
+  const customerId = numericKey('customers', order.customer);
+  const customer = records.customers.find(row => numericKey('customers', row.id) === customerId);
+  assert.deepEqual([order.region, order.version, order.status, order.amount], ['EU', 1, 'Confirmed', '0.00']);
+  assert.deepEqual([customer.id, customer.active, customer.region], ['C43', false, 'EU']);
+  const choices = records.customers.filter(row => row.active && row.region === order.region);
+  assert.deepEqual(choices.map(row => row.id), ['C41']);
 });
 
 test('access fixtures distinguish same-region readers, editors, denied users and Studio', () => {
