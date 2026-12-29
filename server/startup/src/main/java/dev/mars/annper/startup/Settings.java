@@ -1,6 +1,8 @@
 package dev.mars.annper.startup;
 
 import io.smallrye.config.ConfigMapping;
+import java.time.Duration;
+import java.util.Optional;
 
 /**
  * The deployment settings of the web server and the worker. Each program checks all of them before it does any work.
@@ -13,6 +15,24 @@ public interface Settings {
 
     /** The platform's own database: definition versions, publication state, operation records and jobs. */
     Store store();
+
+    Optional<Session> session();
+
+    Optional<Business> business();
+    interface Business {
+        String url();
+        String editor();
+        String eu();
+        String uk();
+    }
+
+    Optional<java.util.Set<String>> administrators();
+
+    interface Session {
+        String origin();
+        Duration idle();
+        Duration absolute();
+    }
 
     interface Store {
         Engine engine();
