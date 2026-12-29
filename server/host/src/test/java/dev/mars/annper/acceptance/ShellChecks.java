@@ -51,7 +51,6 @@ final class ShellChecks {
                         assertEquals(200, page.navigate(address + "/" + path + "/").status());
                         page.waitForFunction("scale => devicePixelRatio === scale", scale);
                         assertThat(page.getByRole(AriaRole.MAIN)).isVisible();
-                        page.addScriptTag(new Page.AddScriptTagOptions().setPath(AXE));
                         check(page, name, scale);
                         assertEquals(List.of(), errors, name);
                     }
@@ -144,14 +143,19 @@ final class ShellChecks {
         assertThat(target).hasCSS("outline-width", "3px");
     }
 
-    private static void scan(Page page) {
+    static void scan(Page page) {
+        if (!Boolean.TRUE.equals(page.evaluate("() => !!window.axe"))) {
+            page.addScriptTag(new Page.AddScriptTagOptions().setPath(AXE));
+        }
+        // Wait until controls have finished transitioning from disabled to enabled colours.
+        page.waitForFunction("() => document.getAnimations().every(a => !(a instanceof CSSTransition))");
         assertEquals(true, page.evaluate("""
                 () => [document.documentElement, ...document.querySelectorAll('dialog[open], main, nav')]
                     .every(el => el.scrollWidth <= el.clientWidth)
                 """), "The shell or dialog scrolls horizontally");
         assertEquals(List.of(), page.evaluate("""
                 async () => (await axe.run(document)).violations.map(v => ({
-                  rule: v.id, targets: v.nodes.map(n => n.target)
+                  rule: v.id, nodes: v.nodes.map(n => [n.target, n.failureSummary])
                 }))
                 """), "Accessibility violations");
     }
