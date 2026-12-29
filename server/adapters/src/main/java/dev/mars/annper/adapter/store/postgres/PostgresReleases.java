@@ -27,7 +27,10 @@ public final class PostgresReleases implements ReleaseStore {
 
     @Override
     public DefinitionVersion add(ApplicationId application, String content, RequestContext by) {
-        return database.transaction(sql -> {
+        return database.transaction(sql -> add(sql, application, content, by));
+    }
+
+    static DefinitionVersion add(Sql sql, ApplicationId application, String content, RequestContext by) {
             int number = sql.first("""
                     insert into publication (application, latest_version) values (?, 1)
                     on conflict (application) do update set latest_version = publication.latest_version + 1
@@ -40,13 +43,22 @@ public final class PostgresReleases implements ReleaseStore {
                     by.subject().value(), by.correlation().value()).orElseThrow();
             sql.update("insert into definition_state (application, version) values (?, ?)", application.value(), number);
             return version;
-        });
     }
 
     @Override
     public Optional<DefinitionVersion> version(ApplicationId application, int number) {
         return database.transaction(sql -> sql.first("select * from definition_version where application = ? and version = ?",
                 PostgresReleases::version, application.value(), number));
+    }
+
+    @Override
+    public Optional<Published> published(ApplicationId application) {
+        return database.transaction(sql -> sql.first("""
+                select p.revision, v.* from publication p
+                join definition_state s using (application)
+                join definition_version v using (application, version)
+                where p.application = ? and s.state = 'PUBLISHED'
+                """, row -> new Published(row.getLong("revision"), version(row)), application.value()));
     }
 
     @Override
@@ -65,8 +77,11 @@ public final class PostgresReleases implements ReleaseStore {
 
     @Override
     public boolean save(Publication changed, String reason, RequestContext by) {
-        var application = changed.application().value();
-        return database.transaction(sql -> {
+        return database.transaction(sql -> save(sql, changed, reason, by));
+    }
+
+    static boolean save(Sql sql, Publication changed, String reason, RequestContext by) {
+            var application = changed.application().value();
             int updated = sql.update("update publication set revision = revision + 1 where application = ? and revision = ?",
                     application, changed.revision());
             if (updated == 0) return false;
@@ -76,7 +91,6 @@ public final class PostgresReleases implements ReleaseStore {
                     .sorted(Comparator.comparing(version -> version.getValue() == PublicationState.PUBLISHED))
                     .forEach(version -> saveState(sql, changed, version, reason, by));
             return true;
-        });
     }
 
     @Override
