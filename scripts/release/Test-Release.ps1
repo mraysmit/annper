@@ -6,7 +6,6 @@ param()
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
-$previousCommit = '8b6099996f525c2720715af74111593a95d38802'
 $builder = 'maven:3.9.11-eclipse-temurin-25@sha256:407c4423cec0cf2981055bc2c6c0dc211d9605b6669279b95997f2d1c7e91e2c'
 $postgres = 'postgres@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8'
 $id = [guid]::NewGuid().ToString('N').Substring(0,12)
@@ -46,8 +45,8 @@ try {
     $chrome = Get-Item -LiteralPath ($originalBrowser ?? "$programFiles/Google/Chrome/Application/chrome.exe")
     $env:ANNPER_BROWSER = $chrome.FullName
     $browser = $chrome.VersionInfo.ProductVersion
-    if ($browser -ne '159.0.8154.112') {
-        throw 'Set ANNPER_BROWSER to Chrome 159.0.8154.112 for the pinned release check.'
+    if ($browser -ne '159.0.8154.113') {
+        throw 'Set ANNPER_BROWSER to Chrome 159.0.8154.113 for the pinned release check.'
     }
     @($tools, "Chrome $browser", (docker compose version), (docker version --format '{{.Server.Version}}')) |
         Set-Content "$run/runner.txt"
@@ -61,28 +60,42 @@ try {
         Copy-Item -LiteralPath $file -Destination "$source/$file"
     }
     tar -cf "$run/source.tar" -C $source pom.xml server ui
-    git archive --format=tar "--output=$run/previous.tar" $previousCommit pom.xml server ui
     # Reference CSS stays outside the source archive and the shipped packages.
     $reference = '../unify/ui-mockup/presentation/workbench.css'
     if (Test-Path $reference) {
         $dir = New-Item -ItemType Directory "$run/unify/ui-mockup/presentation" -Force
         Copy-Item $reference $dir.FullName
     }
+    # Keep review inputs beside the test sources, outside the distribution archive.
+    $reviewFiles = 'scripts/release/contracts.json','tests/contracts/Test-OperationsHub.mjs',
+        'tests/fixtures/operations-hub.mjs','docs/IMPLEMENTATION_PLAN.md','docs/generated/annper-requirements-traceability.md'
+    $reviewHashes = [ordered]@{}
+    foreach ($file in $reviewFiles) {
+        [void][IO.Directory]::CreateDirectory((Split-Path "$source/$file"))
+        Copy-Item -LiteralPath $file -Destination "$source/$file"
+        $reviewHashes[$file] = (Get-FileHash "$source/$file").Hash
+    }
+    $contracts = Get-Content "$source/scripts/release/contracts.json" -Raw | ConvertFrom-Json
+    $api = Get-Content "$source/server/host/src/main/openapi/openapi.json" -Raw | ConvertFrom-Json
+    if ($contracts.api -cne $api.info.version -or !$api.paths.'/api/v1/values/validate'.post -or
+        $api.paths.'/api/v1/session'.get.operationId -cne 'readSession') {
+        throw 'The contract manifest and the packaged API baseline disagree.'
+    }
     $record = [ordered]@{
         baseCommit = git rev-parse HEAD
         sourceSHA256 = (Get-FileHash "$run/source.tar").Hash
-        previousCommit = $previousCommit
         builder = $builder
         postgres = $postgres
-        api = (Get-Content "$source/server/host/src/main/openapi/openapi.json" -Raw | ConvertFrom-Json).info.version
+        api = $api.info.version
+        contracts = $contracts
+        reviewSHA256 = $reviewHashes
     }
     $record | ConvertTo-Json | Set-Content "$run/inputs.json"
 
     New-Distribution candidate "$run/source.tar"
     New-Distribution repeat "$run/source.tar"
-    New-Distribution previous "$run/previous.tar"
     . "$PSScriptRoot/Distribution.ps1"
-    foreach ($name in 'candidate','repeat','previous') {
+    foreach ($name in 'candidate','repeat') {
         Get-DistributionManifest "$run/$name" | Set-Content "$run/$name.sha256"
     }
     if ((Get-FileHash "$run/repeat.sha256").Hash -ne (Get-FileHash "$run/candidate.sha256").Hash) {
@@ -91,7 +104,8 @@ try {
     Write-Host 'Running the full suite against the candidate distribution'
     Set-Location $source
     mvn -B -ntp -T 1C clean verify "-Dannper.test.release=$run/candidate" "-Dannper.test.postgres=$postgres" *> "$run/verify.log"
-    foreach ($suite in 'PostgresProviderTest','PostgresStoreTest','WebServerIT','PlatformDatabaseIT','WorkerIT','SettingsIT') {
+    & ./ui/target/frontend/node/node.exe --test tests/contracts/Test-OperationsHub.mjs *> "$run/contracts.log"
+    foreach ($suite in 'PostgresProviderTest','OperationsHubTest','PostgresStoreTest','WebServerIT','BrowserSignInIT','KeycloakIT','HubJourneyIT','PlatformDatabaseIT','WorkerIT','SettingsIT') {
         $reports = Get-ChildItem "server/*/target/*-reports/TEST-*.$suite.xml"
         if (@($reports).Count -ne 1) { throw "Missing test report for $suite" }
         $report = ([xml](Get-Content $reports.FullName -Raw)).testsuite
@@ -101,7 +115,7 @@ try {
     }
     Set-Location $root
     Assert-Distribution "$run/candidate"
-    Get-FileHash "$run/inputs.json","$run/previous.sha256","$run/candidate.sha256" |
+    Get-FileHash "$run/inputs.json","$run/repeat.sha256","$run/candidate.sha256" |
         Select-Object -ExpandProperty Hash | Set-Content "$run/verified.sha256"
     & "$PSScriptRoot/Test-Deployment.ps1" -Run $run
 } finally {
