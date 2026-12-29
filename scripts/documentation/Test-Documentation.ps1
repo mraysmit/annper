@@ -9,6 +9,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = (Resolve-Path -LiteralPath $ProjectRoot).ProviderPath
+if ([string]::IsNullOrWhiteSpace($LegacySourceRoot)) {
+    $localRoot = Join-Path $ProjectRoot 'legacy-source.user'
+    if (Test-Path -LiteralPath $localRoot -PathType Leaf) {
+        $LegacySourceRoot = (Get-Content -LiteralPath $localRoot -Raw).Trim()
+    }
+}
 $DocsRoot = Join-Path $ProjectRoot 'docs/controlled'
 $SpecPath = Join-Path $DocsRoot 'annper-functional-specification.md'
 $DesignPath = Join-Path $DocsRoot 'annper-modern-web-system-design.md'
