@@ -13,6 +13,7 @@ import jakarta.inject.Singleton;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.jboss.logging.Logger;
+import org.jboss.logging.MDC;
 
 /** Database-backed work continues independently of browser sessions and the heartbeat. */
 @Singleton
@@ -44,17 +45,27 @@ class HubWork {
     private void recover() {
         try {
             for (var op : operations.claimChecks()) {
+                long start = System.nanoTime();
+                MDC.put("correlationId", op.submission().by().correlation().toString());
+                MDC.put("operationId", op.id().toString());
                 try {
                     if (targets.target(op.submission().scope()).receipt(op).isPresent()) {
                         // Delivery failure must never roll back the independent evidence of commitment.
                         if (op.outcome() != dev.mars.annper.changes.Outcome.COMMITTED)
                             operations.settle(op.id(), dev.mars.annper.changes.Outcome.COMMITTED);
                         operations.deliver(op.id());
+                        LOG.info("Receipt verified and refresh delivered");
                     } else if (operations.delivery(op.id()) == OperationStore.Delivery.ATTENTION) {
                         LOG.warnf("Receipt needs review for operation %s",op.id());
+                    } else {
+                        LOG.info("Receipt not yet available");
                     }
                 } catch (RuntimeException failure) {
                     LOG.warnf("Receipt or delivery failed for operation %s (%s)", op.id(), failure.getClass().getSimpleName());
+                } finally {
+                    LOG.debugf("Receipt check took %d ms", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
+                    MDC.remove("operationId");
+                    MDC.remove("correlationId");
                 }
             }
         } catch (RuntimeException failure) {

@@ -59,6 +59,8 @@ let preference = { revision: '0', stale: false, filters: null as Record<string,s
 let message = ''
 let rejectAck = false
 let failPreferences = false
+let supportReply: 'match' | 'none' | 'unsafe' | 'deny' = 'match'
+let saveReference: string | undefined
 let checks = 0
 let studioFailure = 0
 let holdStudioRead: ((send: () => void) => void) | undefined
@@ -75,6 +77,8 @@ beforeEach(async () => {
   message = ''
   rejectAck = false
   failPreferences = false
+  supportReply = 'match'
+  saveReference = undefined
   checks = 0
   studioFailure = 0
   holdStudioRead = undefined
@@ -111,6 +115,17 @@ beforeEach(async () => {
       for await (const chunk of req) body += chunk
       writes.push(JSON.parse(body))
     }
+    if (path === 'studio/diagnostics') {
+      if (supportReply === 'deny') {
+        res.writeHead(403)
+        return send({ status: 403, correlationId: id, detail: 'Support access denied', issues: [] })
+      }
+      return send({ provider: 'ops-db', more: false, saves: supportReply === 'none' ? [] : [{
+        operation: id, subjectRef: 'a'.repeat(24), dataset: 'orders', version: 1,
+        durationMs: '94', checks: 2, delivered: false, acceptedAt: '2026-12-28T01:00:00Z', outcome: 'FAILED',
+        ...(supportReply === 'unsafe' ? { subject: 'private-name' } : {}),
+      }] })
+    }
     if (path === 'studio' && req.method === 'GET' && holdStudioRead) {
       const snapshot = structuredClone(state)
       holdStudioRead(() => { send(snapshot) })
@@ -131,6 +146,7 @@ beforeEach(async () => {
       send({ rows: url.searchParams.has('id') ? [{ ...orders[0], version: '2', amount: '9.10' }]
         : orders.filter(o => (!filter || filter === o.status) && !url.searchParams.has('search')), next: null })
     } else if (path.endsWith('/changes')) {
+      saveReference = req.headers['x-correlation-id'] as string
       if (outcome === 'DROP') { res.destroy(); return }
       send({ outcome, operation: id, rows: [{ id: 'O1', version: '2' }] })
     } else if (path === 'hub/operations') {
@@ -350,6 +366,9 @@ test('interrupted response permits status checks without submitting a second wri
   change('Amount','2.10')
   click('Save')
   await screen.findByText(/Unable to confirm/)
+  expect(saveReference).toBeDefined()
+  expect(saveReference).not.toBe(writes[0]?.key)
+  expect(screen.getByRole('alert').textContent).toContain('Correlation ID ' + saveReference)
   status = 'IN_PROGRESS'
   click('Check status')
   await screen.findByText(/Outcome unknown/)
@@ -411,6 +430,35 @@ test('retry after invalid layout and discard protected values when access change
   await screen.findByText('Committed')
 })
 
+test('support lookup clears old results and rejects invalid IDs, unsafe replies and revoked access', async () => {
+  render(<Studio />)
+  await screen.findByText('Audit')
+  click('Audit')
+  change('Correlation ID','bad')
+  click('Search')
+  await screen.findByText('Enter a valid correlation ID.')
+  expect(writes).toHaveLength(0)
+  change('Correlation ID',' ' + id + ' ')
+  click('Search')
+  await screen.findByText('FAILED')
+  expect(writes).toEqual([{ correlationId: id }])
+  expect(screen.getByText('a'.repeat(24))).toBeDefined()
+  supportReply = 'none'
+  click('Search')
+  await screen.findByText('No matching saves.')
+  expect(screen.queryByText('FAILED')).toBeNull()
+  supportReply = 'unsafe'
+  click('Search')
+  await screen.findByText(/Unable to check saves/)
+  expect(screen.queryByText('private-name')).toBeNull()
+  supportReply = 'deny'
+  click('Search')
+  await screen.findByText(/Support access denied/)
+  state.roles = ['CONFIGURATOR']
+  fireEvent.focus(window)
+  await waitFor(() => expect(screen.queryByLabelText('Correlation ID')).toBeNull())
+})
+
 test('Studio keeps unsaved edits while navigating and the save shortcut still requires confirmation', async () => {
   render(<MemoryRouter><Shell name="Studio" skip="Skip" help="Studio help" description="Author applications">
     <Studio /></Shell></MemoryRouter>)
@@ -420,7 +468,7 @@ test('Studio keeps unsaved edits while navigating and the save shortcut still re
   window.dispatchEvent(leave)
   expect(leave.defaultPrevented).toBe(true)
   click('Audit')
-  expect(document.activeElement?.textContent).toBe('Recent activity')
+  expect(document.activeElement?.textContent).toBe('Find a save')
   fireEvent.keyDown(window,{ctrlKey:true,key:'s'})
   expect(screen.queryByRole('dialog')).toBeNull()
   click('Application')

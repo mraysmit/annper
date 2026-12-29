@@ -325,6 +325,28 @@ and log together. The JSON identifies the candidate and the test sources.
 Round zero is excluded from the percentiles. The HTTPS health and database
 round trips include server processing time.
 
+### Test cleanup after failed changes
+
+Use the same verified run for the separate [cleanup profile](server/host/src/test/java/dev/mars/annper/acceptance/CleanupProfile.java).
+
+```powershell
+./scripts/release/Test-ChangeProfile.ps1 -Run 'artifacts/d1-<run>' -Cleanup
+```
+
+The test signs in as a disposable editor. Every request updates two
+orders in one transaction. A PostgreSQL trigger interrupts the second
+update by cancelling its own query, exceeding a statement timeout or
+raising a constraint error. The test checks the recorded outcomes, the
+original row versions and values, and the absence of business receipts.
+It measures 1,000 failures after 12 warm-up requests.
+
+Read the `snapshots` array in the private profile JSON. Each sample counts
+connections to both databases, files under the host's temporary directory,
+PostgreSQL temporary files and OS handles for the host process. Compare
+the first and last three samples. The test allows four additional handles
+between the two medians for transient OS activity. Database connections
+and temporary files must return to their starting counts at every sample.
+
 ### Check release dependencies and secrets
 
 Refresh the two Trivy databases, then run the [offline check](scripts/release/Test-ReleaseSecurity.ps1)
@@ -350,7 +372,8 @@ to the [session API](docs/reviews/2026-12-27-published-access.md).
 API 1.3.0 adds [recent operations and status checks](docs/reviews/2026-12-27-operations.md#recover-a-save)
 for the signed-in user. The 1.4.0 candidate adds delivery status and Studio
 scheduling. API 1.5.0 adds saved order filters and message acknowledgements
-for development in Operations Hub. Release approval for the candidate
+for development in Operations Hub. The 1.6.0 development candidate adds
+an audited support search for saved operations. Release approval for the candidate
 versions under ADR-023 remains open.
 The validation endpoint checks wire types without
 reading or saving business data.
@@ -369,6 +392,25 @@ and include the same correlation ID as the response header.
 The [shared client](ui/client/index.ts) uses types generated during the UI build.
 Run `mvn -T 1C clean verify` to compare the live API, build output and client
 baseline. See [contract changes](CONTRIBUTING.md#api-contract-changes) for the review process.
+
+### Find a save in Studio
+
+If Workspace cannot confirm a save, copy its **Correlation ID**. Use
+**Check status** or **Recent operations** to confirm the outcome before
+retrying. Keep the request key private.
+
+With an approved Support operator grant, open **Studio → Audit → Find a save**.
+Enter the correlation ID and choose **Search**. The lookup is recorded
+even when it finds nothing. The server checks the grant on every search
+and withholds results if it cannot record the audit event.
+
+Compare the dataset, acceptance time and pseudonymous user reference.
+Multiple saves can share a correlation ID. The search returns the latest
+20 matches. Duration measures the interval from acceptance to the last
+recorded settlement. An unresolved change may have no duration yet.
+A missing match does not prove rollback. For an unknown outcome, keep
+the operation ID for receipt reconciliation. The search cannot retry a
+change or show its business values.
 
 ### Operations Hub in Workspace
 

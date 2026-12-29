@@ -15,7 +15,7 @@ type Props = {
 }
 type Field = Screen['fields'][number]
 type Action = 'INSERT' | 'UPDATE' | 'DELETE'
-type Draft = { action: Action; original: Row; values: Row; latest?: Row; pending?: Batch }
+type Draft = { action: Action; original: Row; values: Row; latest?: Row; pending?: Batch; reference?: string }
 type Filters = Record<string, string>
 
 const criteria: Record<string, string> = {
@@ -89,20 +89,21 @@ export function Records({ screen, layout, lookups, version, options, locale, act
       definitionVersion: version, key: crypto.randomUUID(),
       changes: [{ action, fields, ...(action === 'INSERT' ? {} : { id: String(original.id), version: String(original.version) }) }],
     }
+    const reference = draft.pending && draft.reference ? draft.reference : crypto.randomUUID()
     setBusy(true)
     setError('')
     try {
-      const result = draft.pending ? await checkSave(screen.id, batch) : await saveRows(screen.id, batch)
+      const result = draft.pending ? await checkSave(screen.id, batch) : await saveRows(screen.id, batch, reference)
       if (result.outcome === 'UNKNOWN' || result.outcome === 'IN_PROGRESS') {
-        setDraft({ ...draft, pending: batch })
-        setError('Outcome unknown. Check the original request before changing this record. Reference ' + result.operation)
+        setDraft({ ...draft, pending: batch, reference })
+        setError('Outcome unknown. Check the original request before changing this record. Correlation ID ' + reference)
       } else if (result.outcome === 'CONFLICT') {
         const latest = (await rows(screen.id, version, { id: String(original.id) }))[0]
         if (!latest) { setDraft(undefined); reload(n => n + 1); setError('This record is no longer available.'); return }
         setDraft({ ...draft, latest, pending: undefined })
       } else if (result.outcome !== 'COMMITTED') {
         setDraft({ ...draft, pending: undefined })
-        setError('The change was not saved. Check your entries. Reference ' + result.operation)
+        setError('The change was not saved. Check your entries. Correlation ID ' + reference)
       } else {
         select(result.rows[0]?.id ?? String(original.id ?? ''))
         setDraft(undefined)
@@ -115,8 +116,8 @@ export function Records({ screen, layout, lookups, version, options, locale, act
         setError(reason.message)
         if ([401, 403, 409].includes(reason.status)) location.reload()
       } else {
-        setDraft({ ...draft, pending: batch })
-        setError('Unable to confirm the outcome. Check the original request.')
+        setDraft({ ...draft, pending: batch, reference })
+        setError('Unable to confirm the outcome. Check the original request. Correlation ID ' + reference)
       }
     } finally { setBusy(false) }
   }

@@ -446,9 +446,25 @@ profile were outside this measurement.
 
 Trivy 0.72.0 reported no high or critical matches across 427 UI and
 274 Java package entries, and no detected secrets in the scanned
-source and logs (private report `security-99b4f355`). Gate D remains
-open. The evidence does not cover manual speech, the 1,000-operation
-cleanup soak or all provider and support diagnostics.
+source and logs (private report `security-99b4f355`).
+
+**D9 cleanup.** The [1,000-operation soak](../README.md#test-cleanup-after-failed-changes)
+ran against the same verified API 1.5.0 distribution. Profile
+`9583a93f98b8` recorded 334 query cancellations, 333 statement timeouts
+and 333 constraint failures. The second update failed in every transaction.
+Both orders retained their original versions and values, with zero receipts.
+All 11 samples showed five platform connections, zero business connections,
+seven host temporary files and no PostgreSQL temporary files. Median host
+handles fell from 903 to 858. This covers NFR-REL-002 for this failure mix.
+
+**D9 diagnostics.** The development-only API 1.6.0 candidate adds
+[support search in Studio](../README.md#find-a-save-in-studio).
+The host records the lookup actor, search reference and result category.
+The query returns save status, timing, a pseudonymous subject and delivery
+state. It cannot impersonate another user, read business values or retry
+a save. The worker carries the operation ID and original correlation ID
+into receipt and delivery logs. Broader diagnostics for other workloads
+and manual speech review remain open for Gate D.
 
 For the manual accessibility review, use a disposable signed-in session
 and record the browser, screen reader, zoom and keyboard sequence. Check

@@ -44,7 +44,7 @@ async function request<T>(path: string, schema: z.ZodType<T>, body?: object, hea
   const response = await fetch(new URL('/api/v1/' + path, location.origin), {
     method, mode: 'same-origin', credentials: 'same-origin', cache: 'no-store',
     referrerPolicy: 'origin', redirect: 'error',
-    headers: method === 'GET' ? headers : { 'Content-Type': 'application/json', 'X-Annper-CSRF': 'change' },
+    headers: method === 'GET' ? headers : { ...headers, 'Content-Type': 'application/json', 'X-Annper-CSRF': 'change' },
     body: body && JSON.stringify(body),
   })
   const id = z.guid().parse(response.headers.get('X-Correlation-ID'))
@@ -58,6 +58,17 @@ async function request<T>(path: string, schema: z.ZodType<T>, body?: object, hea
 }
 
 export const studio = (cmd?: StudioCommand) => request('studio', state, cmd)
+const diagnostics = z.strictObject({
+  provider: text, more: z.boolean(),
+  saves: z.array(z.strictObject({
+    operation: z.guid(), subjectRef: text.regex(/^[a-f0-9]{24}$/), dataset: z.enum(['orders', 'customers']),
+    version: z.number().int().positive(), acceptedAt: z.iso.datetime(), durationMs: text.regex(/^\d+$/).nullable(),
+    outcome: z.enum(['IN_PROGRESS', 'UNKNOWN', 'COMMITTED', 'REJECTED', 'FAILED', 'CONFLICT']),
+    checks: z.number().int().nonnegative(), delivered: z.boolean(),
+  })).max(20),
+})
+export const diagnoseSave = (correlationId: string) =>
+  request('studio/diagnostics', diagnostics, { correlationId: z.guid().parse(correlationId) })
 const preference = z.object({
   revision: text.regex(/^(0|[1-9]\d*)$/), stale: z.boolean(),
   filters: z.strictObject({
@@ -82,8 +93,8 @@ export const acknowledge = (definitionVersion: string, id: string) =>
     z.object({ id: z.literal(id) }), {}, {}, 'POST')
 export const getLayout = (definitionVersion: string) =>
   request('hub/layout?' + new URLSearchParams({ definitionVersion }), layout)
-export const saveRows = (dataset: string, batch: Batch) =>
-  request('hub/' + encodeURIComponent(dataset) + '/changes', result, batch)
+export const saveRows = (dataset: string, batch: Batch, reference: string = crypto.randomUUID()) =>
+  request('hub/' + encodeURIComponent(dataset) + '/changes', result, batch, { 'X-Correlation-ID': reference })
 
 const statuses = z.array(z.object({
   delivery: z.enum(['PENDING', 'DELIVERED', 'ATTENTION', 'NONE']).optional(),

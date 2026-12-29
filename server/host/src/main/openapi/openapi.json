@@ -108,6 +108,31 @@
           }
         }
       },
+      "DiagnosticLookup" : {
+        "type" : "object",
+        "properties" : {
+          "correlationId" : {
+            "type" : "string"
+          }
+        }
+      },
+      "DiagnosticResult" : {
+        "type" : "object",
+        "properties" : {
+          "provider" : {
+            "type" : "string"
+          },
+          "saves" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SaveDiagnostic"
+            }
+          },
+          "more" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "Draft" : {
         "type" : "object",
         "properties" : {
@@ -400,6 +425,40 @@
       "Role" : {
         "type" : "string",
         "enum" : [ "ADMIN", "CONFIGURATOR", "SECURITY", "DATABASE", "SUPPORT", "INTEGRATION", "REVIEW_LAYOUT", "REVIEW_SECURITY", "REVIEW_CONNECTION" ]
+      },
+      "SaveDiagnostic" : {
+        "type" : "object",
+        "properties" : {
+          "operation" : {
+            "type" : "string"
+          },
+          "subjectRef" : {
+            "type" : "string"
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "acceptedAt" : {
+            "type" : "string"
+          },
+          "durationMs" : {
+            "type" : "string"
+          },
+          "outcome" : {
+            "type" : "string"
+          },
+          "checks" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "delivered" : {
+            "type" : "boolean"
+          }
+        }
       },
       "SaveStatus" : {
         "type" : "object",
@@ -1055,6 +1114,38 @@
         "tags" : [ "Studio Resource" ]
       }
     },
+    "/api/v1/studio/diagnostics" : {
+      "post" : {
+        "summary" : "Audit and return up to 20 matching Operations Hub saves for support",
+        "operationId" : "diagnoseSave",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DiagnosticLookup"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DiagnosticResult"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "tags" : [ "Studio Resource" ]
+      }
+    },
     "/api/v1/values/validate" : {
       "post" : {
         "summary" : "Validate scalar values without saving them",
@@ -1158,6 +1249,6 @@
   },
   "info" : {
     "title" : "annper",
-    "version" : "1.5.0"
+    "version" : "1.6.0"
   }
 }

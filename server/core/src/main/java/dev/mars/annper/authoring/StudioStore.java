@@ -1,6 +1,7 @@
 package dev.mars.annper.authoring;
 
 import dev.mars.annper.values.ApplicationId;
+import dev.mars.annper.values.CorrelationId;
 import dev.mars.annper.values.RequestContext;
 import java.util.List;
 import java.util.Set;
@@ -15,6 +16,8 @@ public interface StudioStore {
                  List<Review> reviews) {}
     record Version(int number, String state, String digest) {}
     record Event(String time, String actor, String action, String detail, String reason) {}
+    record SaveDiagnostic(String operation, String subjectRef, String dataset, int version,
+                          String acceptedAt, String durationMs, String outcome, int checks, boolean delivered) {}
 
     interface Transaction {
         String scheduledAt();
@@ -37,5 +40,7 @@ public interface StudioStore {
     }
 
     <T> T run(ApplicationId application, RequestContext by, Function<Transaction, T> action);
+    /** Check current support access and audit this search in one transaction, including misses and denials. */
+    List<SaveDiagnostic> diagnose(ApplicationId application, RequestContext by, CorrelationId reference);
     void publishDue(ApplicationId application, Runnable verifyProvider);
 }

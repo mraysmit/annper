@@ -103,6 +103,10 @@ final class Program implements AutoCloseable {
         return output.toString();
     }
 
+    long pid() {
+        return process.pid();
+    }
+
     @Override
     public void close() throws InterruptedException, IOException {
         try (coverage) {

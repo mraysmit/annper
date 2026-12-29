@@ -43,10 +43,12 @@ class HubJourneyIT {
     @Test
     @Timeout(480)
     void authorReviewPublishAndOperate(@TempDir Path root) throws Exception {
-        exercise(root, false);
+        exercise(root, Profile.JOURNEY);
     }
 
-    void exercise(Path root, boolean measureChanges) throws Exception {
+    enum Profile { JOURNEY, CHANGES, CLEANUP }
+
+    void exercise(Path root, Profile profileRun) throws Exception {
         String secret = UUID.randomUUID().toString();
         String tlsPassword = UUID.randomUUID().toString();
         var key = root.resolve("host.p12");
@@ -67,8 +69,13 @@ class HubJourneyIT {
                 .put("id.token.claim","true").put("access.token.claim","true");
         var users = realm.putArray("users");
         var identities = new java.util.ArrayList<>(List.of("first","second","maker","security","layout","connection","policy","east","visitor"));
-        var editors = measureChanges ? InteractiveChangeProfile.editors() : List.<String>of();
+        List<String> editors = switch (profileRun) {
+            case JOURNEY -> List.of();
+            case CHANGES -> InteractiveChangeProfile.editors();
+            case CLEANUP -> List.of("soak");
+        };
         identities.addAll(editors);
+        identities.add("support");
         for (String name : identities) {
             subjects.put(name, UUID.randomUUID().toString());
             var user = users.addObject().put("id",subjects.get(name)).put("username",name).put("enabled",true)
@@ -112,14 +119,22 @@ class HubJourneyIT {
                 if (chrome == null) options.setChannel("chrome");
                 else options.setExecutablePath(Path.of(chrome));
                 String lost;
-                try (var host = new Program("host",root,env); var testBrowser = playwright.chromium().launch(options)) {
+                var temporary = Files.createDirectory(root.resolve("host-temp"));
+                try (var host = new Program("host",root,env,"-Djava.io.tmpdir=" + temporary);
+                     var testBrowser = playwright.chromium().launch(options)) {
                     host.awaitLog("Listening on");
                     browser = testBrowser;
                     journey(platform, business, editors);
-                    if (measureChanges) {
+                    if (profileRun == Profile.CLEANUP) {
+                        CleanupProfile.measure(temporary, platform, business, host, login("soak"));
+                        return;
+                    }
+                    if (profileRun == Profile.CHANGES) {
                         InteractiveChangeProfile.measure(origin, key, tlsPassword, platform, business, host, this::login);
                         return;
                     }
+                    assertTrue(host.output().contains("Support lookup failed before audit commit"));
+                    assertFalse(host.output().contains("Private audit failure"));
                     lost = interruptSave(platform, business);
                     schedule();
                 }
@@ -209,7 +224,11 @@ class HubJourneyIT {
                 create trigger stop_delivery before insert on hub_change_event for each row execute function stop_delivery()
                 """);
         try (var worker = new Program("worker",root,env)) {
-            worker.awaitLog("Receipt or delivery failed");
+            var failure = worker.awaitLog("Receipt or delivery failed");
+            var operation = UUID.fromString(failure.path("operationId").asString());
+            assertEquals(platform.query("select correlation_id from operation where id='" + operation + "'"),
+                    failure.path("correlationId").asString());
+            assertFalse(worker.output().contains("Delivery stopped"));
             assertEquals("0",platform.query("select count(*) from hub_change_event"));
             long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
             while (!platform.query("select count(*) from operation where outcome='COMMITTED'").equals("9")) {
@@ -560,7 +579,7 @@ class HubJourneyIT {
         Page first = login("first"), second = login("second");
         call(first, SESSION, null, 403);
         for (var grant : Map.of("maker","CONFIGURATOR","security","SECURITY","layout","REVIEW_LAYOUT",
-                "connection","REVIEW_CONNECTION","policy","REVIEW_SECURITY").entrySet()) {
+                "connection","REVIEW_CONNECTION","policy","REVIEW_SECURITY","support","SUPPORT").entrySet()) {
             var request = command("propose",null).put("subject",subjects.get(grant.getKey())).put("role",grant.getValue());
             call(first, STUDIO,request,200);
             request.put("action","approveGrant");
@@ -731,6 +750,7 @@ class HubJourneyIT {
         check(east,"orders",batch(digest,"DELETE",oid,"2",Map.of()),"COMMITTED");
         check(east,"customers",batch(digest,"DELETE",id,"2",Map.of()),"COMMITTED");
         assertEquals("7",business.query("select count(*) from annper_evidence.receipt"));
+        checkDiagnostics(platform, east, security);
         call(security,STUDIO,command("terminate",null).put("subject",subjects.get("east")),200);
         call(east,SESSION,null,401);
         var logout = (String) visitor.evaluate("""
@@ -742,6 +762,68 @@ class HubJourneyIT {
         if (visitor.locator("#kc-logout").count() > 0) visitor.locator("#kc-logout").click();
         visitor.navigate(origin+"/auth/login");
         visitor.locator("#username").waitFor();
+    }
+
+    private void checkDiagnostics(PlatformDatabase platform, Page editor, Page security) throws Exception {
+        String route = STUDIO + "/diagnostics";
+        var conflict = platform.query("""
+                select id,correlation_id from operation where scope='customers' and outcome='CONFLICT' limit 1
+                """).split("[|]");
+        var request = Map.of("correlationId", conflict[1]);
+        call(editor, route, request, 403);
+        call(security, route, request, 403);
+        var support = login("support");
+        support.navigate(origin + "/studio/");
+        call(support, route, Map.of("correlationId","bad"), 422);
+        assertEquals(0, call(support, route, Map.of("correlationId", UUID.randomUUID()), 200).path("saves").size());
+        var reply = call(support, route, request, 200);
+        assertEquals(1, reply.path("saves").size());
+        var match = reply.at("/saves/0");
+        assertEquals(conflict[0], match.path("operation").asString());
+        assertEquals("CONFLICT", match.path("outcome").asString());
+        assertEquals("customers", match.path("dataset").asString());
+        assertTrue(match.path("subjectRef").asString().matches("[0-9a-f]{24}"));
+        assertTrue(Long.parseLong(match.path("durationMs").asString()) >= 0);
+        assertEquals(9, match.size());
+        assertFalse(reply.toString().contains(subjects.get("east")));
+        assertFalse(reply.toString().contains("user@example.test"));
+        support.getByLabel("Correlation ID").fill(conflict[1]);
+        support.getByLabel("Correlation ID").press("Enter");
+        support.getByText(conflict[0]).waitFor();
+        ShellChecks.scan(support);
+        capture(support, "support");
+        assertEquals("2|3", platform.query("""
+                select count(*) filter(where action='diagnosticDenied'),
+                       count(*) filter(where action='diagnosticLookup') from studio_event
+                """));
+        UUID shared = UUID.randomUUID();
+        platform.query("""
+                insert into operation(subject, application, version, publication_revision, scope, key, input_digest,
+                                      correlation_id, outcome, settled_at)
+                select 'support-fixture','ops',1,1,'orders',gen_random_uuid(),repeat('a',64),'%s','FAILED',now()
+                from generate_series(1,21)
+                """.formatted(shared));
+        var matches = call(support, route, Map.of("correlationId",shared), 200);
+        assertTrue(matches.path("more").asBoolean());
+        assertEquals(20, matches.path("saves").size());
+        assertFalse(matches.toString().contains("support-fixture"));
+        platform.query("""
+                create function reject_audit() returns trigger language plpgsql as $$
+                begin raise exception 'Private audit failure'; end $$;
+                create trigger reject_audit before insert on studio_event for each row execute function reject_audit()
+                """);
+        try {
+            var failed = call(support, route, request, 503);
+            assertFalse(failed.has("saves"));
+            assertFalse(failed.toString().contains("Private audit failure"));
+        } finally { platform.query("drop trigger reject_audit on studio_event"); }
+        var administrator = login("first");
+        call(administrator, STUDIO, command("revoke",null).put("role","SUPPORT")
+                .put("subject",subjects.get("support")), 200);
+        call(support, route, request, 403);
+        assertEquals("3", platform.query("select count(*) from studio_event where action='diagnosticDenied'"));
+        administrator.close();
+        support.close();
     }
 
     private static void capture(Page page, String name) {

@@ -15,6 +15,7 @@ import java.util.ConcurrentModificationException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import tools.jackson.databind.JsonNode;
 
@@ -34,6 +35,28 @@ public class StudioResource {
                         List<StudioStore.Version> versions, List<StudioStore.Event> history, String scheduledAt) {}
     public record Command(String action, String reason, String subject, Role role, String generation,
                           String digest, String revision, String area, String document, Integer version, String scheduledAt) {}
+
+    public record DiagnosticLookup(String correlationId) {}
+    public record DiagnosticResult(String provider, List<StudioStore.SaveDiagnostic> saves, boolean more) {}
+
+    @POST @Path("diagnostics")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "diagnoseSave", summary = "Audit and return up to 20 matching Operations Hub saves for support")
+    public DiagnosticResult diagnose(DiagnosticLookup request) {
+        var by = guard.check(access.subject());
+        if (request == null || request.correlationId == null) throw new IllegalArgumentException();
+        var reference = new CorrelationId(UUID.fromString(request.correlationId));
+        if (!reference.toString().equalsIgnoreCase(request.correlationId)) throw new IllegalArgumentException();
+        var provider = catalogue.provider();
+        try {
+            var rows = store.diagnose(provider.application(), by, reference);
+            return new DiagnosticResult(provider.connection(), rows.stream().limit(20).toList(), rows.size() > 20);
+        } catch (IllegalStateException | dev.mars.annper.values.StoreUnavailable unavailable) {
+            // The independent sink must never include database error text, request bodies or the subject.
+            org.jboss.logging.Logger.getLogger(StudioResource.class).warn("Support lookup failed before audit commit");
+            throw unavailable;
+        }
+    }
 
     @GET
     @Operation(operationId = "studioState")

@@ -4,6 +4,7 @@ import dev.mars.annper.authoring.StudioStore;
 import dev.mars.annper.release.Publication;
 import dev.mars.annper.release.PublicationState;
 import dev.mars.annper.values.ApplicationId;
+import dev.mars.annper.values.CorrelationId;
 import dev.mars.annper.values.Digest;
 import dev.mars.annper.values.RequestContext;
 import java.util.ConcurrentModificationException;
@@ -28,14 +29,47 @@ public final class PostgresStudio implements StudioStore {
 
     @Override
     public <T> T run(ApplicationId application, RequestContext by, Function<Transaction, T> action) {
+        return locked(application, by, tx -> {
+            if (tx.roles().isEmpty()) throw new SecurityException();
+            return action.apply(tx);
+        });
+    }
+
+    private <T> T locked(ApplicationId application, RequestContext by, Function<Tx, T> action) {
         if (bootstrap.size() < 2) throw new SecurityException();
         return db.transaction(sql -> {
             // Serialize administrative changes across hosts, including the first draft with no row to lock.
             sql.first("select pg_advisory_xact_lock(72023004)", row -> true);
-            var tx = new Tx(sql, application, by, bootstrap);
-            if (tx.roles().isEmpty()) throw new SecurityException();
-            return action.apply(tx);
+            return action.apply(new Tx(sql, application, by, bootstrap));
         });
+    }
+
+    @Override
+    public List<SaveDiagnostic> diagnose(ApplicationId application, RequestContext by, CorrelationId reference) {
+        List<SaveDiagnostic> result = locked(application, by, tx -> {
+            if (!tx.roles().contains(Role.SUPPORT)) {
+                tx.audit("diagnosticDenied", reference.toString(), "Support role required");
+                return null;
+            }
+            // Correlation IDs can be supplied by the client. Never assume uniqueness or use them as authorization.
+            var rows = tx.sql.query("""
+                    select o.id, o.subject, o.scope, o.version, o.accepted_at, o.outcome, o.check_attempts,
+                           floor(extract(epoch from (o.settled_at - o.accepted_at))*1000)::bigint as duration_ms,
+                           e.operation_id is not null as delivered
+                    from operation o left join hub_change_event e on e.operation_id=o.id
+                    where o.application=? and o.correlation_id=? and o.scope in ('orders','customers')
+                    order by o.accepted_at desc, o.id limit 21
+                    """, row -> new SaveDiagnostic(row.getString("id"),
+                            Digest.of(application.value() + "/" + row.getString("subject")).value().substring(0,24),
+                            row.getString("scope"), row.getInt("version"), Sql.instant(row,"accepted_at").toString(),
+                            row.getString("duration_ms"), row.getString("outcome"), row.getInt("check_attempts"),
+                            row.getBoolean("delivered")), application.value(), reference.value());
+            tx.audit("diagnosticLookup", reference.toString(), rows.isEmpty() ? "No match" : "Save status");
+            return rows;
+        });
+        // Throw only after the denial has been durably audited.
+        if (result == null) throw new SecurityException();
+        return result;
     }
 
     private static final String COMPILER = "ops-b3.1/1.1.0";
@@ -257,9 +291,10 @@ public final class PostgresStudio implements StudioStore {
         }
 
         public void audit(String action, String detail, String reason) {
-            sql.update("""
+            int inserted = sql.update("""
                     insert into studio_event(actor,correlation_id,action,detail,reason) values(?,?,?,?,?)
                     """, actor(), by.correlation().value(), action, detail, reason);
+            if (inserted != 1) throw new IllegalStateException("Audit event not recorded");
         }
     }
 }

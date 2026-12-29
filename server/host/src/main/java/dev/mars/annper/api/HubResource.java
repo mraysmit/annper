@@ -25,6 +25,7 @@ import org.eclipse.microprofile.openapi.annotations.Operation;
 @Path("/api/v1/hub")
 @Produces(MediaType.APPLICATION_JSON)
 public class HubResource {
+    private static final org.jboss.logging.Logger LOG = org.jboss.logging.Logger.getLogger(HubResource.class);
     @Inject PublishedAccess access;
     @Inject ApplicationCatalogue catalogue;
     @Inject HubQueries queries;
@@ -145,7 +146,10 @@ public class HubResource {
         var filter = new HubQueries.Filter(after == null ? 0 : HubSchema.key(dataset, after),
                 id == null ? null : HubSchema.key(dataset, id), status, search, region,
                 customer == null ? null : HubSchema.key("customers", customer), date, hideCancelled);
+        long start = System.nanoTime();
         var rows = queries.read(dataset, actor.region(), actor.editor(), filter);
+        LOG.infof("Read provider=%s dataset=%s version=%d rows=%d durationMs=%d", catalogue.provider().connection(),
+                dataset, actor.version(), Math.min(100, rows.size()), (System.nanoTime() - start) / 1_000_000);
         return new Page(rows.stream().limit(100).map(scope::project).toList(),
                 rows.size() > 100 ? (String) rows.get(99).get("id") : null);
     }
@@ -181,7 +185,11 @@ public class HubResource {
         BusinessProvider.Result result;
         if (reservation instanceof Reservation.Accepted accepted) {
             operation = accepted.operation();
+            long start = System.nanoTime();
             result = target.apply(accepted, batch);
+            LOG.infof("Change operation=%s provider=%s dataset=%s version=%d rows=%d outcome=%s durationMs=%d",
+                    operation.id(), catalogue.provider().connection(), dataset, actor.version(), result.rows().size(),
+                    result.outcome(), (System.nanoTime() - start) / 1_000_000);
         } else if (reservation instanceof Reservation.Repeated repeated) {
             operation = repeated.earlier();
             result = switch (operation.outcome()) {

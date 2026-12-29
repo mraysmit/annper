@@ -10,7 +10,7 @@ test('release contracts match the reviewed first slice and its published API', (
   const contracts = load('../../scripts/release/contracts.json');
   const api = load('../../server/host/src/main/openapi/openapi.json');
   assert.deepEqual(contracts, {
-    api: '1.5.0', catalogue: app.version, metadataSchema: '1.1.0', compiler: '1.1.0',
+    api: '1.6.0', catalogue: app.version, metadataSchema: '1.1.0', compiler: '1.1.0',
     policy: '1.0.0', provider: '1.0.0', components: '1.0.0', telemetry: '1.0.0'
   });
   assert.equal(contracts.api, api.info.version);
@@ -22,6 +22,9 @@ test('release contracts match the reviewed first slice and its published API', (
   assert.equal(api.paths['/api/v1/hub/{dataset}/changes'].post.operationId, 'hubChanges');
   assert.equal(api.paths['/api/v1/studio'].get.operationId, 'studioState');
   assert.equal(api.paths['/api/v1/studio'].post.operationId, 'studioCommand');
+  assert.equal(api.paths['/api/v1/studio/diagnostics'].post.operationId, 'diagnoseSave');
+  assert.deepEqual(Object.keys(api.components.schemas.SaveDiagnostic.properties).sort(),
+    ['acceptedAt', 'checks', 'dataset', 'delivered', 'durationMs', 'operation', 'outcome', 'subjectRef', 'version']);
   const filters = api.paths['/api/v1/preferences/filters/ops.daily.orders'];
   assert.equal(filters.get.operationId, 'readOrderFilters');
   assert.equal(filters.put.operationId, 'saveOrderFilters');

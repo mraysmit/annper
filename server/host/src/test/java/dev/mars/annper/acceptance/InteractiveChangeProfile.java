@@ -40,7 +40,7 @@ class InteractiveChangeProfile {
     @Test
     @Timeout(600)
     void publishedOrderChanges(@TempDir Path root) throws Exception {
-        new HubJourneyIT().exercise(root, true);
+        new HubJourneyIT().exercise(root, HubJourneyIT.Profile.CHANGES);
     }
 
     static List<String> editors() {

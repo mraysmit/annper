@@ -6,6 +6,7 @@ import { studio, RequestError, type Studio as State, type StudioCommand, type La
 import { signOut } from '../client/signOut'
 import { notifyWindows, watchWindows } from '../client/windows'
 import { moveTab, useDraftProtection } from '../components/interaction'
+import { SaveLookup } from './SaveLookup'
 
 type Role = NonNullable<StudioCommand['role']>
 const titles: Record<Role, string> = {
@@ -128,7 +129,9 @@ export function Studio() {
         state={state} request={request} /></div>}
       {active === 'Studio access' && <Administration state={state} request={request} />}
       {active === 'Sessions' && <Target request={request} sessions />}
-      {active === 'Audit' && <div className="section"><h3>Recent activity</h3><div className="scroll">
+      {active === 'Audit' && <SaveLookup />}
+      {active === 'Audit' && <div className="section"><h3>Recent activity</h3>
+        <div className="scroll" role="region" aria-label="Recent activity" tabIndex={0}>
         <table><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Details</th><th>Reason</th></tr></thead>
           <tbody>{state.history.map((item,i) => <tr key={i}><td>{item.time}</td><td>{item.actor}</td><td>{item.action}</td>
             <td>{item.detail}</td><td>{item.reason}</td></tr>)}</tbody></table></div></div>}
