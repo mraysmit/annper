@@ -26,6 +26,53 @@ public class ApiProblems {
         return response(413, "request-too-large", "Request too large", "The request exceeds the size limit.", List.of());
     }
 
+    Response signInRequired() {
+        return response(401, "sign-in-required", "Sign in required", "Sign in to continue.", List.of());
+    }
+
+    Response noApplication() {
+        return response(403, "no-application", "Access denied", "No application is available to you.", List.of());
+    }
+
+    Response unavailable() {
+        return response(503, "application-unavailable", "Application unavailable",
+                "Application access could not be checked.", List.of());
+    }
+
+    @ServerExceptionMapper
+    public Response anonymous(io.quarkus.security.AuthenticationFailedException failure) {
+        return signInRequired();
+    }
+
+    @ServerExceptionMapper
+    public Response denied(SecurityException failure) {
+        return response(403, "access-denied", "Access denied", "You cannot perform this operation.", List.of());
+    }
+
+    @ServerExceptionMapper
+    public Response changed(java.util.ConcurrentModificationException failure) {
+        return response(409, "stale-version", "Version changed", "Reload the current version before continuing.", List.of());
+    }
+
+    @ServerExceptionMapper
+    public Response rejected(IllegalArgumentException failure) {
+        var message = failure.getMessage();
+        String path = message != null && message.matches("/[a-zA-Z0-9/_-]{1,128}: .*")
+                ? message.substring(0, message.indexOf(':')) : "/";
+        return response(422, "invalid-request", "Invalid request", "Check the submitted values.",
+                List.of(new Problem.Issue(path, "invalid", "Invalid or unsupported value.")));
+    }
+
+    @ServerExceptionMapper
+    public Response outage(dev.mars.annper.values.StoreUnavailable failure) {
+        return unavailable();
+    }
+
+    @ServerExceptionMapper
+    public Response unavailableState(IllegalStateException failure) {
+        return unavailable();
+    }
+
     @ServerExceptionMapper
     public Response http(WebApplicationException failure) {
         int status = failure.getResponse().getStatus();
