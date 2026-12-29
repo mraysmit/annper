@@ -2,6 +2,201 @@
   "openapi" : "3.1.0",
   "components" : {
     "schemas" : {
+      "ApplicationView" : {
+        "required" : [ "id", "definitionVersion", "revision", "screens" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "definitionVersion" : {
+            "type" : "string",
+            "pattern" : "^[0-9a-f]{64}$"
+          },
+          "revision" : {
+            "type" : "string",
+            "pattern" : "^[1-9][0-9]*$"
+          },
+          "screens" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ScreenView"
+            }
+          }
+        }
+      },
+      "Batch" : {
+        "type" : "object",
+        "properties" : {
+          "definitionVersion" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "changes" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Change"
+            }
+          }
+        }
+      },
+      "Change" : {
+        "type" : "object",
+        "properties" : {
+          "action" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "string"
+          },
+          "fields" : {
+            "type" : "object",
+            "additionalProperties" : { }
+          }
+        }
+      },
+      "Command" : {
+        "type" : "object",
+        "properties" : {
+          "action" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "subject" : {
+            "type" : "string"
+          },
+          "role" : {
+            "$ref" : "#/components/schemas/Role"
+          },
+          "generation" : {
+            "type" : "string"
+          },
+          "digest" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "type" : "string"
+          },
+          "area" : {
+            "type" : "string"
+          },
+          "document" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "scheduledAt" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Draft" : {
+        "type" : "object",
+        "properties" : {
+          "generation" : {
+            "type" : "string"
+          },
+          "digest" : {
+            "type" : "string"
+          },
+          "content" : {
+            "type" : "string"
+          },
+          "contributors" : {
+            "type" : "array",
+            "uniqueItems" : true,
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "areas" : {
+            "type" : "array",
+            "uniqueItems" : true,
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "reviews" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Review"
+            }
+          }
+        }
+      },
+      "Event" : {
+        "type" : "object",
+        "properties" : {
+          "time" : {
+            "type" : "string"
+          },
+          "actor" : {
+            "type" : "string"
+          },
+          "action" : {
+            "type" : "string"
+          },
+          "detail" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Field" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
+          },
+          "list" : {
+            "type" : "string"
+          },
+          "required" : {
+            "type" : "boolean"
+          },
+          "generated" : {
+            "type" : "boolean"
+          },
+          "maxLength" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "Grant" : {
+        "type" : "object",
+        "properties" : {
+          "subject" : {
+            "type" : "string"
+          },
+          "role" : {
+            "$ref" : "#/components/schemas/Role"
+          },
+          "proposer" : {
+            "type" : "string"
+          },
+          "approver" : {
+            "type" : "string"
+          }
+        }
+      },
       "Issue" : {
         "type" : "object",
         "required" : [ "path", "code", "message" ],
@@ -13,6 +208,47 @@
             "type" : "string"
           },
           "message" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Layout" : {
+        "type" : "object",
+        "properties" : {
+          "screens" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Screen"
+            }
+          },
+          "codes" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "array",
+              "items" : {
+                "type" : "string"
+              }
+            }
+          },
+          "lookups" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string"
+            }
+          }
+        }
+      },
+      "Page" : {
+        "type" : "object",
+        "properties" : {
+          "rows" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "additionalProperties" : { }
+            }
+          },
+          "next" : {
             "type" : "string"
           }
         }
@@ -56,6 +292,179 @@
           }
         }
       },
+      "Result" : {
+        "type" : "object",
+        "properties" : {
+          "operation" : {
+            "type" : "string"
+          },
+          "outcome" : {
+            "type" : "string"
+          },
+          "rows" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SavedRow"
+            }
+          }
+        }
+      },
+      "Review" : {
+        "type" : "object",
+        "properties" : {
+          "area" : {
+            "type" : "string"
+          },
+          "reviewer" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Role" : {
+        "type" : "string",
+        "enum" : [ "ADMIN", "CONFIGURATOR", "SECURITY", "DATABASE", "SUPPORT", "INTEGRATION", "REVIEW_LAYOUT", "REVIEW_SECURITY", "REVIEW_CONNECTION" ]
+      },
+      "SaveStatus" : {
+        "type" : "object",
+        "properties" : {
+          "operation" : {
+            "type" : "string"
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "acceptedAt" : {
+            "type" : "string"
+          },
+          "outcome" : {
+            "type" : "string"
+          },
+          "delivery" : {
+            "type" : "string"
+          }
+        }
+      },
+      "SavedRow" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Screen" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
+          },
+          "fields" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Field"
+            }
+          },
+          "criteria" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        }
+      },
+      "ScreenView" : {
+        "type" : "object",
+        "required" : [ "id", "options" ],
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "options" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        }
+      },
+      "SessionView" : {
+        "required" : [ "subject", "locale", "applications" ],
+        "type" : "object",
+        "properties" : {
+          "subject" : {
+            "type" : "string"
+          },
+          "locale" : {
+            "type" : "string"
+          },
+          "applications" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ApplicationView"
+            }
+          }
+        }
+      },
+      "State" : {
+        "type" : "object",
+        "properties" : {
+          "subject" : {
+            "type" : "string"
+          },
+          "roles" : {
+            "type" : "array",
+            "uniqueItems" : true,
+            "items" : {
+              "$ref" : "#/components/schemas/Role"
+            }
+          },
+          "grants" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Grant"
+            }
+          },
+          "revision" : {
+            "type" : "string"
+          },
+          "draft" : {
+            "$ref" : "#/components/schemas/Draft"
+          },
+          "published" : {
+            "type" : "string"
+          },
+          "template" : {
+            "type" : "string"
+          },
+          "versions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Version"
+            }
+          },
+          "history" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Event"
+            }
+          },
+          "scheduledAt" : {
+            "type" : "string"
+          }
+        }
+      },
       "Values" : {
         "minProperties" : 1,
         "description" : "Omitted members remain absent. Explicit nulls remain null.",
@@ -89,10 +498,316 @@
             "type" : [ "boolean", "null" ]
           }
         }
+      },
+      "Version" : {
+        "type" : "object",
+        "properties" : {
+          "number" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "state" : {
+            "type" : "string"
+          },
+          "digest" : {
+            "type" : "string"
+          }
+        }
       }
     }
   },
   "paths" : {
+    "/api/v1/hub/layout" : {
+      "get" : {
+        "operationId" : "hubLayout",
+        "parameters" : [ {
+          "name" : "definitionVersion",
+          "in" : "query",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Layout"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Layout",
+        "tags" : [ "Hub Resource" ]
+      }
+    },
+    "/api/v1/hub/operations" : {
+      "get" : {
+        "summary" : "Read up to 20 of your saves, or check one by ID or dataset and original key",
+        "operationId" : "hubOperations",
+        "parameters" : [ {
+          "name" : "dataset",
+          "in" : "query",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "id",
+          "in" : "query",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-Annper-Request-Key",
+          "in" : "header",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/SaveStatus"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags" : [ "Hub Resource" ]
+      }
+    },
+    "/api/v1/hub/{dataset}/changes" : {
+      "post" : {
+        "operationId" : "hubChanges",
+        "parameters" : [ {
+          "name" : "dataset",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Batch"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Result"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "summary" : "Change",
+        "tags" : [ "Hub Resource" ]
+      }
+    },
+    "/api/v1/hub/{dataset}/rows" : {
+      "get" : {
+        "operationId" : "hubRows",
+        "parameters" : [ {
+          "name" : "dataset",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "after",
+          "in" : "query",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "customer",
+          "in" : "query",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "definitionVersion",
+          "in" : "query",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "hideCancelled",
+          "in" : "query",
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "name" : "id",
+          "in" : "query",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "region",
+          "in" : "query",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "search",
+          "in" : "query",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "status",
+          "in" : "query",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Page"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Read",
+        "tags" : [ "Hub Resource" ]
+      }
+    },
+    "/api/v1/session" : {
+      "get" : {
+        "summary" : "Read the signed-in user's published display options",
+        "description" : "Requires the same-origin browser session. Display options grant no data or command access.",
+        "operationId" : "readSession",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "X-Correlation-ID",
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Current application membership and visible options",
+            "headers" : {
+              "X-Correlation-ID" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "uuid"
+                }
+              }
+            },
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "default" : {
+            "description" : "Sign in required (401), no application (403) or unavailable (503)",
+            "headers" : {
+              "X-Correlation-ID" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "uuid"
+                }
+              }
+            },
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags" : [ "Session Resource" ]
+      }
+    },
+    "/api/v1/studio" : {
+      "get" : {
+        "operationId" : "studioState",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/State"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Read",
+        "tags" : [ "Studio Resource" ]
+      },
+      "post" : {
+        "operationId" : "studioCommand",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Command"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/State"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "summary" : "Apply",
+        "tags" : [ "Studio Resource" ]
+      }
+    },
     "/api/v1/values/validate" : {
       "post" : {
         "summary" : "Validate scalar values without saving them",
@@ -196,6 +911,6 @@
   },
   "info" : {
     "title" : "annper",
-    "version" : "1.0.0"
+    "version" : "1.4.0"
   }
 }
