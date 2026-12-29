@@ -1,0 +1,41 @@
+package dev.mars.annper.authoring;
+
+import dev.mars.annper.values.ApplicationId;
+import dev.mars.annper.values.RequestContext;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
+
+/** All decisions and effects of a Studio request share the same grant and publication snapshot. */
+public interface StudioStore {
+    enum Role { ADMIN, CONFIGURATOR, SECURITY, DATABASE, SUPPORT, INTEGRATION, REVIEW_LAYOUT, REVIEW_SECURITY, REVIEW_CONNECTION }
+    record Grant(String subject, Role role, String proposer, String approver) {}
+    record Review(String area, String reviewer, String reason) {}
+    record Draft(String generation, String digest, String content, Set<String> contributors, Set<String> areas,
+                 List<Review> reviews) {}
+    record Version(int number, String state, String digest) {}
+    record Event(String time, String actor, String action, String detail, String reason) {}
+
+    interface Transaction {
+        String scheduledAt();
+        void schedule(java.time.Instant when, String reason);
+        void cancel();
+        Set<Role> roles();
+        List<Grant> grants();
+        void grant(String action, String subject, Role role);
+        void terminate(String subject);
+        Draft draft();
+        String published();
+        long revision();
+        List<Version> versions();
+        List<Event> history();
+        void replace(String content, Set<String> areas, Set<String> contributors);
+        void review(String area, String reason);
+        void publish(String reason);
+        void rollback(int version, String reason);
+        void audit(String action, String detail, String reason);
+    }
+
+    <T> T run(ApplicationId application, RequestContext by, Function<Transaction, T> action);
+    void publishDue(ApplicationId application, Runnable verifyProvider);
+}
