@@ -5,6 +5,12 @@ param(
 # Read-only Gate A comparison. Never regenerate the evidence being checked.
 $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($LegacySourceRoot)) {
+    $localRoot = Join-Path $PSScriptRoot '../../legacy-source.user'
+    if (Test-Path -LiteralPath $localRoot -PathType Leaf) {
+        $LegacySourceRoot = (Get-Content -LiteralPath $localRoot -Raw).Trim()
+    }
+}
+if ([string]::IsNullOrWhiteSpace($LegacySourceRoot)) {
     throw 'Set LEGACY_SOURCE_ROOT or pass -LegacySourceRoot to verify the reviewed source.'
 }
 $core = (Resolve-Path -LiteralPath $LegacySourceRoot).ProviderPath
