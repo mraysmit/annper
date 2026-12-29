@@ -10,7 +10,7 @@ test('release contracts match the reviewed first slice and its published API', (
   const contracts = load('../../scripts/release/contracts.json');
   const api = load('../../server/host/src/main/openapi/openapi.json');
   assert.deepEqual(contracts, {
-    api: '1.4.0', catalogue: app.version, metadataSchema: '1.1.0', compiler: '1.1.0',
+    api: '1.5.0', catalogue: app.version, metadataSchema: '1.1.0', compiler: '1.1.0',
     policy: '1.0.0', provider: '1.0.0', components: '1.0.0', telemetry: '1.0.0'
   });
   assert.equal(contracts.api, api.info.version);
@@ -22,6 +22,33 @@ test('release contracts match the reviewed first slice and its published API', (
   assert.equal(api.paths['/api/v1/hub/{dataset}/changes'].post.operationId, 'hubChanges');
   assert.equal(api.paths['/api/v1/studio'].get.operationId, 'studioState');
   assert.equal(api.paths['/api/v1/studio'].post.operationId, 'studioCommand');
+  const filters = api.paths['/api/v1/preferences/filters/ops.daily.orders'];
+  assert.equal(filters.get.operationId, 'readOrderFilters');
+  assert.equal(filters.put.operationId, 'saveOrderFilters');
+  assert.equal(filters.delete.operationId, 'resetOrderFilters');
+  assert.equal(api.paths['/api/v1/messages'].get.operationId, 'workspaceMessages');
+  assert.equal(api.paths['/api/v1/messages/{messageId}/acknowledgement'].post.operationId, 'acknowledgeMessage');
+});
+
+test('workspace preferences and acknowledgements take their identity from the current session', () => {
+  const api = JSON.parse(readFileSync(new URL('../../server/host/src/main/openapi/openapi.json', import.meta.url), 'utf8'));
+  const filters = api.paths['/api/v1/preferences/filters/ops.daily.orders'];
+  const inbox = api.paths['/api/v1/messages'].get;
+  const ack = api.paths['/api/v1/messages/{messageId}/acknowledgement'].post;
+  for (const method of [filters.get, filters.put, filters.delete, inbox, ack]) {
+    const names = method.parameters.map(p => p.name).sort();
+    const expected = method === ack ? ['definitionVersion', 'messageId']
+      : method === filters.get || method === inbox ? ['definitionVersion'] : ['definitionVersion', 'revision'];
+    assert.deepEqual(names, expected);
+    assert.ok(method.parameters.every(p => p.required));
+  }
+  const { OrderCriteria, FilterPreference } = api.components.schemas;
+  assert.equal(OrderCriteria.additionalProperties, false);
+  assert.deepEqual(Object.keys(OrderCriteria.properties).sort(),
+    ['customer', 'from', 'hideCancelled', 'region', 'search', 'status']);
+  assert.equal(OrderCriteria.properties.search.maxLength, 128);
+  assert.deepEqual(FilterPreference.required.slice().sort(), ['filters', 'revision', 'stale']);
+  assert.ok(FilterPreference.properties.filters.anyOf.some(item => item.type === 'null'));
 });
 
 test('only the reviewed two-screen application and its dependencies are declared', () => {

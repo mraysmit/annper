@@ -9,5 +9,5 @@ export const messages = {
   page: 'Page',
   help: 'Help',
   keyboard: 'Keyboard shortcuts',
-  instructions: 'Press Ctrl+K to find a page. Use Tab and Shift+Tab to move between controls. Press Enter to select a result and Escape to close a window.',
+  instructions: 'Press Ctrl+K to find a page. Use Tab and Shift+Tab to move between controls. Use the arrow keys, Home or End to move between tabs. Press Enter to select a result and Escape to close a window.',
 }

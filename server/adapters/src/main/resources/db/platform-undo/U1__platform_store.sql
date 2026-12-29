@@ -17,6 +17,7 @@ begin
     end if;
 end $$;
 
+drop table notice_ack, workspace_notice, daily_order_filter;
 drop table studio_schedule, studio_review, studio_draft, studio_grant, studio_event, web_session;
 drop sequence studio_generation;
 drop table hub_generation, hub_change_event, worker, job, operation, release_event,

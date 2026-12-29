@@ -147,6 +147,8 @@ dialog.palette { width: min(570px, 100% - 50px); margin-top: 15vh; max-height: 8
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 @media (forced-colors: active) {
+  .globalHeader { background: Canvas; color: CanvasText; }
+  .breadcrumb, .breadcrumb strong, .breadcrumb .anticon { color: CanvasText; }
   .navItem[aria-current]::before { border-left: 3px solid Highlight; }
   .palette input:focus-visible { outline: 3px solid Highlight !important; outline-offset: -3px !important; }
   dialog { border: 1px solid CanvasText; }

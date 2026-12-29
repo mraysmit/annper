@@ -9,7 +9,6 @@ import com.microsoft.playwright.Playwright;
 import dev.mars.annper.api.PublicationChecks;
 import java.net.InetAddress;
 import java.net.ServerSocket;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.MessageDigest;
@@ -97,9 +96,8 @@ class KeycloakIT {
                             async () => (await fetch('/auth/logout', {
                               method:'POST', headers:{'X-Annper-CSRF':'logout'}})).status
                             """));
-                    // Exercise the shared client inside the actual shell with its no-referrer policy.
-                    String logout = Files.readString(Path.of("../../ui/client/signOut.ts"));
-                    page.evaluate("async () => {" + logout.replace("export async", "async") + "\nawait signOut() }");
+                    // Exercise the imported client with its dependencies inside the no-referrer shell.
+                    page.evaluate("async () => {" + logoutBundle() + "\nawait client.signOut() }");
                     assertEquals(401, page.evaluate("async () => (await fetch('/api/v1/session')).status"));
                     assertEquals("0", db.query("select count(*) from web_session"));
                     for (var value : List.of(password, secret, cookie.value, tlsPassword)) {
@@ -108,6 +106,21 @@ class KeycloakIT {
                 }
             }
         }
+    }
+
+    private static String logoutBundle() throws Exception {
+        Path ui = Path.of("../../ui").toAbsolutePath().normalize();
+        Path node = ui.resolve("target/frontend/node").resolve(java.io.File.separatorChar == '\\' ? "node.exe" : "node");
+        var build = new ProcessBuilder(node.toString(), "--input-type=module", "-e", """
+                import { build } from 'vite'
+                const [result] = await build({ configFile: false, logLevel: 'silent', build: {
+                  write: false, lib: { entry: 'client/signOut.ts', formats: ['iife'], name: 'client' }
+                }})
+                process.stdout.write(result.output[0].code)
+                """).directory(ui.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        String bundle = new String(build.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(0, build.waitFor(), "Build the sign-out client with Vite");
+        return bundle;
     }
 
     static int port() throws Exception {

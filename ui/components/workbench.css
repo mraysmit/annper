@@ -20,6 +20,15 @@
 .workbench label.check { flex-direction: row; align-items: center; min-height: 38px; }
 .workbench :disabled { color: var(--quiet); background-color: var(--soft); cursor: not-allowed; }
 .workbench .scroll { max-height: min(58vh, 640px); overflow: auto; }
+.workbench .sortButton { display: inline-flex; gap: 5px; align-items: center; text-align: left;
+  border: 0; background: transparent; padding: 0; font: inherit; color: inherit; }
+.workbench .ordersGrid { scroll-padding: 48px 0 0 80px; }
+.workbench .ordersGrid .rowKey { position: sticky; left: 0; z-index: 1; }
+.workbench .ordersGrid thead .rowKey { z-index: 2; }
+.workbench .ordersGrid tbody .rowKey { top: auto; background: white; z-index: 0; }
+.workbench .ordersGrid tr.selected .rowKey { background: var(--blue-soft); }
+.workbench .criteria button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; }
+.workbench .section > h3:focus, .workbench .toolbar h3:focus { scroll-margin: 16px; }
 .workbench table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; white-space: nowrap; }
 .workbench th { padding: 11px 13px; background: #f7f9fc; font-weight: 550; color: #516580;
   position: sticky; top: 0; z-index: 1; border-bottom: 1px solid var(--line); }

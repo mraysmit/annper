@@ -85,7 +85,7 @@ class WebServerIT {
         var response = get("/api/v1/openapi", "Accept", "application/json");
         assertEquals(200, response.statusCode());
         assertEquals("3.1.0", expected.path("openapi").asString());
-        assertEquals("1.4.0", expected.path("info").path("version").asString());
+        assertEquals("1.5.0", expected.path("info").path("version").asString());
         assertEquals("readSession", expected.path("paths").path("/api/v1/session").path("get").path("operationId").asString());
         assertEquals(expected, JSON.readTree(response.body()), "Published contract differs from the generated client input");
     }

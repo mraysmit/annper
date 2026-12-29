@@ -52,6 +52,10 @@ let outcome = 'COMMITTED'
 let status = 'COMMITTED'
 let denied = false
 let invalidLayout = false
+let preference = { revision: '0', stale: false, filters: null as Record<string,string> | null }
+let message = ''
+let rejectAck = false
+let failPreferences = false
 let checks = 0
 let studioFailure = 0
 let holdStudioRead: ((send: () => void) => void) | undefined
@@ -64,6 +68,10 @@ beforeEach(async () => {
   writes = []
   outcome = status = 'COMMITTED'
   denied = invalidLayout = false
+  preference = { revision: '0', stale: false, filters: null }
+  message = ''
+  rejectAck = false
+  failPreferences = false
   checks = 0
   studioFailure = 0
   holdStudioRead = undefined
@@ -73,6 +81,25 @@ beforeEach(async () => {
     res.setHeader('Content-Type', 'application/json')
     res.setHeader('X-Correlation-ID', id)
     const send = (data: unknown) => res.end(JSON.stringify(data))
+    if (failPreferences && (path === 'messages' || path.startsWith('preferences/'))) { res.destroy(); return }
+    if (path === 'messages') return send(message ? [{ id, text: message, type: 'dialogNotice', priority: 1 }] : [])
+    if (path === 'messages/' + id + '/acknowledgement' && req.method === 'POST') {
+      if (rejectAck) { res.destroy(); return }
+      message = ''
+      return send({ id })
+    }
+    if (path === 'preferences/filters/ops.daily.orders') {
+      if (req.method === 'GET') return send(preference)
+      if (url.searchParams.get('revision') !== preference.revision) {
+        res.writeHead(409)
+        return send({ status: 409, correlationId: id, detail: 'Conflict', issues: [] })
+      }
+      let body = ''
+      for await (const chunk of req) body += chunk
+      preference = { revision: String(Number(preference.revision) + 1), stale: false,
+        filters: req.method === 'PUT' ? JSON.parse(body) : null }
+      return send(preference)
+    }
     if (req.method === 'POST') {
       let body = ''
       for await (const chunk of req) body += chunk
@@ -96,7 +123,7 @@ beforeEach(async () => {
     else if (path === 'hub/orders/rows') {
       const filter = url.searchParams.get('status')
       send({ rows: url.searchParams.has('id') ? [{ ...orders[0], version: '2', amount: '9.10' }]
-        : orders.filter(o => !filter || filter === o.status), next: null })
+        : orders.filter(o => (!filter || filter === o.status) && !url.searchParams.has('search')), next: null })
     } else if (path.endsWith('/changes')) {
       if (outcome === 'DROP') { res.destroy(); return }
       send({ outcome, operation: id, rows: [{ id: 'O1', version: '2' }] })
@@ -118,6 +145,75 @@ async function workspace() {
   render(<Workspace />)
   await screen.findByText('O1')
 }
+
+test('reattaching a standalone screen retains the saved criteria and current selection', async () => {
+  preference = { revision: '1', filters: { status: 'Confirmed' }, stale: false }
+  history.replaceState(null, '', '?screen=orders&detached=1')
+  render(<Workspace />)
+  // First render waits for session, layout, lookups, saved revision and the filtered query over HTTP.
+  await screen.findByText('O2', {}, { timeout: 4000 })
+  expect(screen.queryByText('O1')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Customers' })).toBeNull()
+  click('Reattach')
+  expect(location.search).toBe('?screen=orders')
+  expect(screen.getByRole('button', { name: 'Customers' })).toBeDefined()
+  expect(screen.getByRole('button', { name: 'O2' }).getAttribute('aria-pressed')).toBe('true')
+  click('Filter (1 active)')
+  preference.revision = '2'
+  click('Reset saved filters')
+  await screen.findByText(/Saved filters changed/)
+  click('Check saved filters')
+  await screen.findByText(/Saved revision refreshed/)
+  click('Reset saved filters')
+  await screen.findByText(/Saved filters reset/)
+  expect(preference.filters).toBeNull()
+  expect(screen.queryByText('O1')).toBeNull()
+  click('Save applied filters')
+  await screen.findByText('Filters saved.')
+  expect(preference.filters).toEqual({ status: 'Confirmed' })
+})
+
+test('retrying failed preference and message reads keeps working filters intact', async () => {
+  failPreferences = true
+  await workspace()
+  await screen.findByText('Unable to check messages.')
+  click('Filter')
+  change('Status', 'Confirmed')
+  click('Apply')
+  await screen.findByText('1 order')
+  failPreferences = false
+  click('Check saved filters')
+  await screen.findByText(/Saved revision refreshed/)
+  click('Messages')
+  click('Retry')
+  await screen.findByText('No messages.')
+  expect(screen.queryByText('O1')).toBeNull()
+})
+
+test('an obsolete preference can be replaced without applying stale filters', async () => {
+  preference = { revision: '8', filters: null, stale: true }
+  await workspace()
+  expect(screen.getByText(/earlier definition/)).toBeDefined()
+  click('Filter')
+  click('Reset saved filters')
+  await screen.findByText(/Saved filters reset/)
+  expect(preference.revision).toBe('9')
+})
+
+test('closing a notice does not acknowledge it and a failed acknowledgement can be retried', async () => {
+  message = '<strong>Confirm receipt</strong>'
+  await workspace()
+  await screen.findByText(message)
+  fireEvent.click(screen.getByText('Close'))
+  click('Messages (1)')
+  rejectAck = true
+  click('Acknowledge')
+  await screen.findByText(/Unable to acknowledge/)
+  rejectAck = false
+  click('Acknowledge')
+  await screen.findByText('No messages.')
+  expect(message).toBe('')
+})
 
 test('grid keeps exact amounts and lookup labels, filters and navigates customers', async () => {
   await workspace()
@@ -143,6 +239,77 @@ test('grid keeps exact amounts and lookup labels, filters and navigates customer
   click('Save')
   await screen.findByText('Saved O1')
   expect(writes[0]?.changes?.[0]?.fields).toEqual({ active: false })
+})
+
+test('keyboard sorting, skip to rows and screen navigation retain the current order', async () => {
+  await workspace()
+  click('Sort by Amount')
+  expect(screen.getAllByRole('rowheader')[0]!.textContent).toBe('O2')
+  click('Skip to rows')
+  expect(document.activeElement?.textContent).toBe('O2')
+  expect(screen.getByText('O1').closest('button')?.getAttribute('aria-pressed')).toBe('true')
+  click('Sort by Amount')
+  expect(screen.getAllByRole('rowheader')[0]!.textContent).toBe('O1')
+  click('O2')
+  const ordersTab = screen.getByRole('button', {name:'Orders'})
+  const customersTab = screen.getByRole('button', {name:'Customers'})
+  for (const key of ['ArrowLeft','ArrowRight','End']) {
+    fireEvent.keyDown(ordersTab, {key})
+    expect(document.activeElement).toBe(customersTab)
+  }
+  fireEvent.keyDown(customersTab, {key:'Home'})
+  expect(document.activeElement).toBe(ordersTab)
+  click('Customers')
+  await screen.findByDisplayValue('Amber')
+  expect(location.search).toBe('?screen=customers')
+  click('Orders')
+  await screen.findByRole('rowheader',{name:'O2'})
+  expect(screen.getByText('O2').closest('button')?.getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByRole('button',{name:'Sort by Amount'}).closest('th')?.getAttribute('aria-sort')).toBe('descending')
+})
+
+test('removing collapsed criteria restores rows and returns focus to the heading', async () => {
+  await workspace()
+  click('Filter')
+  change('Search','absent')
+  change('Status','Confirmed')
+  click('Apply')
+  await screen.findByText('No records found.')
+  click('Filter (2 active)')
+  click('Remove filter: Search absent')
+  expect(document.activeElement?.textContent).toBe('Orders')
+  await screen.findByText('1 order')
+  expect(screen.getByText('O2')).toBeDefined()
+  click('Clear filters')
+  await screen.findByText('2 orders')
+  expect(document.activeElement?.textContent).toBe('Orders')
+})
+
+test('lookup Enter, cancellation and discard leave the business store untouched', async () => {
+  await workspace()
+  click('New')
+  fireEvent.keyDown(screen.getByLabelText('Customer'), { key: 'Enter' })
+  const picker = screen.getByRole('dialog',{name:'Look up customer'})
+  fireEvent.change(within(picker).getByRole('searchbox'),{target:{value:'Indigo'}})
+  expect(within(picker).getByText('No matching records.')).toBeDefined()
+  fireEvent.change(within(picker).getByRole('searchbox'),{target:{value:'c1'}})
+  expect(within(picker).queryByText('Indigo')).toBeNull()
+  fireEvent.click(within(picker).getByText('Amber'))
+  expect((screen.getByLabelText('Customer') as HTMLSelectElement).value).toBe('C1')
+  click('Choose customer')
+  const search = within(screen.getByRole('dialog',{name:'Look up customer'})).getByRole('searchbox')
+  fireEvent.change(search, {target:{value:'Harbour'}})
+  fireEvent.keyDown(search, {key:'Escape'})
+  expect(screen.queryByRole('dialog',{name:'Look up customer'})).toBeNull()
+  click('Choose customer')
+  fireEvent(screen.getByRole('dialog',{name:'Look up customer'}), new Event('cancel', {cancelable:true}))
+  click('Cancel')
+  fireEvent.click(within(screen.getByRole('dialog',{name:'Discard changes?'})).getByText('Cancel'))
+  expect((screen.getByLabelText('Customer') as HTMLSelectElement).value).toBe('C1')
+  click('Cancel')
+  click('Discard')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(writes).toHaveLength(0)
 })
 
 test('insert omits inactive choices, validates required values and confirms delete separately', async () => {
@@ -187,6 +354,18 @@ test('interrupted response permits status checks without submitting a second wri
   await screen.findByText('No recent operations.')
 })
 
+test('cancel during conflict review preserves the proposed values and does not submit', async () => {
+  await workspace()
+  click('Edit')
+  change('Amount','10.01')
+  outcome = 'CONFLICT'
+  click('Save')
+  await screen.findByText('This record has changed')
+  click('Cancel')
+  expect(screen.getByDisplayValue('10.01')).toBeDefined()
+  expect(writes).toHaveLength(1)
+})
+
 test('conflict preserves other fields, requires an explicit save and handles rejection', async () => {
   await workspace()
   click('Edit')
@@ -219,6 +398,29 @@ test('retry after invalid layout and discard protected values when access change
   expect(screen.queryByText('Amber')).toBeNull()
   click('Recent operations')
   await screen.findByText('Committed')
+})
+
+test('Studio keeps unsaved edits while navigating and the save shortcut still requires confirmation', async () => {
+  render(<MemoryRouter><Shell name="Studio" skip="Skip" help="Studio help" description="Author applications">
+    <Studio /></Shell></MemoryRouter>)
+  await screen.findByLabelText('Orders title')
+  change('Orders title', 'Edited')
+  const leave = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(leave)
+  expect(leave.defaultPrevented).toBe(true)
+  click('Audit')
+  expect(document.activeElement?.textContent).toBe('Recent activity')
+  fireEvent.keyDown(window,{ctrlKey:true,key:'s'})
+  expect(screen.queryByRole('dialog')).toBeNull()
+  click('Application')
+  expect(document.activeElement?.textContent).toBe('Operations Hub')
+  expect(screen.getByDisplayValue('Edited')).toBeDefined()
+  fireEvent.keyDown(window,{metaKey:true,key:'s'})
+  change('Reason','Check title')
+  fireEvent.keyDown(window,{ctrlKey:true,key:'s'})
+  expect(screen.getByDisplayValue('Check title')).toBeDefined()
+  click('Cancel')
+  expect(writes).toHaveLength(0)
 })
 
 test('Studio saves exact generation, digest, changed labels and reason', async () => {

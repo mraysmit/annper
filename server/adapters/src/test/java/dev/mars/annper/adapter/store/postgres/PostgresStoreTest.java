@@ -7,6 +7,7 @@ import dev.mars.annper.adapter.store.conformance.Engine;
 import dev.mars.annper.adapter.store.conformance.StoreConformance;
 import dev.mars.annper.changes.Reservation;
 import dev.mars.annper.changes.Submission;
+import dev.mars.annper.preferences.WorkspaceStore.Scope;
 import dev.mars.annper.values.ApplicationId;
 import dev.mars.annper.values.CorrelationId;
 import dev.mars.annper.values.Digest;
@@ -15,6 +16,8 @@ import dev.mars.annper.values.SubjectId;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ConcurrentModificationException;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
@@ -142,6 +145,55 @@ class PostgresStoreTest extends StoreConformance {
                 });
             }
         }
+    }
+
+    @Test
+    void filterRevisionsSurviveResetAndOnlyRestoreForTheSameUserAndDefinition() {
+        var app = publish("filters");
+        var daily = new PostgresWorkspace(engine.source());
+        var east = new Scope(new SubjectId("east"), app, 1, 1, Digest.of("content"));
+        var west = new Scope(new SubjectId("west"), app, 1, 1, Digest.of("content"));
+        var value = "{\"status\":\"Draft\"}";
+        assertEquals(0, daily.filters(east).revision());
+        assertEquals(1, daily.replace(east, 0, value).revision());
+        assertEquals(value, daily.filters(east).content());
+        assertEquals(0, daily.filters(west).revision());
+        assertThrows(ConcurrentModificationException.class, () -> daily.replace(east, 0, null));
+        var releases = engine.open().releases();
+        releases.add(app, "next", author);
+        releases.save(releases.publication(app).publish(2), "New definition", author);
+        var next = new Scope(east.subject(), app, 2, 2, Digest.of("next"));
+        assertThrows(ConcurrentModificationException.class, () -> daily.replace(east, 1, value));
+        assertEquals(true, daily.filters(next).stale());
+        assertEquals(null, daily.filters(next).content());
+        assertEquals(2, daily.replace(next, 1, null).revision());
+        assertEquals(false, daily.filters(next).stale());
+        assertThrows(ConcurrentModificationException.class, () -> daily.replace(next, 0, value));
+        assertThrows(ConcurrentModificationException.class, () -> daily.replace(next, 1, value));
+    }
+
+    @Test
+    void messagesRespectAudienceExpiryPriorityAndIndependentAcknowledgements() throws SQLException {
+        var app = publish("notices");
+        var daily = new PostgresWorkspace(engine.source());
+        var east = new Scope(new SubjectId("east"), app, 1, 1, Digest.of("content"));
+        var west = new Scope(new SubjectId("west"), app, 1, 1, Digest.of("content"));
+        try (var connection = engine.source().getConnection()) {
+            execute(connection, """
+                insert into workspace_notice(application,recipient,kind,body,priority,starts_at,expires_at) values
+                  ('notices',null,'notification','Everyone',1,now(),now()+interval '1 hour'),
+                  ('notices','east','dialogNotice','East only',5,now(),now()+interval '1 hour'),
+                  ('notices',null,'notification','Expired',1,now()-interval '1 day',now()),
+                  ('notices',null,'notification','Future',1,now()+interval '1 day',now()+interval '2 days')
+                """);
+        }
+        var inbox = daily.inbox(east);
+        assertEquals(List.of("East only","Everyone"), inbox.stream().map(n -> n.text()).toList());
+        assertEquals(false, daily.acknowledge(west, inbox.getFirst().id()));
+        assertEquals(true, daily.acknowledge(east, inbox.getLast().id()));
+        assertEquals(true, daily.acknowledge(east, inbox.getLast().id()));
+        assertEquals(List.of(inbox.getFirst()), daily.inbox(east));
+        assertEquals(List.of(inbox.getLast()), daily.inbox(west));
     }
 
     private ApplicationId publish(String name) {

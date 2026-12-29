@@ -381,6 +381,35 @@ access after withdrawal. Business data still requires a current publication.
 covers background receipt checks, durable invalidation, scheduled activation
 and the expanded UI and server API coverage measurements.
 
+**D8 Workspace and Studio.** The development-only API 1.5.0 candidate adds
+revision checks for one saved filter per user on Operations Hub's Daily
+Orders screen. A changed definition prevents automatic restoration. A reset
+retains the revision so another window cannot recreate an obsolete default.
+The [Workspace controls](../README.md#operations-hub-in-workspace) support
+keyboard lookup, sorting, removal of collapsed criteria and standalone views.
+Studio keeps a draft while switching tabs and uses the existing confirmation
+for the save shortcut. Dates and amounts use the session locale, with GBP
+and UTC explicit. The interface copy remains in English.
+
+The host returns up to 50 current application or individual notices per
+poll. Acknowledgements are per subject and repeatable. The development
+scope covers text notifications and dialog notices. Message authoring,
+other audiences and other personalization settings remain open.
+The [authenticated Chrome journey](../server/host/src/test/java/dev/mars/annper/acceptance/HubJourneyIT.java)
+checks first and returning visits, peer refresh, reattachment, lookup
+focus and keyboard access. It captures both applications at 1366×768
+and 1920×1080 with Chrome zoom at 100%, 125%, 150% and 200%, including
+forced colours at 200%. Manual screen reader review and Gate D
+acceptance remain open.
+
+On 29 December 2026, `mvn verify -Pcoverage` passed 167 Java tests
+and 72 UI tests with no skips. All 10 Operations Hub contract checks
+passed separately. V8 measured 95.97% line and 89.04% branch coverage
+in the UI. JaCoCo measured 97.31% line and 88.61% branch coverage in
+the host API package. The new Workspace resource reached all 42 lines
+and 51 of 62 branches. These measurements cover the disposable test
+environment with Keycloak, PostgreSQL and Chrome.
+
 **Remaining acceptance work.** Verify the deployed issuer and business
 objects with their owners. Complete isolated authoring preview, operational
 escalation and the

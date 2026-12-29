@@ -4,6 +4,8 @@ import { BookOutlined, LogoutOutlined, ReloadOutlined } from '@ant-design/icons'
 import { Dialog, EmptyState } from '../components/Controls'
 import { studio, RequestError, type Studio as State, type StudioCommand, type Layout } from '../client/hub'
 import { signOut } from '../client/signOut'
+import { notifyWindows, watchWindows } from '../client/windows'
+import { moveTab, useDraftProtection } from '../components/interaction'
 
 type Role = NonNullable<StudioCommand['role']>
 const titles: Record<Role, string> = {
@@ -37,6 +39,12 @@ export function Studio() {
   const [busy, setBusy] = useState(false)
   const [epoch, refresh] = useState(0)
   const [tab, select] = useState('')
+  const panelRoot = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!tab) return
+    const title = panelRoot.current?.querySelector<HTMLElement>('div:not([hidden]) > .section h3, :scope > .section h3, :scope > form h3')
+    if (title) { title.tabIndex = -1; title.focus() }
+  }, [tab])
   const [reason, explain] = useState('')
   const [when, setWhen] = useState('')
   const [signedIn, setSignedIn] = useState(false)
@@ -64,7 +72,8 @@ export function Studio() {
     void load()
     const timer = window.setInterval(load, 30000)
     window.addEventListener('focus', load)
-    return () => { active = false; clearInterval(timer); window.removeEventListener('focus', load) }
+    const stop = watchWindows(change => { if (change === 'studio' || change === 'session') void load() })
+    return () => { active = false; stop(); clearInterval(timer); window.removeEventListener('focus', load) }
   }, [epoch])
   const logout = () => void signOut(true).catch(() => fail('Sign out failed'))
   if (!state) return <EmptyState icon={<BookOutlined aria-hidden />} title="No applications yet">
@@ -91,6 +100,7 @@ export function Studio() {
       const result = await studio({ ...pending.body, reason: reason.trim(),
         scheduledAt: pending.body.action === 'schedule' ? new Date(when + 'Z').toISOString() : pending.body.scheduledAt })
       setState(result)
+      notifyWindows('studio')
       inform(pending.title + ' completed.')
       confirm(undefined)
       fail('')
@@ -111,10 +121,11 @@ export function Studio() {
     {notice && <p role="status" className="notice">{notice}</p>}
     {error && <p role="alert">{error}</p>}
     <section className="card" key={state.subject}>
-      <div className="tabs">{available.map(name => <button key={name} className="tab" aria-pressed={active === name}
+      <div className="tabs" onKeyDown={moveTab}>{available.map(name => <button key={name} className="tab" aria-pressed={active === name}
         onClick={() => select(name)}>{name}</button>)}</div>
-      {active === 'Application' && <Application key={editKey(state)}
-        state={state} request={request} />}
+      <div ref={panelRoot}>
+      {state.template && <div hidden={active !== 'Application'}><Application key={editKey(state)}
+        state={state} request={request} /></div>}
       {active === 'Studio access' && <Administration state={state} request={request} />}
       {active === 'Sessions' && <Target request={request} sessions />}
       {active === 'Audit' && <div className="section"><h3>Recent activity</h3><div className="scroll">
@@ -122,6 +133,7 @@ export function Studio() {
           <tbody>{state.history.map((item,i) => <tr key={i}><td>{item.time}</td><td>{item.actor}</td><td>{item.action}</td>
             <td>{item.detail}</td><td>{item.reason}</td></tr>)}</tbody></table></div></div>}
       {!active && <p className="section">No actions are available for your current roles.</p>}
+      </div>
     </section>
     {pending && <Dialog title={pending.title} close={() => { if (!busy) confirm(undefined) }} cancelLabel="Cancel">
       <form className="detail" onSubmit={e => { e.preventDefault(); void execute() }}>
@@ -181,6 +193,7 @@ function Application({ state, request }: { state: State; request: Operation }) {
   const [subject, setSubject] = useState('')
   const [role, setRole] = useState('reader')
   const [dirty, mark] = useState(false)
+  useDraftProtection(dirty)
   const [panel, select] = useState('Screens')
   const change = (edit: () => void) => { edit(); mark(true); update(structuredClone(document)) }
   const configure = roles.includes('CONFIGURATOR')
@@ -192,7 +205,8 @@ function Application({ state, request }: { state: State; request: Operation }) {
       <div className="toolbar"><h3>Operations Hub</h3>
         <span className="status">{dirty ? 'Unsaved changes' : draft ? 'Draft ' + draft.generation : state.published ? 'Published' : 'New application'}</span>
         {configure && !draft && <Button type="primary" onClick={() => request('Create draft', { action: 'create' })}>Create draft</Button>}
-        {draft && dirty && <Button type="primary" onClick={() => request('Save draft', { action: 'save', document: JSON.stringify(document) })}>Save draft</Button>}
+        {draft && dirty && <Button type="primary" data-save-draft aria-keyshortcuts="Control+S Meta+S"
+          onClick={() => request('Save draft', { action: 'save', document: JSON.stringify(document) })}>Save draft</Button>}
         {draft && configure && <>
           <Button disabled={dirty} onClick={() => request('Validate draft', { action: 'validate' })}>Validate</Button>
           {state.scheduledAt
@@ -203,7 +217,7 @@ function Application({ state, request }: { state: State; request: Operation }) {
       </div>
       {state.scheduledAt && <p role="status">Scheduled for {state.scheduledAt}. Saving changes cancels this schedule.</p>}
       {draft && <p className="reference">Definition {draft.digest}</p>}
-      <div className="tabs">{['Screens','Roles and users','Connection','Review','Versions'].map(name =>
+      <div className="tabs" onKeyDown={moveTab}>{['Screens','Roles and users','Connection','Review','Versions'].map(name =>
         <button className="tab" key={name} aria-pressed={panel === name} onClick={() => select(name)}>{name}</button>)}</div>
       {panel === 'Screens' && document.layout?.screens.map(screen => {
         const options = document.policy.screens.find(item => item.id === screen.id)!.options

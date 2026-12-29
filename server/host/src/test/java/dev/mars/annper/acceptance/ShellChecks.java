@@ -75,14 +75,7 @@ final class ShellChecks {
         assertThat(help).hasAccessibleName(name + " help");
         assertThat(page.getByRole(AriaRole.HEADING).first()).hasCSS("font-size", "21px");
         assertThat(page.locator(".emptyState")).hasCSS("border-radius", "10px");
-        // Chrome supplies the whole device viewport. A CSS pixel clip loses three quarters of it at 200%.
-        var session = page.context().newCDPSession(page);
-        try {
-            String image = session.send("Page.captureScreenshot").get("data").getAsString();
-            Files.write(SHOTS.resolve(name + "-" + scale + "x.png"), Base64.getDecoder().decode(image));
-        } finally {
-            session.detach();
-        }
+        capture(page, name + "-" + scale + "x");
         scan(page);
 
         keys.press("Tab");
@@ -133,6 +126,20 @@ final class ShellChecks {
         assertThat(find).hasCSS("transition-duration", "0s");
         page.emulateMedia(new Page.EmulateMediaOptions()
                 .setForcedColors(ForcedColors.NONE).setReducedMotion(ReducedMotion.NO_PREFERENCE));
+    }
+
+    static void capture(Page page, String name) {
+        // Capture the entire device viewport. A CSS pixel clip loses three quarters at 200% zoom.
+        var session = page.context().newCDPSession(page);
+        try {
+            Files.createDirectories(SHOTS);
+            String image = session.send("Page.captureScreenshot").get("data").getAsString();
+            Files.write(SHOTS.resolve(name + ".png"), Base64.getDecoder().decode(image));
+        } catch (IOException failure) {
+            throw new java.io.UncheckedIOException(failure);
+        } finally {
+            session.detach();
+        }
     }
 
     private static void focused(Locator target) {

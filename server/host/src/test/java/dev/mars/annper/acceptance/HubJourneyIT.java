@@ -5,13 +5,16 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import com.microsoft.playwright.options.AriaRole;
+import com.microsoft.playwright.options.ForcedColors;
 import com.microsoft.playwright.options.SelectOption;
+import com.microsoft.playwright.options.WaitForSelectorState;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,7 +41,7 @@ class HubJourneyIT {
     private Browser browser;
 
     @Test
-    @Timeout(300)
+    @Timeout(480)
     void authorReviewPublishAndOperate(@TempDir Path root) throws Exception {
         String secret = UUID.randomUUID().toString();
         String tlsPassword = UUID.randomUUID().toString();
@@ -105,7 +108,7 @@ class HubJourneyIT {
                 try (var host = new Program("host",root,env); var testBrowser = playwright.chromium().launch(options)) {
                     host.awaitLog("Listening on");
                     browser = testBrowser;
-                    journey(business);
+                    journey(platform, business);
                     lost = interruptSave(platform, business);
                     schedule();
                 }
@@ -118,15 +121,20 @@ class HubJourneyIT {
                 try (var restarted = new Program("host",root,env); var fresh = playwright.chromium().launch(options)) {
                     restarted.awaitLog("Listening on");
                     browser = fresh;
-                    var profile = new BrowserType.LaunchPersistentContextOptions().setHeadless(true)
-                            .setViewportSize(null).setLocale("en-US")
-                            .setArgs(List.of("--window-size=1366,900", "--force-device-scale-factor=1",
-                                    "--ignore-certificate-errors-spki-list="+pin));
-                    if (chrome == null) profile.setChannel("chrome");
-                    else profile.setExecutablePath(Path.of(chrome));
-                    try (var zoom = playwright.chromium().launchPersistentContext(root.resolve("zoom"), profile)) {
-                        recover(platform, business, lost, zoom);
-                    }
+                    recover(platform, business, lost, (editor, maker) -> {
+                        for (String size : List.of("1366,768", "1920,1080")) {
+                            var profile = new BrowserType.LaunchPersistentContextOptions().setHeadless(true)
+                                    .setViewportSize(null).setLocale("en-US")
+                                    .setArgs(List.of("--window-size=" + size, "--force-device-scale-factor=1",
+                                            "--ignore-certificate-errors-spki-list="+pin));
+                            if (chrome == null) profile.setChannel("chrome");
+                            else profile.setExecutablePath(Path.of(chrome));
+                            String display = size.replace(',', 'x');
+                            try (var zoom = playwright.chromium().launchPersistentContext(root.resolve(display), profile)) {
+                                checkAccessibility(zoom, editor, maker, display);
+                            }
+                        }
+                    });
                 }
             }
         }
@@ -271,7 +279,8 @@ class HubJourneyIT {
                 .setExact(false)).waitFor();
     }
 
-    private void recover(PlatformDatabase platform, PlatformDatabase business, String id, BrowserContext zoom) throws Exception {
+    private void recover(PlatformDatabase platform, PlatformDatabase business, String id,
+                         java.util.function.BiConsumer<Page, Page> checkDisplays) throws Exception {
         Page visitor = login("visitor");
         String path = HUB + "operations?id=" + id;
         assertEquals(0, call(visitor,path,null,200).size());
@@ -316,7 +325,7 @@ class HubJourneyIT {
         editor.reload();
         editor.getByRole(AriaRole.BUTTON,new Page.GetByRoleOptions().setName("Order register EU")).waitFor();
         String version = call(editor,SESSION,null,200).at("/applications/0/definitionVersion").asString();
-        checkAccessibility(zoom, editor, maker);
+        checkDisplays.accept(editor, maker);
         checkPaging(editor, business, version);
         checkMissingReceipt(editor, platform, business);
         platform.query("""
@@ -337,12 +346,12 @@ class HubJourneyIT {
         call(anonymous,path,null,401);
     }
 
-    private void checkAccessibility(BrowserContext profile, Page editor, Page maker) {
-        for (int scale : List.of(1, 2)) {
-            if (scale == 2) {
+    private void checkAccessibility(BrowserContext profile, Page editor, Page maker, String display) {
+        for (int scale : List.of(100, 125, 150, 200)) {
+            if (scale != 100) {
                 var settings = profile.newPage();
                 settings.navigate("chrome://settings/appearance");
-                settings.locator("#zoomLevel").selectOption(new SelectOption().setLabel("200%"));
+                settings.locator("#zoomLevel").selectOption(new SelectOption().setLabel(scale + "%"));
                 settings.close();
             }
             for (var source : List.of(editor, maker)) {
@@ -351,12 +360,18 @@ class HubJourneyIT {
                 var page = profile.newPage();
                 boolean workspace = source == editor;
                 page.navigate(origin + (workspace ? "/workspace/" : "/studio/"));
-                page.waitForFunction("scale => devicePixelRatio === scale", scale);
+                page.waitForFunction("scale => Math.abs(devicePixelRatio * 100 - scale) < 0.01", scale);
                 if (workspace) page.getByText("Harbour Mill").first().waitFor();
                 else page.getByLabel("Orders title").waitFor();
-                capture(page, (workspace ? "orders-" : "studio-") + scale);
+                capture(page, (workspace ? "orders-" : "studio-") + display + "-" + scale);
                 ShellChecks.scan(page);
+                if (scale == 200) {
+                    page.emulateMedia(new Page.EmulateMediaOptions().setForcedColors(ForcedColors.ACTIVE));
+                    assertEquals(true, page.evaluate("() => matchMedia('(forced-colors: active)').matches"));
+                    capture(page, (workspace ? "orders-" : "studio-") + display + "-contrast");
+                }
                 if (workspace) {
+                    keyboardGrid(page);
                     click(page, "Customer records");
                     page.getByLabel("Credit limit").waitFor();
                     page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Delete").setExact(true)).hover();
@@ -371,6 +386,37 @@ class HubJourneyIT {
                 page.close();
             }
         }
+    }
+
+    private static void keyboardGrid(Page page) {
+        var skip = page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Skip to rows"));
+        skip.press("Enter");
+        var first = page.locator("tbody th button").first();
+        assertEquals(true, first.evaluate("el => document.activeElement === el"));
+        assertEquals(true, page.locator(".ordersGrid").evaluate("""
+                grid => {
+                  const key = grid.querySelector('tbody th')
+                  const x = key.getBoundingClientRect().left
+                  grid.scrollLeft = grid.scrollWidth
+                  const visible = Math.abs(x - key.getBoundingClientRect().left) < 1
+                  grid.scrollLeft = 0
+                  return visible
+                }
+                """));
+        click(page, "Sort by Amount");
+        assertEquals("ascending", page.locator("th[aria-sort=ascending]").getAttribute("aria-sort"));
+        click(page, "New");
+        var customer = page.locator("dialog").getByLabel("Customer");
+        customer.press("Enter");
+        var picker = page.getByRole(AriaRole.DIALOG, new Page.GetByRoleOptions().setName("Look up customer"));
+        picker.getByRole(AriaRole.SEARCHBOX).fill("Harbour");
+        picker.getByText("Harbour Mill").waitFor();
+        ShellChecks.scan(page);
+        page.keyboard().press("Escape");
+        picker.waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.HIDDEN));
+        page.waitForFunction("el => el === document.activeElement", customer.elementHandle());
+        page.keyboard().press("Escape");
+        click(page,"Discard");
     }
 
     private static void checkPaging(Page editor, PlatformDatabase business, String version) throws Exception {
@@ -407,7 +453,10 @@ class HubJourneyIT {
     }
 
     private Page login(String name) {
-        var page = browser.newPage();
+        return login(name, browser.newPage());
+    }
+
+    private Page login(String name, Page page) {
         page.navigate(origin+"/auth/login");
         assertTrue(page.url().startsWith(issuer+"/protocol/"));
         page.locator("#username").fill(name);
@@ -418,13 +467,17 @@ class HubJourneyIT {
     }
 
     private static JsonNode call(Page page, String path, Object body, int expected) {
+        return call(page, path, body == null ? "GET" : "POST", body, expected);
+    }
+
+    private static JsonNode call(Page page, String path, String method, Object body, int expected) {
         var reply = page.evaluate("""
-                async ([url,json]) => {
-                  const result = await fetch(url,json ? {method:'POST',referrerPolicy:'origin',
-                    headers:{'Content-Type':'application/json','X-Annper-CSRF':'change'},body:json} : {})
+                async ([url,method,json]) => {
+                  const result = await fetch(url,method === 'GET' ? {} : {method,referrerPolicy:'origin',
+                    headers:{'Content-Type':'application/json','X-Annper-CSRF':'change'},body:json || undefined})
                   return [result.status, await result.text()]
                 }
-                """, List.of(path, body == null ? "" : JSON.writeValueAsString(body)));
+                """, List.of(path, method, body == null ? "" : JSON.writeValueAsString(body)));
         var result = (List<?>) reply;
         assertEquals(expected, result.getFirst(), path.split("\\?")[0]);
         return JSON.readTree(result.get(1).toString());
@@ -442,7 +495,57 @@ class HubJourneyIT {
         return cmd;
     }
 
-    private void journey(PlatformDatabase business) throws Exception {
+    private void checkWorkspace(Page east, Page visitor, PlatformDatabase platform) throws Exception {
+        String digest = call(east, SESSION, null, 200).at("/applications/0/definitionVersion").asString();
+        String version = "?definitionVersion=" + digest;
+        String filters = "/api/v1/preferences/filters/ops.daily.orders" + version;
+        call(visitor, filters, null, 403);
+        call(visitor, filters + "&revision=0", "PUT", Map.of("status", "Draft"), 403);
+        call(east, filters + "&subject=visitor", null, 422);
+        call(east, filters + "&revision=0&revision=1", "DELETE", null, 422);
+        call(east, filters + "&revision=01", "DELETE", null, 422);
+        call(east, "/api/v1/messages" + version + "&subject=visitor", null, 422);
+        call(east, "/api/v1/messages?definitionVersion=" + "0".repeat(64), null, 409);
+        assertEquals(403, east.evaluate("""
+                async url => (await fetch(url,{method:'DELETE', referrerPolicy:'origin'})).status
+                """, filters + "&revision=0"));
+        assertEquals("0", call(east, filters, null, 200).path("revision").asString());
+        for (var invalid : List.of(Map.of("from","no"), Map.of("status","unknown"), Map.of("region","unknown"),
+                Map.of("search","a".repeat(129)), Map.of("customer","O1"), Map.of("hideCancelled","false"))) {
+            call(east, filters + "&revision=0", "PUT", invalid, 422);
+        }
+        click(east,"Save applied filters");
+        east.getByText("Filters saved.").waitFor();
+        var saved = call(east, filters, null, 200);
+        assertEquals("1", saved.path("revision").asString());
+        assertEquals("Confirmed", saved.at("/filters/status").asString());
+        call(east, filters + "&revision=0", "PUT", Map.of("status","Draft"), 409);
+        call(east, filters + "&revision=0", "DELETE", null, 409);
+        var message = UUID.randomUUID();
+        platform.query("""
+                insert into workspace_notice(id,application,recipient,kind,body,expires_at)
+                values ('%s','ops','%s','dialogNotice','Review the daily register',now()+interval '1 hour')
+                """.formatted(message, subjects.get("east")));
+        String ack = "/api/v1/messages/" + message + "/acknowledgement" + version;
+        assertEquals(0, call(visitor,"/api/v1/messages"+version,null,200).size());
+        call(visitor, ack, Map.of(), 404);
+        east.reload();
+        east.getByText("Review the daily register").waitFor();
+        click(east,"Acknowledge");
+        east.getByText("No messages.").waitFor();
+        east.keyboard().press("Escape");
+        call(east, ack, Map.of(), 200);
+        assertEquals(0, call(east,"/api/v1/messages"+version,null,200).size());
+        east.getByText("O52", new Page.GetByTextOptions().setExact(true)).waitFor();
+        assertEquals(1, east.locator("tbody tr").count());
+        click(east,"Filter (1 active)");
+        click(east,"Reset saved filters");
+        east.getByText("Saved filters reset.", new Page.GetByTextOptions().setExact(false)).waitFor();
+        assertEquals("2",call(east,filters,null,200).path("revision").asString());
+        call(east, filters + "&revision=1", "PUT", Map.of("status","Draft"), 409);
+    }
+
+    private void journey(PlatformDatabase platform, PlatformDatabase business) throws Exception {
         Page first = login("first"), second = login("second");
         call(first, SESSION, null, 403);
         for (var grant : Map.of("maker","CONFIGURATOR","security","SECURITY","layout","REVIEW_LAYOUT",
@@ -499,24 +602,41 @@ class HubJourneyIT {
         approveDialog(maker,"Publish");
         call(maker,STUDIO,publish,409);
         maker.close();
-        Page east = login("east"), visitor = login("visitor");
+        Page east = login("east", browser.newContext().newPage()), visitor = login("visitor");
         east.getByText("£1,420.05").waitFor();
         east.getByText("Harbour Mill").first().waitFor();
         capture(east, "orders");
         click(east,"Filter");
-        east.getByLabel("Status").selectOption("Confirmed");
+        east.getByRole(AriaRole.SEARCH).getByLabel("Status").selectOption("Confirmed");
         click(east,"Apply");
         east.locator("tbody tr").first().waitFor();
         east.waitForFunction("() => document.querySelectorAll('tbody tr').length === 1");
         assertTrue(east.locator("tbody").innerText().contains("O52"));
-        click(east,"Clear");
+        checkWorkspace(east, visitor, platform);
+        click(east,"Filter (1 active)");
+        click(east,"Remove filter: Status Confirmed");
+        east.getByText("£1,420.05").waitFor();
+        assertEquals("Order register EU", east.evaluate("() => document.activeElement.textContent"));
         click(east,"Customer records");
         east.getByLabel("Credit limit").waitFor();
+        var opener = east.context().newPage();
+        opener.navigate(origin + "/workspace/?screen=customers");
+        var detached = east.context().waitForPage(() -> opener.getByRole(AriaRole.LINK,
+                new Page.GetByRoleOptions().setName("Detach")).click());
+        detached.getByLabel("Phone").waitFor();
+        assertNull(detached.evaluate("() => window.opener"));
+        opener.close();
         capture(east, "customers");
         click(east,"Edit");
         east.locator("dialog").getByLabel("Phone").fill("0202");
         click(east,"Save");
         east.getByText("Saved C41").waitFor();
+        detached.waitForFunction("() => [...document.querySelectorAll('input[readonly]')].some(i => i.value === '0202')");
+        click(detached, "Reattach");
+        assertTrue(!detached.url().contains("detached="));
+        click(detached, "Order register EU");
+        detached.getByText("£1,420.05").waitFor();
+        detached.close();
         click(visitor,"Customer records");
         visitor.getByLabel("Phone").waitFor();
         assertEquals(0, visitor.getByLabel("Credit limit").count());
@@ -600,7 +720,7 @@ class HubJourneyIT {
     }
 
     private static void capture(Page page, String name) {
-        page.screenshot(new Page.ScreenshotOptions().setPath(Path.of("target","shells","ops-"+name+".png")));
+        ShellChecks.capture(page, "ops-" + name);
     }
 
     private static void click(Page page, String name) {

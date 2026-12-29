@@ -1,6 +1,8 @@
 package dev.mars.annper.startup;
 
 import dev.mars.annper.access.SessionStore;
+import dev.mars.annper.adapter.store.postgres.PostgresWorkspace;
+import dev.mars.annper.preferences.WorkspaceStore;
 import dev.mars.annper.adapter.provider.postgres.PostgresHub;
 import dev.mars.annper.adapter.store.postgres.PostgresJobs;
 import dev.mars.annper.adapter.store.postgres.PostgresStudio;
@@ -20,6 +22,12 @@ import org.postgresql.ds.PGSimpleDataSource;
 
 /** Chooses the platform store adapter for the engine in {@link Settings}. */
 class Stores {
+    @Produces
+    @Singleton
+    WorkspaceStore workspace(DataSource source) {
+        return new PostgresWorkspace(source);
+    }
+
     @Produces
     @Singleton
     StudioStore studio(DataSource source, Settings settings) {

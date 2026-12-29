@@ -14,6 +14,34 @@ create table publication (
     latest_version integer not null default 0
 );
 
+-- One preference scope for the first slice: Daily / Orders, no subkey.
+create table daily_order_filter (
+    subject varchar(255) not null,
+    application varchar(64) not null references publication,
+    revision bigint not null check (revision > 0),
+    digest char(64) not null,
+    content text check (octet_length(content) <= 4096),
+    primary key (subject, application)
+);
+
+create table workspace_notice (
+    id uuid primary key default gen_random_uuid(),
+    application varchar(64) not null references publication,
+    recipient varchar(255),
+    kind text not null check (kind in ('notification','dialogNotice')),
+    body text not null check (btrim(body) <> '' and length(body) <= 1000),
+    priority integer not null default 0,
+    starts_at timestamptz not null default now(),
+    expires_at timestamptz not null check (expires_at > starts_at)
+);
+create index notice_window on workspace_notice(application, expires_at);
+create table notice_ack (
+    notice uuid not null references workspace_notice,
+    subject varchar(255) not null,
+    acknowledged_at timestamptz not null default now(),
+    primary key (notice, subject)
+);
+
 create table definition_version (
     application varchar(64) not null references publication,
     version integer not null check (version > 0),

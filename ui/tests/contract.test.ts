@@ -62,6 +62,7 @@ test('accepts published display options and keeps the revision exact', async () 
     await expect(readSession(reply({ ...session, applications: [{ ...application, ...change }] }))).rejects.toThrow()
   }
   await expect(readSession(reply({ ...session, roles: ['editor'] }))).rejects.toThrow()
+  await expect(readSession(reply({ ...session, locale: 'broken_locale' }))).rejects.toThrow()
   await expect(readSession(reply({ ...session, applications: [] }))).rejects.toThrow()
 })
 

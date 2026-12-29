@@ -4,8 +4,11 @@ import { AppstoreOutlined, LogoutOutlined, ReloadOutlined } from '@ant-design/ic
 import { getSession, type Session } from '../client'
 import { getLayout, recentOperations, RequestError, rows, type Layout, type Row, type SaveStatus } from '../client/hub'
 import { signOut } from '../client/signOut'
+import { notifyWindows, watchWindows } from '../client/windows'
+import { moveTab } from '../components/interaction'
 import { Dialog, EmptyState } from '../components/Controls'
 import { Records } from './Records'
+import { Inbox } from './Inbox'
 
 type Application = Session['applications'][number]
 type Loaded = { layout: Layout; lookups: Record<string, Row[]> }
@@ -35,7 +38,8 @@ export function Workspace() {
     void check()
     const timer = window.setInterval(check, 30000)
     window.addEventListener('focus', check)
-    return () => { alive = false; clearInterval(timer); window.removeEventListener('focus', check) }
+    const stop = watchWindows(change => { if (change === 'studio' || change === 'session') void check() })
+    return () => { alive = false; stop(); clearInterval(timer); window.removeEventListener('focus', check) }
   }, [])
   const app = session?.applications[0]
   if (!session || !app) return <><EmptyState icon={<AppstoreOutlined aria-hidden />} title="No applications yet">
@@ -44,7 +48,8 @@ export function Workspace() {
     <br />{denied ? <Button onClick={() => void signOut(true).catch(() => setNotice('Sign out failed'))}>Sign out</Button>
       : <a href="/auth/login">Sign in</a>} · <a href="/studio/">Studio</a>
   </EmptyState>{denied && <div className="workbench"><History /></div>}</>
-  return <Hub key={[session.subject, app.definitionVersion, app.revision].join('/')} app={app} />
+  return <Hub key={JSON.stringify([session.subject, app.id, app.definitionVersion, app.revision, app.screens])}
+    app={app} locale={session.locale} />
 }
 
 const outcomes: Record<SaveStatus['outcome'], string> = {
@@ -52,7 +57,7 @@ const outcomes: Record<SaveStatus['outcome'], string> = {
   REJECTED: 'Rejected', FAILED: 'Failed', CONFLICT: 'Conflict',
 }
 
-function History() {
+function History({ locale = 'en-GB' }: { locale?: string }) {
   const [open, show] = useState(false)
   const [epoch, refresh] = useState(0)
   const [history, setHistory] = useState<SaveStatus[]>()
@@ -81,18 +86,20 @@ function History() {
               <td>{item.dataset === 'orders' ? 'Orders' : 'Customers'}<div className="reference">{item.operation}</div></td>
               <td>{outcomes[item.outcome]}</td>
               <td>{({ PENDING: 'Pending', DELIVERED: 'Delivered', ATTENTION: 'Contact support', NONE: '—' })[item.delivery ?? 'NONE']}</td>
-              <td>{new Date(item.acceptedAt).toLocaleString('en-GB', { timeZone: 'UTC' })}</td>
+              <td>{new Date(item.acceptedAt).toLocaleString(locale, { timeZone: 'UTC' })}</td>
             </tr>)}</tbody></table></div>
         </>}
     </Dialog>}
   </>
 }
 
-function Hub({ app }: { app: Application }) {
+function Hub({ app, locale }: { app: Application; locale: string }) {
   const [loaded, setLoaded] = useState<Loaded>()
   const [error, setError] = useState('')
   const [revision, refresh] = useState(0)
   const [selected, select] = useState(new URLSearchParams(location.search).get('screen') ?? 'orders')
+  const [standalone, setStandalone] = useState(new URLSearchParams(location.search).get('detached') === '1')
+  useEffect(() => watchWindows(change => { if (change === 'records') refresh(n => n + 1) }), [])
   useEffect(() => {
     let alive = true
     const version = app.definitionVersion
@@ -106,21 +113,35 @@ function Hub({ app }: { app: Application }) {
       })
     return () => { alive = false }
   }, [app.definitionVersion, revision])
-  const screens = loaded?.layout.screens ?? []
+  const screens = loaded?.layout.screens.filter(item => app.screens.some(s => s.id === item.id)) ?? []
   const screen = screens.find(item => item.id === selected) ?? screens[0]
+  const detached = standalone && app.screens.some(s => s.id === selected && s.options.includes('Detach'))
+  function switchScreen(id: string) {
+    select(id)
+    const url = new URL(location.href)
+    url.searchParams.set('screen', id)
+    url.searchParams.delete('detached')
+    setStandalone(false)
+    window.history.replaceState(window.history.state, '', url)
+  }
   return <div className="workbench">
     <div className="toolbar"><h2>Operations Hub</h2><a href="/studio/">Studio</a>
-      <History />
+      <Inbox version={app.definitionVersion} />
+      <History locale={locale} />
       <Button icon={<LogoutOutlined />} onClick={() => void signOut(true).catch(() => setError('Sign out failed'))}>Sign out</Button>
     </div>
     {error && <div role="alert">{error} <Button icon={<ReloadOutlined />} onClick={() => refresh(revision + 1)}>Retry</Button></div>}
     {!loaded && !error && <p aria-live="polite">Loading Operations Hub…</p>}
     {loaded && screen && <section className="card">
-      <div className="tabs">{screens.map(item => <button key={item.id} className="tab"
-        aria-pressed={item.id === screen.id} onClick={() => select(item.id)}>{item.title}</button>)}</div>
-      <Records key={screen.id} screen={screen} layout={loaded.layout} lookups={loaded.lookups}
-        version={app.definitionVersion} options={app.screens.find(item => item.id === screen.id)?.options ?? []}
-        changed={() => refresh(n => n + 1)} />
+      {!detached && <div className="tabs" onKeyDown={moveTab}>{screens.map(item => <button key={item.id} className="tab"
+        aria-pressed={item.id === screen.id} onClick={() => switchScreen(item.id)}>{item.title}</button>)}</div>}
+      {screens.map(item => <div key={item.id} hidden={screen.id !== item.id}>
+        <Records screen={item} layout={loaded.layout} lookups={loaded.lookups} locale={locale}
+          reattach={detached ? () => switchScreen(item.id) : undefined}
+          active={screen.id === item.id} refreshId={revision} version={app.definitionVersion}
+          options={app.screens.find(s => s.id === item.id)?.options ?? []}
+          changed={saved => { refresh(n => n + 1); if (saved) notifyWindows('records') }} />
+      </div>)}
     </section>}
   </div>
 }

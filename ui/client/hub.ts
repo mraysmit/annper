@@ -39,11 +39,12 @@ export class RequestError extends Error {
   constructor(public status: number, message: string) { super(message) }
 }
 
-async function request<T>(path: string, schema: z.ZodType<T>, body?: object, headers: Record<string, string> = {}) {
+async function request<T>(path: string, schema: z.ZodType<T>, body?: object, headers: Record<string, string> = {},
+  method = body ? 'POST' : 'GET') {
   const response = await fetch(new URL('/api/v1/' + path, location.origin), {
-    method: body ? 'POST' : 'GET', mode: 'same-origin', credentials: 'same-origin', cache: 'no-store',
+    method, mode: 'same-origin', credentials: 'same-origin', cache: 'no-store',
     referrerPolicy: 'origin', redirect: 'error',
-    headers: body ? { 'Content-Type': 'application/json', 'X-Annper-CSRF': 'change' } : headers,
+    headers: method === 'GET' ? headers : { 'Content-Type': 'application/json', 'X-Annper-CSRF': 'change' },
     body: body && JSON.stringify(body),
   })
   const id = z.guid().parse(response.headers.get('X-Correlation-ID'))
@@ -57,6 +58,28 @@ async function request<T>(path: string, schema: z.ZodType<T>, body?: object, hea
 }
 
 export const studio = (cmd?: StudioCommand) => request('studio', state, cmd)
+const preference = z.object({
+  revision: text.regex(/^(0|[1-9]\d*)$/), stale: z.boolean(),
+  filters: z.strictObject({
+    status: text.nullish(), search: text.nullish(), customer: text.nullish(), region: text.nullish(),
+    from: text.nullish(), hideCancelled: z.literal('true').nullish(),
+  }).nullable(),
+})
+const filterPath = 'preferences/filters/ops.daily.orders?'
+export const readFilters = (definitionVersion: string) =>
+  request(filterPath + new URLSearchParams({ definitionVersion }), preference)
+export const saveFilters = (definitionVersion: string, revision: string, filters?: Record<string, string>) =>
+  request(filterPath + new URLSearchParams({ definitionVersion, revision }), preference, filters, {}, filters ? 'PUT' : 'DELETE')
+
+const messages = z.array(z.strictObject({
+  id: z.guid(), text, type: z.enum(['notification', 'dialogNotice']), priority: z.number().int(),
+})).max(50)
+export type Notice = z.infer<typeof messages>[number]
+export const inbox = (definitionVersion: string) =>
+  request('messages?' + new URLSearchParams({ definitionVersion }), messages)
+export const acknowledge = (definitionVersion: string, id: string) =>
+  request('messages/' + z.guid().parse(id) + '/acknowledgement?' + new URLSearchParams({ definitionVersion }),
+    z.object({ id: z.literal(id) }), {}, {}, 'POST')
 export const getLayout = (definitionVersion: string) =>
   request('hub/layout?' + new URLSearchParams({ definitionVersion }), layout)
 export const saveRows = (dataset: string, batch: Batch) =>

@@ -40,7 +40,16 @@ export function Shell({ name, skip, help, description, children }: ShellProps) {
 
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
-      if (event.repeat || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return
+      if (event.key.toLowerCase() === 's') {
+        const save = document.querySelector<HTMLButtonElement>('[data-save-draft]')
+        if (save && !save.closest('[hidden]')) {
+          event.preventDefault()
+          if (!event.repeat && !document.querySelector('dialog[open]')) save.click()
+        }
+        return
+      }
+      if (event.repeat || event.key.toLowerCase() !== 'k') return
       if (document.querySelector('dialog[open]')) return
       event.preventDefault()
       setPanel('search')

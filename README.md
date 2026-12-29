@@ -311,7 +311,9 @@ as JSON. API 1.2.0 adds Studio commands, layouts, scoped reads and changes
 to the [session API](docs/reviews/2026-12-27-published-access.md).
 API 1.3.0 adds [recent operations and status checks](docs/reviews/2026-12-27-operations.md#recover-a-save)
 for the signed-in user. The 1.4.0 candidate adds delivery status and Studio
-scheduling. Approval for both changes under ADR-023 is pending.
+scheduling. API 1.5.0 adds saved order filters and message acknowledgements
+for development in Operations Hub. Release approval for the candidate
+versions under ADR-023 remains open.
 The validation endpoint checks wire types without
 reading or saving business data.
 
@@ -329,6 +331,28 @@ and include the same correlation ID as the response header.
 The [shared client](ui/client/index.ts) uses types generated during the UI build.
 Run `mvn -T 1C clean verify` to compare the live API, build output and client
 baseline. See [contract changes](CONTRIBUTING.md#api-contract-changes) for the review process.
+
+### Operations Hub in Workspace
+
+Use **Filter** on the order register, set the criteria and choose **Apply**.
+**Save applied filters** makes that view your starting point next time.
+**Clear** affects the open view. **Reset saved filters** removes the saved
+default and keeps the open view. If another window changed your default,
+choose **Check saved filters** before deciding whether to save again.
+Workspace leaves your current criteria in place during this check.
+
+Use **Detach** to open a separate view. **Reattach** restores navigation in
+that window, even if you closed the original. Each window reads its own
+authorized records. Use **Messages** to review notices. Closing a notice
+leaves it in the inbox until you acknowledge it or it expires.
+
+Press Enter on a lookup field to search and Escape to return. **Skip to rows**
+focuses the first displayed order. In Studio, Ctrl+S or Command+S opens
+the draft confirmation.
+
+The development tables are part of the existing V1 platform baseline.
+Use a fresh disposable platform database for this build. There is no
+upgrade script for databases initialized from an older V1.
 
 ## Current status
 
@@ -354,7 +378,7 @@ baseline. See [contract changes](CONTRIBUTING.md#api-contract-changes) for the r
   [ADR-014](docs/controlled/annper-architecture-decisions.md#adr-014--desktop-and-laptop-layout-for-the-first-release)
 - Sign-in: OpenID Connect with a server-side session (D-005)
 - Data stores: engine-agnostic and configurable (D-013, D-004). PostgreSQL is
-  first under [ADR-013](docs/controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database). Both adapters await qualification.
+  first under [ADR-013](docs/controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database). Both adapters are qualified for the D1 rehearsal.
 - [First-slice decisions](docs/controlled/annper-architecture-decisions.md#adr-015--service-transport) approved on 24 December 2026 include same-origin HTTPS with polling, typed JSON, separate host and worker, isolated databases, PostgreSQL jobs, approval per changed area and online-only operation.
 
 

@@ -11,7 +11,10 @@ export type Session = paths[typeof sessionPath]['get']['responses'][200]['conten
 
 const sessionSchema = z.strictObject({
   subject: z.string().min(1).max(255),
-  locale: z.string().min(1),
+  locale: z.string().min(1).refine(locale => {
+    try { return Intl.NumberFormat.supportedLocalesOf([locale]).length === 1 }
+    catch { return false }
+  }),
   applications: z.array(z.strictObject({
     id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
     definitionVersion: z.string().regex(/^[0-9a-f]{64}$/),
