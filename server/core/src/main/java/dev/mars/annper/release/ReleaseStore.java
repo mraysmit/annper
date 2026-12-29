@@ -13,6 +13,11 @@ public interface ReleaseStore {
 
     Optional<DefinitionVersion> version(ApplicationId application, int number);
 
+    /** A single snapshot for new requests. A superseded definition cannot supply current permissions. */
+    record Published(long revision, DefinitionVersion definition) {}
+
+    Optional<Published> published(ApplicationId application);
+
     /** The current state. An application without versions has revision 0 and no versions. */
     Publication publication(ApplicationId application);
 
