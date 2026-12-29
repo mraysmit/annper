@@ -1,0 +1,265 @@
+package dev.mars.annper.adapter.store.postgres;
+
+import dev.mars.annper.authoring.StudioStore;
+import dev.mars.annper.release.Publication;
+import dev.mars.annper.release.PublicationState;
+import dev.mars.annper.values.ApplicationId;
+import dev.mars.annper.values.Digest;
+import dev.mars.annper.values.RequestContext;
+import java.util.ConcurrentModificationException;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
+import javax.sql.DataSource;
+
+public final class PostgresStudio implements StudioStore {
+    private final Database db;
+    private final Set<String> bootstrap;
+
+    public PostgresStudio(DataSource source, Set<String> administrators) {
+        db = new Database(source);
+        bootstrap = Set.copyOf(administrators);
+        if (!bootstrap.isEmpty() && (bootstrap.size() < 2 || bootstrap.stream().anyMatch(String::isBlank))) {
+            throw new IllegalArgumentException("Configure two distinct bootstrap administrators");
+        }
+    }
+
+    @Override
+    public <T> T run(ApplicationId application, RequestContext by, Function<Transaction, T> action) {
+        if (bootstrap.size() < 2) throw new SecurityException();
+        return db.transaction(sql -> {
+            // Serialize administrative changes across hosts, including the first draft with no row to lock.
+            sql.first("select pg_advisory_xact_lock(72023004)", row -> true);
+            var tx = new Tx(sql, application, by, bootstrap);
+            if (tx.roles().isEmpty()) throw new SecurityException();
+            return action.apply(tx);
+        });
+    }
+
+    private static final String COMPILER = "ops-b3.1/1.1.0";
+
+    @Override
+    public void publishDue(ApplicationId application, Runnable verifyProvider) {
+        if (bootstrap.size() < 2) return;
+        db.transaction(sql -> {
+            if (sql.first("select 1 from studio_schedule where application=? and due_at<=now()",
+                    row -> true, application.value()).isEmpty()) return null;
+            sql.first("select pg_advisory_xact_lock(72023004)", row -> true);
+            record Scheduled(RequestContext by, String reason, String generation, String digest, long base, String compiler) {}
+            var scheduled = sql.first("select * from studio_schedule where application=? and due_at<=now() for update",
+                    row -> new Scheduled(Sql.context(row,"publisher"), row.getString("reason"), row.getString("generation"),
+                            row.getString("digest"), row.getLong("base_revision"), row.getString("compiler")),
+                    application.value()).orElse(null);
+            if (scheduled == null) return null;
+            var tx = new Tx(sql,application,scheduled.by(),bootstrap);
+            try {
+                var draft = tx.draft();
+                if (draft == null || !draft.generation().equals(scheduled.generation())
+                        || !scheduled.digest().equals(draft.digest()) || !Digest.of(draft.content()).value().equals(draft.digest())
+                        || scheduled.base() != tx.revision() || !COMPILER.equals(scheduled.compiler())) {
+                    throw new ConcurrentModificationException();
+                }
+                tx.requireReady(draft);
+                verifyProvider.run();
+            } catch (SecurityException | ConcurrentModificationException | IllegalStateException
+                    | dev.mars.annper.values.StoreUnavailable invalid) {
+                tx.cancel();
+                sql.update("delete from studio_review where application=?",application.value());
+                tx.audit("scheduleCancelled", scheduled.digest(), "Recheck failed: " + invalid.getClass().getSimpleName());
+                return null;
+            }
+            tx.publish(scheduled.reason());
+            tx.audit("scheduledPublication", scheduled.digest(), scheduled.reason());
+            return null;
+        });
+    }
+
+    private record Tx(Sql sql, ApplicationId app, RequestContext by, Set<String> bootstrap) implements Transaction {
+        private String actor() { return by.subject().value(); }
+
+        private boolean admin(String id) {
+            return bootstrap.contains(id) || sql.first("""
+                    select 1 from studio_grant where subject=? and authority='ADMIN' and approved_by is not null
+                    """, row -> true, id).isPresent();
+        }
+
+        public Set<Role> roles() {
+            var roles = new HashSet<>(sql.query("""
+                    select authority from studio_grant where subject=? and approved_by is not null
+                    """, row -> Role.valueOf(row.getString(1)), actor()));
+            if (bootstrap.contains(actor())) roles.add(Role.ADMIN);
+            return Set.copyOf(roles);
+        }
+
+        public List<Grant> grants() {
+            return sql.query("select * from studio_grant order by subject, authority",
+                    row -> new Grant(row.getString(1), Role.valueOf(row.getString(2)), row.getString(3), row.getString(4)));
+        }
+
+        public void grant(String action, String subject, Role role) {
+            if (!admin(actor()) || subject.equals(actor()) || role == Role.ADMIN && bootstrap.contains(subject)) {
+                throw new SecurityException();
+            }
+            int count = switch (action) {
+                case "propose" -> sql.update("""
+                        insert into studio_grant(subject,authority,proposed_by) values(?,?,?) on conflict do nothing
+                        """, subject, role.name(), actor());
+                case "approveGrant", "rejectGrant" -> {
+                    var proposer = sql.first("""
+                            select proposed_by from studio_grant where subject=? and authority=? and approved_by is null
+                            """, row -> row.getString(1), subject, role.name()).orElseThrow(ConcurrentModificationException::new);
+                    if (actor().equals(proposer) || !admin(proposer)) throw new SecurityException();
+                    yield action.equals("approveGrant")
+                            ? sql.update("update studio_grant set approved_by=? where subject=? and authority=?",
+                                    actor(), subject, role.name())
+                            : sql.update("delete from studio_grant where subject=? and authority=?", subject, role.name());
+                }
+                case "revoke" -> {
+                    if (role == Role.CONFIGURATOR) {
+                        sql.update("delete from studio_schedule where publisher=?",subject);
+                    }
+                    if (role.name().startsWith("REVIEW_")) {
+                        sql.update("""
+                                delete from studio_schedule where application in
+                                (select application from studio_review where reviewer=? and area=?)
+                                """, subject, role.name().substring(7));
+                        sql.update("delete from studio_review where reviewer=? and area=?", subject, role.name().substring(7));
+                    }
+                    if (role == Role.ADMIN) {
+                        sql.update("delete from studio_grant where proposed_by=? and approved_by is null", subject);
+                    }
+                    yield sql.update("delete from studio_grant where subject=? and authority=?", subject, role.name());
+                }
+                default -> throw new IllegalArgumentException();
+            };
+            if (count != 1) throw new ConcurrentModificationException();
+        }
+
+        public void terminate(String subject) {
+            if (!roles().contains(Role.SECURITY)) throw new SecurityException();
+            sql.update("delete from web_session where subject_digest=?", Digest.of(subject).value());
+        }
+
+        public Draft draft() {
+            var reviews = sql.query("""
+                    select r.area,r.reviewer,r.reason from studio_review r
+                    join studio_draft d using(application,generation,digest)
+                    join studio_grant g on g.subject=r.reviewer and g.authority='REVIEW_'||r.area
+                    where application=? and g.approved_by is not null order by r.area
+                    """, row -> new Review(row.getString(1), row.getString(2), row.getString(3)), app.value());
+            return sql.first("""
+                    select * from studio_draft where application=?
+                    """, row -> {
+                if (row.getLong("base_revision") != revision()) throw new ConcurrentModificationException();
+                return new Draft(row.getString("generation"), row.getString("digest"), row.getString("content"),
+                        Set.of((String[]) row.getArray("contributors").getArray()),
+                        Set.of((String[]) row.getArray("areas").getArray()), List.copyOf(reviews));
+            }, app.value()).orElse(null);
+        }
+
+        public String published() {
+            return sql.first("""
+                    select content from definition_version join definition_state using(application, version)
+                    where application=? and state='PUBLISHED'
+                    """, row -> row.getString(1), app.value()).orElse(null);
+        }
+
+        public long revision() {
+            return sql.first("select revision from publication where application=? for update",
+                    row -> row.getLong(1), app.value()).orElse(0L);
+        }
+
+        public List<Version> versions() {
+            return sql.query("""
+                    select version,state,digest from definition_version join definition_state using(application, version)
+                    where application=? order by version desc
+                    """, row -> new Version(row.getInt(1), row.getString(2), row.getString(3)), app.value());
+        }
+
+        public List<Event> history() {
+            return sql.query("select * from studio_event order by id desc limit 50", row ->
+                    new Event(Sql.instant(row,"happened_at").toString(), row.getString("actor"),
+                            row.getString("action"), row.getString("detail"), row.getString("reason")));
+        }
+
+        public void replace(String content, Set<String> areas, Set<String> contributors) {
+            sql.update("delete from studio_draft where application=?", app.value());
+            sql.update("""
+                    insert into studio_draft(application, generation, base_revision, content, digest, contributors, areas)
+                    values (?,nextval('studio_generation'),?,?,?,?,?)
+                    """, app.value(), revision(), content, Digest.of(content).value(), contributors, areas);
+        }
+
+        public void review(String area, String reason) {
+            var draft = draft();
+            if (!draft.areas().contains(area) || !roles().contains(Role.valueOf("REVIEW_" + area))
+                    || draft.contributors().contains(actor())) throw new SecurityException();
+            if (sql.update("""
+                    insert into studio_review(application,generation,digest,area,reviewer,reason)
+                    select application,generation,digest,?,?,? from studio_draft where application=?
+                    on conflict do nothing
+                    """, area, actor(), reason, app.value()) != 1) throw new ConcurrentModificationException();
+        }
+
+        private Publication publication() {
+            long revision = revision();
+            var states = new HashMap<Integer, PublicationState>();
+            versions().forEach(v -> states.put(v.number(), PublicationState.valueOf(v.state())));
+            return new Publication(app, revision, states);
+        }
+
+        private void requireReady(Draft draft) {
+            if (!roles().contains(Role.CONFIGURATOR) || draft.areas().isEmpty()
+                    || draft.reviews().size() != draft.areas().size()
+                    || draft.reviews().stream().anyMatch(r -> !draft.areas().contains(r.area())
+                            || draft.contributors().contains(r.reviewer()) || actor().equals(r.reviewer()))) {
+                throw new SecurityException();
+            }
+        }
+
+        public String scheduledAt() {
+            return sql.first("select due_at from studio_schedule where application=?",
+                    row -> Sql.instant(row,"due_at").toString(), app.value()).orElse(null);
+        }
+
+        public void schedule(java.time.Instant when, String reason) {
+            requireReady(draft());
+            if (sql.update("""
+                    insert into studio_schedule(application,generation,base_revision,digest,publisher,correlation_id,reason,due_at,compiler)
+                    select application,generation,base_revision,digest,?,?,?,?,? from studio_draft
+                    where application=? and ? > clock_timestamp() on conflict do nothing
+                    """, actor(), by.correlation().value(), reason, when.atOffset(java.time.ZoneOffset.UTC),
+                    COMPILER, app.value(), when.atOffset(java.time.ZoneOffset.UTC)) != 1) throw new ConcurrentModificationException();
+        }
+
+        public void cancel() {
+            if (sql.update("delete from studio_schedule where application=?",app.value()) != 1)
+                throw new ConcurrentModificationException();
+        }
+
+        public void publish(String reason) {
+            var draft = draft();
+            requireReady(draft);
+            var version = PostgresReleases.add(sql, app, draft.content(), by);
+            if (!PostgresReleases.save(sql, publication().publish(version.number()), reason, by)) {
+                throw new ConcurrentModificationException();
+            }
+            sql.update("delete from studio_draft where application=?", app.value());
+        }
+
+        public void rollback(int version, String reason) {
+            if (!roles().contains(Role.CONFIGURATOR) || draft() != null) throw new SecurityException();
+            if (!PostgresReleases.save(sql, publication().rollBackTo(version), reason, by)) {
+                throw new ConcurrentModificationException();
+            }
+        }
+
+        public void audit(String action, String detail, String reason) {
+            sql.update("""
+                    insert into studio_event(actor,correlation_id,action,detail,reason) values(?,?,?,?,?)
+                    """, actor(), by.correlation().value(), action, detail, reason);
+        }
+    }
+}
