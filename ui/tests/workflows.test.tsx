@@ -1,12 +1,15 @@
 import { createServer } from 'node:http'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { Shell } from '../components/Shell'
 import { Workspace } from '../workspace/Workspace'
 import { Studio } from '../studio/Studio'
 
 declare const jsdom: { reconfigure(options: { url: string }): void }
+
+// Allow for session, layout, preference and data requests before the first grid render.
+configure({ asyncUtilTimeout: 4000 })
 
 // jsdom has no native modal lifecycle. Chrome tests cover focus and Escape in real dialogs.
 HTMLDialogElement.prototype.showModal ??= function () { this.open = true }
@@ -81,7 +84,10 @@ beforeEach(async () => {
     res.setHeader('Content-Type', 'application/json')
     res.setHeader('X-Correlation-ID', id)
     const send = (data: unknown) => res.end(JSON.stringify(data))
-    if (failPreferences && (path === 'messages' || path.startsWith('preferences/'))) { res.destroy(); return }
+    if (failPreferences && (path === 'messages' || path.startsWith('preferences/'))) {
+      res.writeHead(503, { 'Content-Type': 'application/problem+json' })
+      return send({ status: 503, correlationId: id, detail: 'Service unavailable', issues: [] })
+    }
     if (path === 'messages') return send(message ? [{ id, text: message, type: 'dialogNotice', priority: 1 }] : [])
     if (path === 'messages/' + id + '/acknowledgement' && req.method === 'POST') {
       if (rejectAck) { res.destroy(); return }
@@ -150,14 +156,19 @@ test('reattaching a standalone screen retains the saved criteria and current sel
   preference = { revision: '1', filters: { status: 'Confirmed' }, stale: false }
   history.replaceState(null, '', '?screen=orders&detached=1')
   render(<Workspace />)
-  // First render waits for session, layout, lookups, saved revision and the filtered query over HTTP.
-  await screen.findByText('O2', {}, { timeout: 4000 })
+  await screen.findByText('O2')
   expect(screen.queryByText('O1')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Customers' })).toBeNull()
   click('Reattach')
   expect(location.search).toBe('?screen=orders')
   expect(screen.getByRole('button', { name: 'Customers' })).toBeDefined()
   expect(screen.getByRole('button', { name: 'O2' }).getAttribute('aria-pressed')).toBe('true')
+})
+
+test('a stale filter reset can be retried without losing the current criteria', async () => {
+  preference = { revision: '1', filters: { status: 'Confirmed' }, stale: false }
+  render(<Workspace />)
+  await screen.findByText('O2')
   click('Filter (1 active)')
   preference.revision = '2'
   click('Reset saved filters')

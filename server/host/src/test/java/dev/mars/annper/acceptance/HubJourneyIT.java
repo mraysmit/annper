@@ -43,6 +43,10 @@ class HubJourneyIT {
     @Test
     @Timeout(480)
     void authorReviewPublishAndOperate(@TempDir Path root) throws Exception {
+        exercise(root, false);
+    }
+
+    void exercise(Path root, boolean measureChanges) throws Exception {
         String secret = UUID.randomUUID().toString();
         String tlsPassword = UUID.randomUUID().toString();
         var key = root.resolve("host.p12");
@@ -62,7 +66,10 @@ class HubJourneyIT {
                 .put("user.attribute","region").put("claim.name","region").put("jsonType.label","String")
                 .put("id.token.claim","true").put("access.token.claim","true");
         var users = realm.putArray("users");
-        for (String name : List.of("first","second","maker","security","layout","connection","policy","east","visitor")) {
+        var identities = new java.util.ArrayList<>(List.of("first","second","maker","security","layout","connection","policy","east","visitor"));
+        var editors = measureChanges ? InteractiveChangeProfile.editors() : List.<String>of();
+        identities.addAll(editors);
+        for (String name : identities) {
             subjects.put(name, UUID.randomUUID().toString());
             var user = users.addObject().put("id",subjects.get(name)).put("username",name).put("enabled",true)
                     .put("email",name+"@example.test").put("emailVerified",true).put("firstName","Test").put("lastName",name);
@@ -108,7 +115,11 @@ class HubJourneyIT {
                 try (var host = new Program("host",root,env); var testBrowser = playwright.chromium().launch(options)) {
                     host.awaitLog("Listening on");
                     browser = testBrowser;
-                    journey(platform, business);
+                    journey(platform, business, editors);
+                    if (measureChanges) {
+                        InteractiveChangeProfile.measure(origin, key, tlsPassword, platform, business, host, this::login);
+                        return;
+                    }
                     lost = interruptSave(platform, business);
                     schedule();
                 }
@@ -545,7 +556,7 @@ class HubJourneyIT {
         call(east, filters + "&revision=1", "PUT", Map.of("status","Draft"), 409);
     }
 
-    private void journey(PlatformDatabase platform, PlatformDatabase business) throws Exception {
+    private void journey(PlatformDatabase platform, PlatformDatabase business, List<String> editors) throws Exception {
         Page first = login("first"), second = login("second");
         call(first, SESSION, null, 403);
         for (var grant : Map.of("maker","CONFIGURATOR","security","SECURITY","layout","REVIEW_LAYOUT",
@@ -588,6 +599,16 @@ class HubJourneyIT {
         approveDialog(security, "Save draft");
         state = call(security,STUDIO,null,200);
         call(security,STUDIO,save,409);
+        if (!editors.isEmpty()) {
+            var expanded = (ObjectNode) JSON.readTree(state.at("/draft/content").asString());
+            var members = (tools.jackson.databind.node.ArrayNode) expanded.at("/policy/users");
+            for (String name : editors) {
+                var user = members.addObject().put("subject", subjects.get(name)).put("active", true).put("preferred", true);
+                user.putArray("roles").addObject().put("application","ops").put("id","editor");
+                user.putArray("overrides");
+            }
+            state = call(security, STUDIO, command("save",state).put("document",expanded.toString()), 200);
+        }
         call(maker,STUDIO,command("publish",state),403);
         for (var review : Map.of("layout","LAYOUT","connection","CONNECTION","policy","SECURITY").entrySet()) {
             var reviewer = login(review.getKey());
@@ -602,6 +623,10 @@ class HubJourneyIT {
         approveDialog(maker,"Publish");
         call(maker,STUDIO,publish,409);
         maker.close();
+        if (!editors.isEmpty()) {
+            security.close();
+            return;
+        }
         Page east = login("east", browser.newContext().newPage()), visitor = login("visitor");
         east.getByText("£1,420.05").waitFor();
         east.getByText("Harbour Mill").first().waitFor();

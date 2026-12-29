@@ -410,6 +410,58 @@ the host API package. The new Workspace resource reached all 42 lines
 and 51 of 62 branches. These measurements cover the disposable test
 environment with Keycloak, PostgreSQL and Chrome.
 
+**D9 rehearsal.** Run the [release and recovery checks](../README.md#rehearse-deployment-and-rollback),
+then the [isolated change profile](../README.md#measure-the-operations-hub-change-profile)
+and the [offline scan](../README.md#check-release-dependencies-and-secrets).
+Keep the deployment record, package manifest, timings, traces and scan
+reports together in the private run directory. A startup failure must
+leave the replacement offline. Recovery must restore both programs and
+the same evidence within five minutes. This exercises configuration
+rollback on V1. Cross-version database recovery remains deferred.
+
+On 29 December 2026 the two clean Linux builds in private run
+`d1-d519c51df678` matched across all 268 files. The candidate passed
+167 Java, 73 UI and 10 contract tests. Deployment `annper-135e02acd12e`
+reached health in 7.358 seconds on first start and 6.790 seconds on
+restart. The unsupported store setting stopped the replacement host
+before it listened. Restoring the original configuration took 12.561
+seconds including shutdown, rejection and data verification, within
+NFR-REL-003's five minutes. All three successful starts preserved one
+unsettled operation, one provider receipt, a filter revision and an
+acknowledgement. Both PostgreSQL services were disposable.
+
+Profile `8144ff5eb1cb` used the verified packages, a local HTTPS host
+and two PostgreSQL 19.0 containers. Fifty distinct Keycloak editors
+issued 400 single-order reads and 100 atomic 100-row updates after a
+separate warm-up. The change p95 was 597.730 ms and the maximum was
+622.399 ms. The read p95 was 232.374 ms. The ten-probe averages were
+3.448 ms for HTTPS liveness and 0.977 ms for a business database round
+trip, including processing. All requests had distinct correlation IDs
+in the host log. Each committed change matched a platform operation,
+a provider receipt and 100 changed-row records. The final timeout
+reached row 100, returned FAILED in 1.140 seconds and left all rows
+unchanged with no receipt. This meets the two-second NFR-PERF-003
+target for this update workload. Inserts, deletes and the large read
+profile were outside this measurement.
+
+Trivy 0.72.0 reported no high or critical matches across 427 UI and
+274 Java package entries, and no detected secrets in the scanned
+source and logs (private report `security-99b4f355`). Gate D remains
+open. The evidence does not cover manual speech, the 1,000-operation
+cleanup soak or all provider and support diagnostics.
+
+For the manual accessibility review, use a disposable signed-in session
+and record the browser, screen reader, zoom and keyboard sequence. Check
+that the screen reader announces the selected application and tab, active
+filters, row count, order key and sort direction. Open a customer lookup,
+type a search, press Escape and confirm the original field is announced.
+Check that a cancelled discard retains the draft, the conflict review
+distinguishes original, current and proposed values, and an unconfirmed
+save announces its reference. Close the original window and recover
+navigation in the detached screen. In Studio, switch tabs and confirm the
+new heading is announced. Record any unexpected speech and focus location
+without copying customer data. Automated scans cannot establish this result.
+
 **Remaining acceptance work.** Verify the deployed issuer and business
 objects with their owners. Complete isolated authoring preview, operational
 escalation and the

@@ -236,8 +236,8 @@ from the actual host processes before the tests stop them.
 
 ### Rehearse deployment and rollback
 
-During development the check covers startup and restart on the same
-baseline. Cross-version upgrades and rollback are deferred until a
+During development the check covers startup, restart and recovery from a
+rejected configuration on the same baseline. Cross-version upgrades and rollback are deferred until a
 release needs to preserve an earlier database. Earlier reviews describe
 the checks that ran with the previous schema history.
 
@@ -272,10 +272,14 @@ installer runs the candidate's business migrations using Flyway. No
 business credentials go to the host or worker at this stage.
 
 The check starts the candidate and then starts the identical second
-build against the same databases. It checks hashes, both UI pages, the
-API version, health, fresh worker registrations and preservation of a
-pending operation, its edit count and receipt. The temporary services
-and volumes are removed at the end.
+build against the same databases. It stops both programs, tries a host
+with an unsupported database engine and requires it to exit before
+listening. It then restores the candidate and the original configuration.
+Each successful start must serve both UI pages, expose the expected API,
+pass all three health checks and register a fresh worker. The rehearsal
+also verifies every packaged file, a pending operation with its receipt,
+a saved filter and a message acknowledgement. Compose removes the
+temporary services and volumes at the end.
 
 Look in the printed `artifacts/d1-…/` directory for source archives,
 both builds, checksums, logs, test reports
@@ -286,6 +290,40 @@ replace the path below with the printed directory.
 ```powershell
 ./scripts/release/Test-Deployment.ps1 -Run 'artifacts/d1-<run>'
 ```
+
+In the deployment JSON Lines file, `healthyMs` measures elapsed time from
+the start of package verification through the health checks.
+`totalRecoveryMs` includes shutdown, configuration rejection, restart and
+the final data checks. If startup fails, inspect the private project log
+and the rejected host log for the setting name. Compare the manifest
+before restoring the last verified package and configuration. If receipts
+disagree, preserve both databases and investigate by operation ID.
+Do not resend a change with an unresolved outcome.
+
+### Measure the Operations Hub change profile
+
+Run the [profile](scripts/release/Test-ChangeProfile.ps1) on its own after
+the release check. It uses the verified candidate and fresh disposable
+databases. The browser signs in to a temporary Keycloak realm.
+
+```powershell
+./scripts/release/Test-ChangeProfile.ps1 -Run 'artifacts/d1-<run>'
+```
+
+Fifty test editors sign in with independent sessions. After one
+warm-up round, each of ten rounds starts 40 single-order reads and ten
+100-row updates together. Writers rotate between sessions and use disjoint
+rows. The nearest-rank p95 includes HTTPS transport and the full response.
+It must be at most two seconds. These short reads exercise the specified
+mix. The large read profile requires a separate test.
+
+The test checks response versions, correlation IDs, platform outcomes,
+receipts and the final business rows. It also delays the last update of
+one more transaction beyond the database timeout. The operation must fail
+with no receipt and no partial changes. Keep the private `profile-*.json`
+and log together. The JSON identifies the candidate and the test sources.
+Round zero is excluded from the percentiles. The HTTPS health and database
+round trips include server processing time.
 
 ### Check release dependencies and secrets
 

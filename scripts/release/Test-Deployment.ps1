@@ -25,7 +25,8 @@ function Invoke-Database([string]$Database, [string]$Sql) {
     return ($result -join "`n").Trim()
 }
 
-function Start-Distribution([string]$Name, [int]$Generation) {
+function Start-Distribution([string]$Name, [int]$Generation, [string]$Action) {
+    $started = [Diagnostics.Stopwatch]::StartNew()
     Assert-Distribution "$Run/$Name"
     $env:D1_RELEASE = $Name
     Write-Host "Starting $Name (deployment $Generation)"
@@ -53,6 +54,7 @@ function Start-Distribution([string]$Name, [int]$Generation) {
         $health = Invoke-RestMethod "$endpoint/api/v1/health/$check" -TimeoutSec 5
         if ($health.status -ne 'UP') { throw "Unhealthy $check on $Name" }
     }
+    $healthyMs = $started.ElapsedMilliseconds
     foreach ($page in 'workspace','studio') {
         $html = Invoke-WebRequest "$endpoint/$page/" -TimeoutSec 5
         if ($html.Content -notmatch "<title>annper · $page</title>") { throw "Missing $page" }
@@ -68,6 +70,11 @@ function Start-Distribution([string]$Name, [int]$Generation) {
 insert into publication(application,revision,latest_version) values ('rehearsal',1,1);
 insert into definition_version(application,version,digest,content,created_by,correlation_id)
     values ('rehearsal',1,repeat('a',64),'test','release',gen_random_uuid());
+insert into daily_order_filter(subject,application,revision,digest,content)
+    values ('release','rehearsal',3,repeat('a',64),'{"status":"Draft"}');
+insert into workspace_notice(id,application,kind,body,expires_at)
+    values ('33333333-3333-4333-8333-333333333333','rehearsal','notification','Release test',now()+interval '1 hour');
+insert into notice_ack(notice,subject) values ('33333333-3333-4333-8333-333333333333','release');
 insert into operation(id,subject,application,version,publication_revision,scope,key,input_digest,expected_rows,correlation_id)
     values ('11111111-1111-4111-8111-111111111111','release','rehearsal',1,1,'test',
             '22222222-2222-4222-8222-222222222222',repeat('b',64),1,gen_random_uuid());
@@ -83,10 +90,20 @@ select count(*) from annper_evidence.receipt join annper_evidence.changed_row us
     and row_count=1 and ordinal=0 and row_id=42 and row_version=2 and to_regclass('public.operation') is null;
 '@
     if ($platform -ne '1' -or $business -ne '1') { throw 'Recovery data changed or the databases are mixed.' }
+    $personal = Invoke-Database platform @'
+select count(*) from daily_order_filter f join workspace_notice n using(application)
+    join notice_ack a on a.notice=n.id and a.subject=f.subject
+    where f.subject='release' and f.application='rehearsal' and revision=3 and content='{"status":"Draft"}'
+      and n.id='33333333-3333-4333-8333-333333333333';
+'@
+    if ($personal -ne '1') { throw 'The saved filter or message acknowledgement was lost.' }
     Assert-Distribution "$Run/$Name"
     [ordered]@{
         time = [DateTime]::UtcNow.ToString('o')
         deployment = $Generation
+        action = $Action
+        healthyMs = $healthyMs
+        verifiedMs = $started.ElapsedMilliseconds
         release = $Name
         manifest = (Get-FileHash "$Run/$Name.sha256").Hash
         health = 'live, ready, well'
@@ -94,6 +111,7 @@ select count(*) from annper_evidence.receipt join annper_evidence.changed_row us
         openApiStatus = $api.StatusCode
         pendingOperations = [int]$platform
         receipts = [int]$business
+        preferencesAndAcks = [int]$personal
     } | ConvertTo-Json -Compress | Add-Content $evidence
 }
 
@@ -124,8 +142,35 @@ insert into annper_evidence.receipt(operation_id,application,definition_version,
 insert into annper_evidence.changed_row(operation_id,ordinal,row_id,row_version)
     values ('11111111-1111-4111-8111-111111111111',0,42,2);
 '@
-    Start-Distribution candidate 1
-    Start-Distribution repeat 2
+    Start-Distribution candidate 1 startup
+    Start-Distribution repeat 2 restart
+
+    # Test a configuration rollback without touching the database baseline.
+    $recovery = [Diagnostics.Stopwatch]::StartNew()
+    docker @compose stop --timeout 10 host worker *>> $log
+    $failure = "$Run/$project-rejected.log"
+    try {
+        $PSNativeCommandUseErrorActionPreference = $false
+        docker @compose run --rm --no-deps -T -e ANNPER_STORE_ENGINE=unsupported host *> $failure
+        $rejected = $LASTEXITCODE
+    } finally {
+        $PSNativeCommandUseErrorActionPreference = $true
+    }
+    if ($rejected -ne 1 -or !(Select-String -LiteralPath $failure -SimpleMatch 'annper.store.engine' -Quiet) -or
+        (Select-String -LiteralPath $failure -SimpleMatch 'Listening on' -Quiet)) {
+        throw 'Invalid store configuration did not stop the replacement host as expected.'
+    }
+    $rejectedMs = $recovery.ElapsedMilliseconds
+    Start-Distribution candidate 3 restore
+    $recovery.Stop()
+    [ordered]@{
+        time = [DateTime]::UtcNow.ToString('o')
+        action = 'configurationRollback'
+        rejectedExit = $rejected
+        stopAndRejectMs = $rejectedMs
+        totalRecoveryMs = $recovery.ElapsedMilliseconds
+    } | ConvertTo-Json -Compress | Add-Content $evidence
+    if ($recovery.Elapsed.TotalSeconds -gt 300) { throw 'Recovery exceeded five minutes (NFR-REL-003).' }
 } finally {
     try {
         docker @compose logs --no-color host worker *>> $log
@@ -136,4 +181,4 @@ insert into annper_evidence.changed_row(operation_id,ordinal,row_id,row_version)
         }
     }
 }
-Write-Host "Startup and restart passed. Evidence in $evidence"
+Write-Host "Startup, restart and configuration rollback passed. Evidence in $evidence"

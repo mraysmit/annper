@@ -25,6 +25,7 @@ foreach ($name in 'candidate.log','repeat.log','verify.log','annper-*.log','annp
     if (!$logs) { throw "Missing rehearsal evidence $name" }
     $logs | Copy-Item -Destination $scan
 }
+Get-ChildItem -LiteralPath $Run -File -Filter 'profile-*' | Copy-Item -Destination $scan
 
 $container = 'run','--rm','--network','none','--volume','annper-d1-trivy:/root/.cache/trivy',
     '--mount',"type=bind,source=$scan,target=/scan,readonly",

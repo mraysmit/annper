@@ -11,6 +11,8 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // Multi-step browser workflows exercise a real HTTP server under coverage in the release container.
+    testTimeout: 15000,
     coverage: {
       provider: 'v8',
       reportsDirectory: 'target/coverage',
