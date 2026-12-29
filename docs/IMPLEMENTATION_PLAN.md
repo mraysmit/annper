@@ -4,11 +4,11 @@
 
 Do not edit, move, delete, refactor, regenerate or migrate prototype files. Keep formatters, dependency installation, build output and test updates away from them. Use observed behavior to write independent production code and tests. Do not import or package prototype code, assets or fixtures.
 
-**Version 1.16 · Production delivery plan · Updated 24 December 2026**
+**Version 1.27 · Production delivery plan · Updated 28 December 2026**
 
-**Current work.** D1 steps 1–7 passed their foundation checks. The [step 8 review](reviews/2026-12-24-gate-c/index.md) recorded the six approved decisions and the remaining work. [Gate C](controlled/annper-migration-master.md#gate-c--architecture-approved) is open. D2 and D3 wait for approval.
+**Current work.** [Gate C passed](controlled/annper-migration-master.md#gate-c--architecture-approved) and the [readiness review](reviews/2026-12-27-gate-c.md) records Phase 3 acceptance. D7 covers [recovery after interrupted saves](reviews/2026-12-27-operations.md#recover-a-save). Gate D remains open.
 
-The [controlled document register](controlled/annper-document-control.md#3-document-register) governs scope, precedence and approvals. Gates A and B passed on 21 December 2026. Mark Raysmith approved the technology and the start of production code on 23 December 2026 in [ADR-012](controlled/annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code) and [ADR-013](controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database). Start with [D1](#first-production-work--d1).
+The [controlled document register](controlled/annper-document-control.md#3-document-register) governs scope, precedence and approvals. Gates A and B passed on 21 December 2026. Mark Raysmith approved the technology and the start of production code on 23 December 2026 in [ADR-012](controlled/annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code) and [ADR-013](controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database).
 
 **Contents**
 
@@ -96,7 +96,7 @@ Record any permitted exception with its reason, owner, evidence and review date.
 | 5 · API contract | Publish the versioned OpenAPI document and the shared error format. Generate the TypeScript types from it. | A contract change without review fails the build. Exact decimals and date-only values survive the round trip. **Built on 24 December 2026.** |
 | 6 · UI foundation | Build the shared client, the shared controls and Unify's theme, with empty Workspace and Studio shells. | Colours, fonts, spacing, corners and focus styles match Unify's mockup. Keyboard, 200% zoom and automated accessibility checks pass in both shells. **Built on 24 December 2026.** |
 | 7 · Test environment | Run every check from a clean copy with pinned tool versions, including the PostgreSQL tests. Deploy with separate platform and business databases. | The files that passed the tests are the files deployed. The test environment starts, reports healthy and can be rolled back. WDES-018. **Rehearsed on 24 December 2026.** |
-| 8 · Gate C | Review D1, qualify the adapters and record decisions for D-002, D-003, D-007, D-014, D-015 and D-016. | [Reviewed on 24 December](reviews/2026-12-24-gate-c/index.md). Decisions approved. Gate C and design §35 acceptance remain open. |
+| 8 · Gate C | Review D1, qualify the adapters and record decisions for D-002, D-003, D-007, D-014, D-015 and D-016. | [Decisions approved](reviews/2026-12-24-gate-c.md). [Both adapters qualified for D1](reviews/2026-12-26-gate-c.md#platform-v2). [Gate C and design §35 accepted](reviews/2026-12-27-gate-c.md) on 27 December. |
 
 **Step 1 results · 23 December 2026.** A clean copy of the source built on JDK 25 and passed 10 architecture tests and 20 UI tests. The web server from that build served both applications, and the worker ran without opening a port. Three more copies each broke one rule: SQL in core, a Quarkus library in core and a Workspace import in Studio. Each build failed and named the cause. These checks ran on a developer computer.
 
@@ -113,11 +113,11 @@ A program that cannot start exits with code 1. The worker has no port, so step 3
 
 - **Store.** The `release`, `changes` and `jobs` packages define what the platform store must guarantee, and `adapter.store.postgres` implements it. When two workers race to activate a version, one succeeds. Submitting the same request again returns the first operation. Operations and jobs are still there after the database server is killed. Each job keeps the correlation ID of the request that created it. The database rejects changes to saved versions and release history.
 - **Common tests.** 27 of the store tests are in `adapter.store.conformance` and know no database product. The second engine that Gate E requires must pass the same tests. The other two check PostgreSQL behavior only.
-- **Schema.** Each program applies the Flyway migrations when it starts. Undo is not in Flyway's free edition, so each migration has an undo script to run with `psql`. Version 1 is the first, so its script goes back to an empty database and refuses to run if there is data. A backup made with `pg_dump` restores completely.
+- **Development schema · 29 December 2026.** Edit [one V1 baseline per database](../README.md#development-databases) in place. Use a fresh disposable database after schema edits. Flyway handles setup and validation. Test startup, restart, backup and restore. Defer incremental migrations and cross-version rollback until a release needs to retain existing data.
 - **Settings.** The address, user name and password of the database are now required too. A program that cannot reach the database when it starts exits with code 1. The password does not appear in the logs.
 - **Health.** Readiness fails while the platform database is down. `/api/v1/health/well` reports whether any worker recorded a sign of life in the last 30 seconds. The answers say only up or down, because the check that comes with Quarkus published the address of the database during an outage. Both programs recover without a restart.
 
-The programs use only the sign of life so far. The worker runs no jobs, because no job types exist yet. Claiming, renewing and recovering jobs is proven by the store tests alone. Flyway 13.12.2 warns that it has been verified only up to PostgreSQL 18. Unify uses the same combination. Gate C decides whether the adapter is qualified.
+The programs use only the sign of life so far. The worker runs no jobs, because no job types exist yet. Claiming, renewing and recovering jobs is proven by the store tests alone. Flyway 13.12.2 warns that it has been verified only up to PostgreSQL 18. The owner accepted this limitation for PostgreSQL 19.0 at D1 scope on 26 December.
 
 **Step 4 results · 24 December 2026.** The [provider tests](../server/adapters/src/test/java/dev/mars/annper/adapter/provider/postgres/PostgresProviderTest.java) use separate PostgreSQL 19 servers and credentials for platform and business data. The [sample tables](../server/adapters/src/test/resources/provider/business.sql) exist only in tests. D-010 still governs the Operations Hub schema.
 
@@ -125,7 +125,7 @@ The programs use only the sign of life so far. The worker runs no jobs, because 
 - **Isolation and cleanup (WDES-011).** The tests exercise generated keys, audit stamps, logical deletion, a cancelled statement and a database timeout. The runtime role can read and insert evidence but cannot update, delete or truncate it.
 - **Recovery (WDES-020).** Reserve the scoped key and input digest in the platform store. Only an accepted reservation may execute. The [business migration](../server/adapters/src/main/resources/db/business/V1__provider_receipts.sql) creates a unique receipt and an ordered list of row keys and versions. They commit in the same transaction as the changes. A test drops the database's commit reply, restarts PostgreSQL and reads the receipt through a fresh connection. The original insert exists exactly once. Missing evidence leaves an uncertain operation unresolved.
 
-This is provider-level evidence. The test drives reconciliation explicitly. Authorized status lookup, automatic reconciliation and durable post-commit effects belong to D6 and D7. Gate C still reviews PostgreSQL qualification.
+This is provider-level evidence. The test drives reconciliation explicitly. Authorized status lookup, automatic reconciliation and durable post-commit effects belong to D6 and D7.
 
 **Step 5 · 24 December 2026.** The [v1 contract](../server/host/src/main/openapi/openapi.json) covers stateless validation of typed scalar values and the shared problem response. The later [D-007 decision](controlled/annper-architecture-decisions.md#adr-017--dataset-encoding) approves typed JSON for the first slice. There is no earlier supported client for this first version.
 
@@ -137,7 +137,7 @@ This is provider-level evidence. The test drives reconciliation explicitly. Auth
 - The [theme tests](../ui/tests/theme.test.ts) check native and Ant Design values. They also compare the theme to Unify's mockup when the sibling checkout is present. The UI build enforces 80% branch coverage for the client and separately for application state as it is added.
 - The [packaged browser checks](../server/host/src/test/java/dev/mars/annper/acceptance/ShellChecks.java) exercise navigation, search, help, focus restoration and reflow in Chrome at 100% and 200% zoom. They run axe-core on each page and dialog and check the current destination in forced colours. Screen-reader speech and business workflows require later review.
 
-**Step 7 · 24 December 2026.** The [release rehearsal](reviews/2026-12-24-deployment/index.md) covered a clean copy of the production tree, including pending work based on `8b60999`. The recorded source archive identifies that working copy. A release from a reviewed commit and production promotion are still outstanding.
+**Step 7 · 24 December 2026.** The [release rehearsal](reviews/2026-12-24-deployment.md) covered a clean copy of the production tree, including pending work based on `8b60999`. The recorded source archive identifies that working copy. A release from a reviewed commit and production promotion are still outstanding.
 
 - Two clean Linux builds using the same Maven 3.9.11 and Temurin 25.0.1 image produced identical SHA-256 hashes for all 254 runtime files. The Windows runner passed 109 Java and 38 UI tests. The packaged tests ran the Linux build's host and worker distributions. The runner's own build output stayed out of deployment.
 - The [deployment check](../scripts/release/Test-Deployment.ps1) started separate PostgreSQL 19.0 servers, mounted the programs read-only and checked their files inside each container. It deployed `8b60999`, the candidate and then `8b60999` again. Both UI pages and all three health checks passed each time. Each worker registered a new ID. The OpenAPI endpoint returned 404, 200 and 404 in order.
@@ -147,7 +147,7 @@ Java packages start with `dev.mars.annper`, following Unify's `dev.mars`. [Modul
 
 Retain D-005 server-side OIDC sessions, HttpOnly cookies and CSRF protection. Preserve the provider-neutral boundaries in D-004 and D-013, and allow the Java worker to run independently.
 
-The [order validation program](../spikes/qualification/) is a separate check of the chosen tools. [Its results](reviews/2026-12-23-qualification/index.md) cover exact amounts, dates, field errors, keyboard use and zoom in one small form. Do not extend it. Its colours, its Zod version and some of its build tools differ from Unify's, so do not copy them. Remove it once the D1 tests cover the same behavior.
+The [order validation program](../spikes/qualification/) is a separate check of the chosen tools. [Its results](reviews/2026-12-23-qualification/order-validation.md) cover exact amounts, dates, field errors, keyboard use and zoom in one small form. Do not extend it. Its colours, its Zod version and some of its build tools differ from Unify's, so do not copy them. Remove it once the D1 tests cover the same behavior.
 
 ## 2. Java core and processing
 
@@ -258,7 +258,7 @@ Keep PLM, aggregation and specialist limit processing outside scope under D-020.
 
 ## 6. Acceptance and production readiness
 
-Carry forward the [M01–M15 scenarios](IMPLEMENTATION_PLAN.md#ui-acceptance-register), [source review](reviews/2026-12-20-modularity/index.md) and [experiment results](reviews/2026-12-20-modularity/spike.md) as test inputs. Keep the prototype and Node/SQLite experiment isolated. Their passing tests establish reference behavior only. Reproduce all eight findings against the delivered layers.
+Carry forward the [M01–M15 scenarios](IMPLEMENTATION_PLAN.md#ui-acceptance-register), [source review](reviews/2026-12-20-modularity/ui-modularity.md) and [experiment results](reviews/2026-12-20-modularity/spike.md) as test inputs. Keep the prototype and Node/SQLite experiment isolated. Their passing tests establish reference behavior only. Reproduce all eight findings against the delivered layers.
 
 | Regression | Required production test |
 |---|---|
@@ -295,15 +295,115 @@ Rehearse configuration rollback separately from software rollback. Retain compat
 
 **B2 complete · 21 December 2026.** [ADR-011](controlled/annper-architecture-decisions.md#adr-011--operations-hub-scope) records Mark Raysmith’s approval of the [Operations Hub scope](#b2-operations-hub-scope), ownership, single business write target per mutation and exclusion of legacy helpers from the slice.
 
-**B3 complete · 21 December 2026.** Mark Raysmith approved the [B3 catalogue](#b3-acceptance-catalogue), all 14 acceptance scenarios and `ops-b3.1` fixtures. [Gate B passed](controlled/annper-migration-master.md#gate-b--behavior-decided). Review overdue risks with their owners and settle D-010 before designing the Operations Hub tables.
+**B3 complete · 21 December 2026.** Mark Raysmith approved the [B3 catalogue](#b3-acceptance-catalogue), all 14 acceptance scenarios and `ops-b3.1` fixtures. [Gate B passed](controlled/annper-migration-master.md#gate-b--behavior-decided). Review overdue risks with their owners.
 
 **Technology approved · 23 December 2026.** [ADR-012](controlled/annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code) records the Java toolchain (D-008) and the UI framework and design system (D-001). [ADR-013](controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database) selects PostgreSQL as the first application provider (D-004) and the first platform engine (D-013).
 
 **Display scope approved · 23 December 2026.** [ADR-014](controlled/annper-architecture-decisions.md#adr-014--desktop-and-laptop-layout-for-the-first-release) limits the first release to desktop and laptop displays (D-027). Do not build phone or tablet layouts. Every function must still be reachable at 200% zoom. The first release has Unify's light theme only. The prototype's dark theme is reference only.
 
-**Next step.** Resolve the [Gate C findings](reviews/2026-12-24-gate-c/index.md#next-decisions). Review the seven dependency advisories with the suite owners, record PostgreSQL qualification separately for each adapter and decide D-010 for Operations Hub. Complete the versioned contracts, security and operations review and dated owner acceptance under [design §35](controlled/annper-modern-web-system-design.md#35-definition-of-implementation-ready). D2 and D3 wait for Gate C.
+**Recovery checks · 26 December 2026.** The [receipt tests](reviews/2026-12-26-gate-c.md#postgresql-receipt-recovery) cover damaged recovery evidence and duplicate dispatch. Platform V2 saves an independent edit count so a status check can detect a shortened receipt after the original request is gone. Older records retain their original identity and require review when the count is unavailable. The platform migration rejected PostgreSQL 18.7 during setup.
+
+**Database decisions · 26 December 2026.** The [platform store and business provider](controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database) are qualified for D1. The [Operations Hub catalogue and grants](reviews/2026-12-26-gate-c.md#operations-hub-key-review) were exercised on disposable databases under ADR-022.
+
+**Contracts and boundaries · 27 December 2026.** [ADR-023](controlled/annper-architecture-decisions.md#adr-023--first-slice-contracts-and-boundaries) approves the interface versions, compatibility rules and access boundaries for Operations Hub.
+
+**Phase 3 · 27 December 2026.** Mark Raysmith accepted the [slice plan](reviews/2026-12-27-gate-c.md) under [design §35](controlled/annper-modern-web-system-design.md#35-definition-of-implementation-ready) and approved Gate C. D2 and D3 have started.
+
+The [policy compiler](../server/core/src/main/java/dev/mars/annper/release/PolicyCompiler.java)
+validates typed application roles, users and screen options. It rejects
+ambiguous assignments and foreign references with indexed paths. The
+[compiled policy](../server/core/src/main/java/dev/mars/annper/access/ApplicationPolicy.java)
+requires an active user and active role. It selects the first authorized
+default in the supplied application order, combines active roles and applies
+each screen override, including an empty denial. A disabled screen option
+stays disabled. The [core tests](../server/core/src/test/java/dev/mars/annper/release/PolicyCompilerTest.java)
+exercise these rules independently of HTTP and database storage.
+
+**D2 browser sessions.** The [host](../server/host/src/main/java/dev/mars/annper/host/ServerSessions.java)
+uses Quarkus authorization code flow with PKCE and a nonce. The
+[shared session store](../server/adapters/src/main/java/dev/mars/annper/adapter/store/postgres/PostgresSessions.java)
+checks expiry and revocation for the protected routes. The [two-host test](../server/host/src/test/java/dev/mars/annper/acceptance/BrowserSignInIT.java)
+uses signed tokens from a local provider and relays cookies over loopback.
+See [sign-in settings](../README.md#browser-sign-in) for deployment assumptions.
+
+**D3 access metadata.** The [policy reader](../server/host/src/main/java/dev/mars/annper/api/PolicyDraft.java)
+consumes an internal 1.0.0 JSON fragment with application, screen options,
+roles and user assignments. It takes the expected application separately.
+[Parser tests](../server/host/src/test/java/dev/mars/annper/api/PolicyDraftTest.java)
+cover malformed and duplicate input, trailing content, undeclared fields,
+incorrect types, foreign references and redacted diagnostics. Parsing a
+fragment neither installs nor publishes the resulting policy.
+
+**Published access.** The [session API](../server/host/src/main/java/dev/mars/annper/api/SessionResource.java)
+uses the verified subject and one snapshot of the current revision and
+definition. It checks the stored digest and validates the connection, read
+sources, change targets, key and version fields against the [Operations Hub
+catalogue](../server/host/src/main/java/dev/mars/annper/host/OperationsHub.java).
+Only permitted display options reach the caller. Mark Raysmith renewed
+approval under ADR-023 for [API 1.1.0](reviews/2026-12-27-published-access.md#verification)
+on successful verification.
+
+**D2 sign-in and business scope.** [Keycloak and Chrome](../server/host/src/test/java/dev/mars/annper/acceptance/KeycloakIT.java)
+exercise HTTPS login, cookie protection, published membership and local
+logout. The [server](../server/host/src/main/java/dev/mars/annper/api/PublishedAccess.java)
+checks the subject, region claim, application and current digest. The
+[business policy](../server/core/src/main/java/dev/mars/annper/access/BusinessPolicy.java)
+checks fields in projections and query inputs, rejects foreign regional
+rows and restricts change commands. The internal tests use the approved
+reader and editor roles. As a conservative default, a combined assignment
+retains reader restrictions on writes and credit. Review mixed assignments
+before enabling data access.
+
+**D3 compilation and admission.** The [internal release service](../server/host/src/main/java/dev/mars/annper/api/DefinitionReleases.java)
+normalizes the supported policy and binding sections. It preserves screen
+order and sorts unordered grants, roles, assignments, options and users.
+It stores only the reviewed digest's canonical content and rechecks the
+digest, provider capabilities and revision at activation. [PostgreSQL checks](../server/host/src/test/java/dev/mars/annper/api/PublicationChecks.java)
+exercise a lost capability between review and activation. The capability
+list is a declared Operations Hub profile. Deployment still requires verification
+against the actual provider objects and runtime grants under ADR-022.
+
+**Operations Hub implementation.** [Studio and Workspace](reviews/2026-12-27-operations.md)
+now use authenticated routes. The [compiler](../server/host/src/main/java/dev/mars/annper/api/HubSchema.java)
+resolves both screens and their typed fields, lists and criteria. The
+[provider](../server/adapters/src/main/java/dev/mars/annper/adapter/provider/postgres/PostgresHub.java)
+scopes queries before filtering and paging. Reviewed drafts, administrator
+grants and session termination use the shared platform store. The
+[browser journey](../server/host/src/test/java/dev/mars/annper/acceptance/HubJourneyIT.java)
+exercises publication, queries, change receipts and provider sign-out.
+
+**D7 recovery.** The API 1.3.0 candidate adds a bounded list and individual
+status reads. The host checks the original receipt after sign-in and can
+settle a reservation across restarts. The same subject retains status
+access after withdrawal. Business data still requires a current publication.
+
+**Worker and coverage.** The [28 December review](reviews/2026-12-28-worker.md)
+covers background receipt checks, durable invalidation, scheduled activation
+and the expanded UI and server API coverage measurements.
+
+**Remaining acceptance work.** Verify the deployed issuer and business
+objects with their owners. Complete isolated authoring preview, operational
+escalation and the
+remaining accessibility, failure and load cases before Gate D.
 
 This plan applies the [functional specification](controlled/annper-functional-specification.md), [web system design](controlled/annper-modern-web-system-design.md), [architecture decisions](controlled/annper-architecture-decisions.md) and [migration gates](controlled/annper-migration-master.md) to the requested three-layer architecture. The [first slice backlog](IMPLEMENTATION_PLAN.md#operations-hub-backlog) details D1–D9. This plan changes no controlled decision or approval status.
+
+### D2 threat model for Operations Hub
+
+Protect session identifiers, private order and customer data, application
+permissions, approval records and diagnostic events. The host must establish
+identity and resolve the current published version before evaluating the
+application policy. The checks below remain integration work unless a test
+is named.
+
+| Boundary and threat | Required check and evidence |
+|---|---|
+| Browser to host · forged identity or cross-site change | Submit a different subject and region with an authenticated request. Use only server identity and scope. Reject a state change with a missing or invalid CSRF token before a write. Verify that sign-in renews the cookie and browser scripts cannot read tokens. WDES-026, NFR-SEC-001. |
+| Shared sessions · stale rights on a second host | BrowserSignInIT checks that logout on B denies the next request on A. StoreConformance checks idle and absolute expiry. Verify store outage handling and client state removal on sign-out and application switch. WDES-017, WDES-026. |
+| Draft to publication · permissions copied from another application | PolicyCompilerTest rejects foreign references and ambiguous overrides. Publish a role removal and prove the next request loses the option while another application stays unchanged. Exercise rollback and urgent session termination separately. WDES-027. |
+| Studio to Workspace · administrative privilege used for business access | Check a Studio-only user against both screens and an editor against Studio. Test self-approval, a revoked approver and attempts to remove the second remaining administrator. Verify the recorded decisions. WDES-028. |
+| Host to provider · UI grants used to bypass data scope | Recheck the command, dataset, fields and row scope on the server. Reuse an allowed screen option with a UK record as an EU editor. Refuse the change and preserve the row version. Omit hidden credit from reads, lookups and exports. WDES-003. |
+| Worker and support · stale jobs or sensitive diagnostic output | Recheck authority at execution and deny a revoked job before business effects. Restrict diagnostic reads, audit the reader and check redaction during a sink failure. WebServerIT covers request summaries only. WDES-003, NFR-OBS-001, NFR-SEC-003. |
 
 ### A1 reference verification
 
@@ -339,7 +439,7 @@ pwsh -NoProfile -File scripts/documentation/Test-Documentation.ps1
 
 **User outcome.** A configurator publishes two screens. An authorized editor opens **Daily work → Order register**, chooses a customer, saves an order and sees the server key and audit stamp. A customer edit survives a concurrent update and an interrupted reply. A reader sees only permitted fields. Support can determine the actual result of a save after a restart.
 
-Scope and fixtures were completed in Phase 1. D1 builds the production foundation in Phase 2 and supplies the evidence for Gate C. Before D2 and D3, pass Gate C, complete the design §35 review and obtain product, security, database, UI/workflow, operations and test owner acceptance. Work IDs such as D1 below are local to this plan. Hyphenated IDs such as D-001 refer to the controlled decision register.
+Scope and fixtures were completed in Phase 1. D1 supplied the Phase 2 foundation and Gate C evidence. The six owners accepted the Operations Hub plan on 27 December 2026. Work IDs such as D1 below are local to this plan. Hyphenated IDs such as D-001 refer to the controlled decision register.
 
 ### B2 Operations Hub scope
 
@@ -563,9 +663,9 @@ For each move, identify the source range, its replacement module, a public behav
 
 **Lead** Test and product · **Depends on** source review · **Evidence** WDES-002, 013, 018
 
-- [x] Match the [inventory](reviews/2026-12-20-modularity/index.md) to the working tree. Recheck changed ranges and record the commit or working snapshot used for comparison. Capture runner versions, configuration digests, browser matrix, failing cases and screenshots.
+- [x] Match the [inventory](reviews/2026-12-20-modularity/ui-modularity.md) to the working tree. Recheck changed ranges and record the commit or working snapshot used for comparison. Capture runner versions, configuration digests, browser matrix, failing cases and screenshots.
 - [x] Map W1–W13, S1–S8, configuration variants, combined journey and demo to the slice or an E increment. Confirm sample differences in the [slice catalogue](IMPLEMENTATION_PLAN.md#operations-hub-backlog) including scope, precision, cache, output and review policy.
-- [x] Turn the [eight reproduced cases](reviews/2026-12-20-modularity/index.md#reproduced-behavior) into repeatable regression tests. Mark each expected failure against the current implementation and require the corrected behavior in the replacement.
+- [x] Turn the [eight reproduced cases](reviews/2026-12-20-modularity/ui-modularity.md#reproduced-behavior) into repeatable regression tests. Mark each expected failure against the current implementation and require the corrected behavior in the replacement.
 - [x] **Pass when** each surface and high-priority finding has a named owner, baseline example and expected outcome. Distinguish reproduced behavior from static risks and unresolved product decisions.
 
 [M01 evidence and comparison matrix](reviews/2026-12-20-modularity/baseline.md) · [Eight executable cases](../tests/contracts/modularity.cjs). The reference run reports eight expected failures separately from the 112 passing contracts. Chrome passed all journeys. Edge stopped during date and time entry in S2 and S7. The M02 keyboard change addresses both cases.
