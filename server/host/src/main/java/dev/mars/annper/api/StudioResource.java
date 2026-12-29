@@ -1,0 +1,182 @@
+package dev.mars.annper.api;
+
+import dev.mars.annper.authoring.StudioStore;
+import dev.mars.annper.authoring.StudioStore.Role;
+import dev.mars.annper.authoring.StudioStore.Transaction;
+import dev.mars.annper.query.HubQueries;
+import dev.mars.annper.release.ReleaseStore;
+import dev.mars.annper.values.CorrelationId;
+import dev.mars.annper.values.RequestContext;
+import dev.mars.annper.values.SubjectId;
+import jakarta.inject.Inject;
+import jakarta.ws.rs.*;
+import jakarta.ws.rs.core.MediaType;
+import java.util.ConcurrentModificationException;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.eclipse.microprofile.openapi.annotations.Operation;
+import tools.jackson.databind.JsonNode;
+
+@Path("/api/v1/studio")
+@Produces(MediaType.APPLICATION_JSON)
+public class StudioResource {
+    @Inject PublishedAccess access;
+    @Inject ApplicationCatalogue catalogue;
+    @Inject StudioStore store;
+    @Inject ReleaseStore releases;
+    @Inject MutationGuard guard;
+    @Inject DefinitionReleases definitions;
+    @Inject HubQueries provider;
+
+    public record State(String subject, Set<Role> roles, List<StudioStore.Grant> grants,
+                        String revision, StudioStore.Draft draft, String published, String template,
+                        List<StudioStore.Version> versions, List<StudioStore.Event> history, String scheduledAt) {}
+    public record Command(String action, String reason, String subject, Role role, String generation,
+                          String digest, String revision, String area, String document, Integer version, String scheduledAt) {}
+
+    @GET
+    @Operation(operationId = "studioState")
+    public State read() {
+        var by = new RequestContext(access.subject(), CorrelationId.create());
+        return store.run(catalogue.provider().application(), by, tx -> state(tx, by.subject()));
+    }
+
+    private State state(Transaction tx, SubjectId subject) {
+        var roles = tx.roles();
+        boolean author = roles.stream().anyMatch(role -> switch (role) {
+            case ADMIN, SUPPORT, INTEGRATION -> false;
+            default -> true;
+        });
+        return new State(subject.value(), roles, roles.contains(Role.ADMIN) ? tx.grants() : List.of(),
+                Long.toString(tx.revision()), author ? tx.draft() : null, author ? tx.published() : null,
+                author ? HubSchema.template(catalogue).toString() : null,
+                author || roles.contains(Role.SUPPORT) ? tx.versions() : List.of(),
+                roles.contains(Role.SUPPORT) ? tx.history() : List.of(), author ? tx.scheduledAt() : null);
+    }
+
+    @POST
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "studioCommand")
+    public State apply(Command command) {
+        var by = guard.check(access.subject());
+        if (command == null || command.action == null || command.reason == null
+                || command.reason.isBlank() || command.reason.length() > 500) throw new IllegalArgumentException();
+        return store.run(catalogue.provider().application(), by, tx -> {
+            String detail = switch (command.action) {
+                case "propose", "approveGrant", "rejectGrant", "revoke" -> {
+                    if (command.role == null || command.subject == null) throw new IllegalArgumentException();
+                    var target = new SubjectId(command.subject);
+                    tx.grant(command.action, target.value(), command.role);
+                    yield target.value() + " " + command.role;
+                }
+                case "terminate" -> {
+                    if (command.subject == null) throw new IllegalArgumentException();
+                    tx.terminate(new SubjectId(command.subject).value());
+                    yield command.subject;
+                }
+                default -> edit(tx, command, by.subject());
+            };
+            tx.audit(command.action, detail, command.reason);
+            return state(tx, by.subject());
+        });
+    }
+
+    private String edit(Transaction tx, Command command, SubjectId actor) {
+        if (!Long.toString(tx.revision()).equals(command.revision)) throw new ConcurrentModificationException();
+        var draft = tx.draft();
+        var roles = tx.roles();
+        if (draft == null) {
+            if (command.generation != null || command.digest != null) throw new ConcurrentModificationException();
+            if (!roles.contains(Role.CONFIGURATOR)) throw new SecurityException();
+            if (command.action.equals("rollback") && command.version != null) {
+                var version = releases.version(catalogue.provider().application(), command.version)
+                        .orElseThrow(ConcurrentModificationException::new);
+                if (!definitions.compile(version.content()).digest().equals(version.digest())) throw new SecurityException();
+                provider.verify();
+                tx.rollback(command.version, command.reason);
+                return version.digest().value();
+            }
+            if (!command.action.equals("create")) throw new ConcurrentModificationException();
+            var previous = tx.published();
+            boolean initial = previous == null;
+            String source = initial ? HubSchema.template(catalogue).toString() : previous;
+            var compiled = definitions.compile(source);
+            tx.replace(compiled.content(), initial ? Set.of("LAYOUT", "SECURITY", "CONNECTION") : Set.of(),
+                    Set.of(actor.value()));
+            return compiled.digest().value();
+        }
+        if (!draft.generation().equals(command.generation) || !draft.digest().equals(command.digest)) {
+            throw new ConcurrentModificationException();
+        }
+        String reference = draft.generation() + " " + draft.digest();
+        if (command.action.equals("save")) {
+            if (!roles.contains(Role.CONFIGURATOR) && !roles.contains(Role.SECURITY) && !roles.contains(Role.DATABASE)) {
+                throw new SecurityException();
+            }
+            if (command.document == null || command.document.length() > 500000) throw new IllegalArgumentException();
+            var compiled = definitions.compile(command.document);
+            var next = HubSchema.JSON.readTree(compiled.content());
+            var old = HubSchema.JSON.readTree(draft.content());
+            if (!next.has("layout")) throw new IllegalArgumentException("/layout: required");
+            var changed = impact(old, next);
+            for (var area : changed) {
+                var required = switch (area) {
+                    case "LAYOUT" -> Role.CONFIGURATOR;
+                    case "SECURITY" -> Role.SECURITY;
+                    case "CONNECTION" -> Role.DATABASE;
+                    default -> throw new SecurityException();
+                };
+                if (!roles.contains(required)) throw new SecurityException();
+            }
+            if (changed.isEmpty()) {
+                if (!compiled.digest().value().equals(draft.digest())) throw new SecurityException();
+                return reference;
+            }
+            var contributors = new HashSet<>(draft.contributors());
+            contributors.add(actor.value());
+            var areas = new HashSet<>(draft.areas());
+            areas.addAll(changed);
+            tx.replace(compiled.content(), areas, contributors);
+            return tx.draft().generation() + " " + compiled.digest().value() + " " + changed;
+        }
+        if (command.action.equals("cancelSchedule")) {
+            if (!roles.contains(Role.CONFIGURATOR)) throw new SecurityException();
+            if (command.scheduledAt == null || !command.scheduledAt.equals(tx.scheduledAt())) throw new ConcurrentModificationException();
+            tx.cancel();
+            return reference + " " + command.scheduledAt;
+        }
+        if (!Set.of("review", "publish", "validate", "schedule").contains(command.action)) throw new IllegalArgumentException();
+        if (!definitions.compile(draft.content()).digest().value().equals(draft.digest())) throw new SecurityException();
+        if (command.action.equals("review")) {
+            if (command.area == null || !draft.areas().contains(command.area)) throw new SecurityException();
+            tx.review(command.area, command.reason);
+            return reference + " " + command.area;
+        }
+        if (!roles.contains(Role.CONFIGURATOR)) throw new SecurityException();
+        if (tx.scheduledAt() != null && !command.action.equals("validate")) throw new ConcurrentModificationException();
+        provider.verify();
+        if (command.action.equals("schedule")) {
+            if (command.scheduledAt == null) throw new IllegalArgumentException();
+            try {
+                tx.schedule(java.time.Instant.parse(command.scheduledAt), command.reason);
+            } catch (java.time.DateTimeException invalid) {
+                throw new IllegalArgumentException("/scheduledAt: invalid");
+            }
+            return reference + " " + command.scheduledAt;
+        }
+        if (command.action.equals("publish")) tx.publish(command.reason);
+        return reference;
+    }
+
+    private static Set<String> impact(JsonNode old, JsonNode next) {
+        var result = new HashSet<String>();
+        if (!old.path("layout").equals(next.path("layout"))
+                || !old.path("policy").path("screens").equals(next.path("policy").path("screens"))) result.add("LAYOUT");
+        if (!old.path("connection").equals(next.path("connection"))
+                || !old.path("datasets").equals(next.path("datasets"))) result.add("CONNECTION");
+        if (!old.path("policy").path("roles").equals(next.path("policy").path("roles"))
+                || !old.path("policy").path("users").equals(next.path("policy").path("users"))) result.add("SECURITY");
+        return result;
+    }
+}
