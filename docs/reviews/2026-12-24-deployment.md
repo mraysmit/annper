@@ -2,7 +2,7 @@
 
 24 December 2026 · D1 step 7 · NFR-BUILD-001 · WDES-018 · Gate C remains open
 
-The [release check](../../../scripts/release/Test-Release.ps1) took a clean
+The [release check](../../scripts/release/Test-Release.ps1) took a clean
 copy of the production files from a working tree based on `8b60999`. This
 included the pending provider, contract, UI and test changes. Both programs
 still use version `0.1.0-SNAPSHOT`, so compare the file manifests to identify
@@ -14,7 +14,7 @@ Two fresh Linux containers compiled the same archive using Maven 3.9.11,
 Temurin 25.0.1, Node 22.22.2 and npm 10.9.4. They shared only a dependency
 cache. All 167 host files and 87 worker files matched byte for byte. In a
 separate check on disposable files, adding a file or changing its contents
-caused the [manifest check](../../../scripts/release/Distribution.ps1) to fail.
+caused the [manifest check](../../scripts/release/Distribution.ps1) to fail.
 
 | Input or output | SHA-256 |
 |---|---|
@@ -32,7 +32,7 @@ The Windows build never replaced those packages.
 
 ## Deployment evidence
 
-The [test environment](../../../scripts/release/compose.yaml) used separate
+The [test environment](../../scripts/release/compose.yaml) used separate
 platform and business servers, networks and credentials. A one-shot installer
 applied the business migrations from the candidate. The host and worker
 received only the platform account. Each deployment mounted existing packages
@@ -58,6 +58,6 @@ PostgreSQL adapters still require Gate C review. The inventory excludes
 development files and test dependencies. Vulnerability scanning and release
 approval remain outstanding.
 
-Follow the [rehearsal instructions](../../../README.md#rehearse-deployment-and-rollback)
+Follow the [rehearsal instructions](../../README.md#rehearse-deployment-and-rollback)
 to produce a fresh local record. Build outputs and logs stay under the ignored
 `artifacts/` directory.
