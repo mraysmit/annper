@@ -80,7 +80,72 @@ public abstract class StoreConformance {
         if (engine != null) engine.close();
     }
 
+    @Test
+    void sessionRevocationTakesEffectAcrossConnections() {
+        var first = stores.sessions();
+        var second = engine.open().sessions();
+        var key = Digest.of(UUID.randomUUID().toString());
+        first.create(key, "opaque-state", Duration.ofMinutes(1), Duration.ofHours(1));
+        assertEquals(Optional.of("opaque-state"), second.resume(key));
+        assertThrows(IllegalStateException.class,
+                () -> second.create(key, "replacement", Duration.ofMinutes(1), Duration.ofHours(1)));
+        assertEquals(Optional.of("opaque-state"), first.resume(key));
+        second.revoke(key);
+        assertTrue(first.resume(key).isEmpty());
+        first.revoke(key);
+        assertTrue(second.resume(key).isEmpty());
+    }
+
+    @Test
+    void idleSessionsFailEvenBeforeCleanup() throws InterruptedException {
+        var sessions = stores.sessions();
+        var key = Digest.of(UUID.randomUUID().toString());
+        sessions.create(key, "idle", Duration.ofMillis(30), Duration.ofHours(1));
+        Thread.sleep(80);
+        assertTrue(sessions.resume(key).isEmpty());
+        assertTrue(sessions.removeExpired() >= 1);
+        assertEquals(0, sessions.removeExpired());
+    }
+
+    @Test
+    void activeSessionsCannotOutliveTheirAbsoluteExpiry() throws InterruptedException {
+        var sessions = stores.sessions();
+        var key = Digest.of(UUID.randomUUID().toString());
+        assertThrows(IllegalArgumentException.class,
+                () -> sessions.create(key, "state", Duration.ofSeconds(2), Duration.ofSeconds(1)));
+        sessions.create(key, "active", Duration.ofMillis(600), Duration.ofMillis(900));
+        long start = System.nanoTime();
+        while (sessions.resume(key).isPresent()) {
+            assertTrue(Duration.ofNanos(System.nanoTime() - start).toSeconds() < 4);
+            Thread.sleep(50);
+        }
+        assertTrue(Duration.ofNanos(System.nanoTime() - start).toMillis() >= 750);
+        sessions.removeExpired();
+    }
+
     // Versions and releases
+
+    @Test
+    void readsOnlyTheCurrentPublishedDefinitionAndItsRevisionAcrossConnections() {
+        var application = newApplication();
+        var releases = stores.releases();
+        var reader = engine.open().releases();
+        assertTrue(reader.published(application).isEmpty());
+        var first = releases.add(application, "first", author);
+        var second = releases.add(application, "second", author);
+        assertTrue(reader.published(application).isEmpty());
+        assertTrue(releases.save(releases.publication(application).publish(1), "Initial", author));
+        assertEquals(first, reader.published(application).orElseThrow().definition());
+        assertTrue(releases.save(releases.publication(application).publish(2), "Replacement", author));
+        var changed = reader.published(application).orElseThrow();
+        assertEquals(2, changed.revision());
+        assertEquals(second, changed.definition());
+        assertTrue(releases.save(releases.publication(application).rollBackTo(1), "Rollback", author));
+        var restored = reader.published(application).orElseThrow();
+        assertEquals(3, restored.revision());
+        assertEquals(first, restored.definition());
+        assertTrue(reader.published(newApplication()).isEmpty());
+    }
 
     @Test
     void keepsAVersionExactly() {
@@ -168,6 +233,40 @@ public abstract class StoreConformance {
     // Operations
 
     @Test
+    void onlyOneFreshBrowserKeyCanEnterAnUnresolvedScope() throws Exception {
+        var app = publishedApplication();
+        var operations = stores.operations();
+        var attempts = together(4, i -> operations.reserveCurrent(submission(app, UUID.randomUUID(), "save " + i), 1));
+        assertEquals(1, attempts.stream().filter(Accepted.class::isInstance).count());
+        assertEquals(3, attempts.stream().filter(NotAdmitted.class::isInstance).count());
+        var original = operations.recent(author.subject(), app).getFirst();
+        assertEquals(new Repeated(original), operations.reserveCurrent(original.submission(), 1));
+        assertTrue(operations.settle(original.id(), Outcome.UNKNOWN));
+        var next = submission(app, UUID.randomUUID(), "next");
+        assertEquals(new NotAdmitted(), operations.reserveCurrent(next, 1));
+        assertTrue(operations.settle(original.id(), Outcome.COMMITTED));
+        assertInstanceOf(Accepted.class, operations.reserveCurrent(next, 1));
+    }
+
+    @Test
+    void boundedHistoryKeepsUnresolvedWorkDiscoverableAfterWithdrawal() {
+        var app = publishedApplication();
+        var operations = stores.operations();
+        var original = (Accepted) operations.reserve(submission(app, UUID.randomUUID(), "uncertain"));
+        assertTrue(operations.settle(original.operation().id(), Outcome.UNKNOWN));
+        for (int i = 0; i < 22; i++) {
+            var done = (Accepted) operations.reserve(submission(app, UUID.randomUUID(), "done"));
+            assertTrue(operations.settle(done.operation().id(), Outcome.COMMITTED));
+        }
+        withdraw(app);
+        var history = engine.open().operations().recent(author.subject(), app);
+        assertEquals(20, history.size());
+        assertEquals(original.operation().id(), history.getFirst().id());
+        assertTrue(operations.recent(new SubjectId("another"), app).isEmpty());
+        assertTrue(operations.recent(author.subject(), newApplication()).isEmpty());
+    }
+
+    @Test
     void acceptsOneOfSeveralEqualSubmissions() throws Exception {
         var application = publishedApplication();
         for (int round = 0; round < ROUNDS; round++) {
@@ -193,13 +292,25 @@ public abstract class StoreConformance {
     }
 
     @Test
+    void preservesTheExpectedCountAndRefusesConflictingEvidence() {
+        var original = submission(publishedApplication(), UUID.randomUUID(), "input");
+        var accepted = assertInstanceOf(Accepted.class, stores.operations().reserve(original));
+        var different = new Submission(original.application(), original.version(), original.scope(), original.key(),
+                original.input(), 2, author);
+        assertEquals(new KeyReused(), stores.operations().reserve(different));
+        assertEquals(1, stores.operations().find(accepted.operation().id()).orElseThrow().submission().expectedRows());
+        var missing = new Submission(original.application(), 1, original.scope(), UUID.randomUUID(), original.input(), null, author);
+        assertThrows(IllegalArgumentException.class, () -> stores.operations().reserve(missing));
+    }
+
+    @Test
     void aKeyBelongsToItsSubjectApplicationAndScope() {
         var first = submission(publishedApplication(), UUID.randomUUID(), "input");
         var other = new RequestContext(new SubjectId("other"), CorrelationId.create());
         var submissions = List.of(first,
-                new Submission(publishedApplication(), 1, first.scope(), first.key(), first.input(), first.by()),
-                new Submission(first.application(), 1, "customers:save", first.key(), first.input(), first.by()),
-                new Submission(first.application(), 1, first.scope(), first.key(), first.input(), other));
+                new Submission(publishedApplication(), 1, first.scope(), first.key(), first.input(), 1, first.by()),
+                new Submission(first.application(), 1, "customers:save", first.key(), first.input(), 1, first.by()),
+                new Submission(first.application(), 1, first.scope(), first.key(), first.input(), 1, other));
         for (var submission : submissions) assertInstanceOf(Accepted.class, stores.operations().reserve(submission));
     }
 
@@ -416,12 +527,17 @@ public abstract class StoreConformance {
 
     @Test
     void aBackupRestores() {
+        var handle = Digest.of("session-before-backup");
+        stores.sessions().create(handle, "private-state", Duration.ofMinutes(5), Duration.ofHours(1));
         var application = publishedApplication();
         var submission = submission(application, UUID.randomUUID(), "input");
         var accepted = (Accepted) stores.operations().reserve(submission);
         var job = enqueue(application, "report-l", 1);
 
         var restored = engine.restoreBackup();
+        assertTrue(restored.sessions().resume(handle).isEmpty(), "restoring a backup must not restore sign-in");
+        assertTrue(stores.sessions().resume(handle).isPresent());
+        stores.sessions().revoke(handle);
         enqueue(application, "report-l", 1);
 
         assertEquals(stores.releases().publication(application), restored.releases().publication(application));
@@ -441,6 +557,10 @@ public abstract class StoreConformance {
         schema.forward();
         schema.forward();
         assertEquals(Map.of(), schema.open().releases().publication(newApplication()).versions());
+        var key = Digest.of("active-during-undo");
+        schema.open().sessions().create(key, "active", Duration.ofMinutes(1), Duration.ofHours(1));
+        assertThrows(IllegalStateException.class, schema::back);
+        schema.open().sessions().revoke(key);
 
         schema.back();
         assertThrows(IllegalStateException.class, () -> schema.open().releases().publication(newApplication()));
@@ -471,12 +591,12 @@ public abstract class StoreConformance {
     }
 
     private Submission submission(ApplicationId application, UUID key, String input) {
-        return new Submission(application, 1, "orders:save", key, Digest.of(input), author);
+        return new Submission(application, 1, "orders:save", key, Digest.of(input), 1, author);
     }
 
     private Reservation reserve(ApplicationId application, int version) {
         return stores.operations().reserve(
-                new Submission(application, version, "orders:save", UUID.randomUUID(), Digest.of("input"), author));
+                new Submission(application, version, "orders:save", UUID.randomUUID(), Digest.of("input"), 1, author));
     }
 
     private JobRequest job(ApplicationId application, String type, int maxAttempts) {
