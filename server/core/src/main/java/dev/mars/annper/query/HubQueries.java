@@ -7,7 +7,12 @@ import java.util.Map;
 /** The host supplies the authenticated partition and the approved projection. */
 public interface HubQueries {
     record Filter(long after, Long id, String status, String search, String region, Long customer,
-                  LocalDate from, boolean hideCancelled) {}
+                  LocalDate from, boolean hideCancelled, Long product) {
+        public Filter(long after, Long id, String status, String search, String region, Long customer,
+                      LocalDate from, boolean hideCancelled) {
+            this(after, id, status, search, region, customer, from, hideCancelled, null);
+        }
+    }
     List<Map<String, Object>> read(String dataset, String region, boolean editor, Filter filter);
     void verify();
 }
