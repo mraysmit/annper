@@ -36,7 +36,7 @@ public class HubResource {
 
     public record Page(List<Map<String, Object>> rows, String next) {}
     public record Change(String action, String id, String version, Map<String, Object> fields) {}
-    public record Batch(String definitionVersion, String key, List<Change> changes) {}
+    public record Batch(String definitionVersion, String key, List<Change> changes, String product) {}
     public record SavedRow(String id, String version) {}
     public record Result(String operation, String outcome, List<SavedRow> rows) {}
     public record SaveStatus(String operation, String dataset, String acceptedAt, String outcome, String delivery) {}
@@ -56,7 +56,7 @@ public class HubResource {
             }
         }
         if ((key == null) != (dataset == null) || id != null && key != null
-                || dataset != null && !Set.of("orders", "customers").contains(dataset)) {
+                || dataset != null && !Set.of("orders", "customers", "inventory").contains(dataset)) {
             throw new IllegalArgumentException();
         }
         var matches = id != null ? operations.find(UUID.fromString(id)).stream()
@@ -64,7 +64,7 @@ public class HubResource {
                 : operations.recent(subject, application).stream();
         return matches.filter(op -> op.submission().by().subject().equals(subject)
                         && op.submission().application().equals(application)
-                        && Set.of("orders", "customers").contains(op.submission().scope()))
+                        && Set.of("orders", "customers", "inventory").contains(op.submission().scope()))
                 .map(this::status).toList();
     }
 
@@ -105,7 +105,7 @@ public class HubResource {
     @Operation(operationId = "hubLayout")
     public HubSchema.Layout layout(@QueryParam("definitionVersion") String version) {
         var actor = current(version);
-        var layout = HubSchema.compile(HubSchema.JSON.readTree(actor.content()).path("layout"));
+        var layout = HubSchema.compile(catalogue, HubSchema.JSON.readTree(actor.content()).path("layout"));
         var screens = new ArrayList<HubSchema.Screen>();
         for (var screen : layout.screens()) {
             var names = fields(actor, screen.id());
@@ -123,7 +123,8 @@ public class HubResource {
                      @QueryParam("after") String after, @QueryParam("id") String id,
                      @QueryParam("status") String status, @QueryParam("search") String search,
                      @QueryParam("region") String region, @QueryParam("customer") String customer,
-                     @QueryParam("from") String from, @QueryParam("hideCancelled") boolean hideCancelled) {
+                     @QueryParam("from") String from, @QueryParam("hideCancelled") boolean hideCancelled,
+                     @QueryParam("product") String product) {
         var actor = current(version);
         var scope = catalogue.business().read(actor.member(), actor.region(), dataset, fields(actor, dataset), Set.of());
         var allowed = actor.member().options().getOrDefault(dataset, Set.of());
@@ -131,7 +132,9 @@ public class HubResource {
                 || (status != null || customer != null || region != null || from != null || hideCancelled)
                 && !allowed.contains("Filter")) throw new SecurityException();
         var parameters = context.queryParams();
-        var supported = Set.of("definitionVersion", "after", "id", "status", "search", "region", "customer", "from", "hideCancelled");
+        if (dataset.equals("inventory") != (product != null)) throw new IllegalArgumentException();
+        if (dataset.equals("inventory") && allowed.isEmpty()) throw new SecurityException();
+        var supported = Set.of("definitionVersion", "after", "id", "status", "search", "region", "customer", "from", "hideCancelled", "product");
         for (var name : parameters.names()) {
             if (!supported.contains(name) || parameters.getAll(name).size() != 1) throw new IllegalArgumentException();
         }
@@ -145,7 +148,8 @@ public class HubResource {
         catch (java.time.DateTimeException invalid) { throw new IllegalArgumentException(); }
         var filter = new HubQueries.Filter(after == null ? 0 : HubSchema.key(dataset, after),
                 id == null ? null : HubSchema.key(dataset, id), status, search, region,
-                customer == null ? null : HubSchema.key("customers", customer), date, hideCancelled);
+                customer == null ? null : HubSchema.key("customers", customer), date, hideCancelled,
+                product == null ? null : HubSchema.key("products", product));
         long start = System.nanoTime();
         var rows = queries.read(dataset, actor.region(), actor.editor(), filter);
         LOG.infof("Read provider=%s dataset=%s version=%d rows=%d durationMs=%d", catalogue.provider().connection(),
@@ -164,10 +168,14 @@ public class HubResource {
         var actor = current(body.definitionVersion);
         var by = guard.check(actor.subject());
         if (!actor.editor()) throw new SecurityException();
+        if (dataset.equals("inventory") != (body.product != null)) throw new IllegalArgumentException();
+        String partition = actor.region();
+        if (body.product != null) partition += "/P" + HubSchema.key("products", body.product);
         var edits = new ArrayList<ChangeSet.Edit>();
         for (var edit : body.changes) {
             if (edit == null || edit.action == null || edit.fields == null) throw new IllegalArgumentException();
             var action = ChangeSet.Action.valueOf(edit.action);
+            if (body.product != null && action != ChangeSet.Action.UPDATE) throw new SecurityException();
             boolean insert = action == ChangeSet.Action.INSERT;
             if (insert ? edit.id != null || edit.version != null
                     : edit.version == null || !edit.version.matches("[1-9][0-9]{0,18}")) throw new IllegalArgumentException();
@@ -176,7 +184,7 @@ public class HubResource {
             edits.add(new ChangeSet.Edit(action, insert ? 0 : HubSchema.key(dataset, edit.id),
                     insert ? 0 : Long.parseLong(edit.version), HubSchema.values(dataset, edit.fields, insert)));
         }
-        var batch = new ChangeSet(actor.region(), edits);
+        var batch = new ChangeSet(partition, edits);
         var target = targets.target(dataset);
         var request = new Submission(catalogue.provider().application(), actor.version(), dataset,
                 UUID.fromString(body.key), batch, by);
