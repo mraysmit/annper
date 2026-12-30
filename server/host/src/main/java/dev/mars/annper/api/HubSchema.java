@@ -18,7 +18,7 @@ import tools.jackson.databind.node.ObjectNode;
 final class HubSchema {
     static final JsonMapper JSON = JsonMapper.builder().build();
     static final String VERSION = "1.1.0";
-    static final Map<String, String> PREFIX = Map.of("orders", "O", "customers", "C", "products", "P", "employees", "E");
+    static final Map<String, String> PREFIX = Map.of("orders", "O", "customers", "C", "products", "P", "employees", "E", "inventory", "I");
     static final Map<String, List<String>> CODES = Map.of("regions", List.of("EU", "UK"),
             "segments", List.of("Retail", "Wholesale"), "order-status", List.of("Draft", "Confirmed", "Cancelled"));
     static final Map<String, String> LOOKUPS = Map.of("customers", "name", "employees", "name", "products", "name");
@@ -50,6 +50,21 @@ final class HubSchema {
                     field("accountManager", "Account manager", "lookup", "employees", true, 0),
                     field("notes", "Notes", "text", null, false, 400)), List.of())), CODES, LOOKUPS);
 
+    private static final Screen INVENTORY = new Screen("inventory", "Inventory by product", "masterDetail", List.of(
+            new Field("warehouse","Warehouse","text",null,true,true,80),
+            new Field("onHand","On hand","integer",null,true,true,0),
+            new Field("reserved","Reserved","integer",null,true,true,0),
+            field("available","Available","integer",null,true,0),
+            new Field("reorderAt","Reorder at","integer",null,true,true,0),
+            new Field("status","Status","text",null,true,true,0)), List.of("product"));
+
+    private static Layout model(ApplicationCatalogue catalogue) {
+        if (!catalogue.screens().containsKey("inventory")) return MODEL;
+        var screens = new ArrayList<>(MODEL.screens());
+        screens.add(INVENTORY);
+        return new Layout(List.copyOf(screens), CODES, LOOKUPS);
+    }
+
     private HubSchema() {}
 
     static ObjectNode template(ApplicationCatalogue catalogue) {
@@ -57,7 +72,8 @@ final class HubSchema {
         root.put("catalogue", catalogue.version()).put("schemaVersion", VERSION).put("compilerVersion", VERSION)
                 .put("policyVersion", "1.0.0").put("providerVersion", "1.0.0")
                 .put("connection", catalogue.provider().connection());
-        root.set("layout", JSON.valueToTree(MODEL));
+        var layout = model(catalogue);
+        root.set("layout", JSON.valueToTree(layout));
         var datasets = root.putObject("datasets");
         catalogue.provider().datasets().forEach((id, binding) -> datasets.putObject(id)
                 .put(binding.source() == Source.VIEW ? "view" : "procedure", binding.read())
@@ -68,7 +84,7 @@ final class HubSchema {
         var roles = policy.putArray("roles");
         var editor = roles.addObject().put("id", "editor").put("active", true).putArray("grants");
         var reader = roles.addObject().put("id", "reader").put("active", true).putArray("grants");
-        for (var screen : MODEL.screens()) {
+        for (var screen : layout.screens()) {
             var options = screens.addObject().put("id", screen.id()).putObject("options");
             var names = catalogue.screens().get(screen.id()).stream().sorted().toList();
             names.forEach(name -> options.put(name, true));
@@ -85,13 +101,21 @@ final class HubSchema {
     }
 
     static Layout compile(JsonNode node) {
-        JsonNode expected = JSON.valueToTree(MODEL);
+        return compile(node, MODEL);
+    }
+
+    static Layout compile(ApplicationCatalogue catalogue, JsonNode node) {
+        return compile(node, model(catalogue));
+    }
+
+    private static Layout compile(JsonNode node, Layout layout) {
+        JsonNode expected = JSON.valueToTree(layout);
         if (!expected.propertyNames().equals(node.propertyNames())) throw invalid("/layout");
         for (String key : List.of("codes", "lookups")) {
             if (!expected.path(key).equals(node.path(key))) throw invalid("/layout/" + key);
         }
         var screens = node.path("screens");
-        if (!screens.isArray() || screens.size() != 2) throw invalid("/layout/screens");
+        if (!screens.isArray() || screens.size() != layout.screens().size()) throw invalid("/layout/screens");
         var compiled = new ArrayList<Screen>();
         var seen = new HashSet<String>();
         for (int i = 0; i < screens.size(); i++) {
@@ -99,7 +123,7 @@ final class HubSchema {
             String path = "/layout/screens/" + i;
             String id = text(screen.path("id"), path + "/id");
             if (!seen.add(id)) throw invalid(path + "/id");
-            var model = MODEL.screens.stream().filter(s -> s.id.equals(id)).findFirst().orElseThrow(() -> invalid(path + "/id"));
+            var model = layout.screens.stream().filter(s -> s.id.equals(id)).findFirst().orElseThrow(() -> invalid(path + "/id"));
             JsonNode reference = JSON.valueToTree(model);
             if (!screen.propertyNames().equals(reference.propertyNames()) || !screen.path("type").equals(reference.path("type"))) {
                 throw invalid(path);
@@ -129,7 +153,7 @@ final class HubSchema {
     }
 
     static long key(String dataset, String value) {
-        if (value == null || !value.matches("[OCPE][1-9][0-9]{0,18}") || !value.startsWith(PREFIX.get(dataset))) {
+        if (value == null || !value.matches("[OCPEI][1-9][0-9]{0,18}") || !value.startsWith(PREFIX.get(dataset))) {
             throw invalid("/id");
         }
         try { return Long.parseLong(value.substring(1)); }
@@ -137,7 +161,8 @@ final class HubSchema {
     }
 
     static Map<String, Object> values(String dataset, Map<String, Object> raw, boolean insert) {
-        var model = MODEL.screens.stream().filter(s -> s.id.equals(dataset)).findFirst().orElseThrow(SecurityException::new);
+        var model = dataset.equals("inventory") ? INVENTORY :
+                MODEL.screens.stream().filter(s -> s.id.equals(dataset)).findFirst().orElseThrow(SecurityException::new);
         var values = new LinkedHashMap<String, Object>();
         for (var field : model.fields) {
             if (field.generated) continue;
@@ -157,6 +182,10 @@ final class HubSchema {
                 throw invalid(path);
             }
             Object value = switch (field.type) {
+                case "integer" -> {
+                    if (!s.matches("0|[1-9][0-9]{0,18}")) throw invalid(path);
+                    try { yield Long.parseLong(s); } catch (NumberFormatException ex) { throw invalid(path); }
+                }
                 case "text" -> s;
                 case "email" -> {
                     if (!s.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) throw invalid(path);
