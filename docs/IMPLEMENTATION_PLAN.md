@@ -497,7 +497,7 @@ The [screen editor](../README.md#edit-a-screen-in-studio) supports local
 undo and redo, screen selection and field navigation. HubJourneyIT verified
 that the selected screen regains focus in List at 1100 CSS pixels and
 selecting a field focuses its label at 1101 pixels. The layout table
-describes the draft. It does not execute a role-based preview.
+describes the draft independently of the role-based preview.
 
 The [escalation runbook](../README.md#escalate-an-unconfirmed-save-or-missing-refresh)
 separates receipt verification from refresh delivery. HubJourneyIT exercised
@@ -515,6 +515,62 @@ passed both checks, bringing the total to 167 distinct passing Java tests.
 JaCoCo measured 708 of 726 lines (97.52%) and 598 of 675 branches (88.59%)
 in the host API package before the separate rerun.
 
+**Operations Hub API 1.7.0 · development candidate.** The
+[Studio preview](../README.md#preview-a-saved-operations-hub-draft)
+requires an explicit host setting and the current Configurator grant.
+The server checks revision, generation and digest under the Studio lock,
+recompiles the saved candidate and substitutes a single synthetic user
+for all draft assignments. It uses the catalogue policy to project EU
+sample values. It has no business provider, report, command or publication
+port. The audit insert and result share a transaction. Studio discards
+samples on screen, role or draft changes. Support diagnostics now return
+the same delivery status as Workspace, including ATTENTION after eight
+unsuccessful claims. No schema change or production release is included.
+
+On 30 December 2026, Chrome displayed the two synthetic orders and
+the sample customer. Reader saw no credit limit. Editor saw £500.00.
+Five successful preview requests produced five audit entries, left
+Studio state unchanged and produced no business operations or receipts.
+The API rejected stale revisions, generations and digests, unauthorized
+roles, unknown screens, missing CSRF protection and preview after restart
+without the development setting.
+
+Across the Maven and targeted JUnit runs, 168 distinct Java tests passed.
+The initial run exposed a missing configuration mapping and a Keycloak
+startup timeout. The corrected build passed the architecture and settings
+checks. The disposable Keycloak readiness allowance increased to 180
+seconds. Sign-in and revocation passed separately, as did all 31
+WebServerIT checks including the two omitted by Maven with a separate UI
+build. JaCoCo measured 729 of 773 host API lines and 614 of 711 branches
+without the standalone JUnit runs. DraftPreview covered all 35 lines and
+22 branches. All 81 UI and 10 contract tests passed. V8 reported 96.46%
+line and 88.42% branch coverage across the UI.
+
+**Operations Hub API 1.8.0 · development candidate.** The optional
+[Inventory by product catalogue](../README.md#inventory-by-product)
+keeps the approved two-screen catalogue as the default. Studio compiles
+the third screen and can preview a synthetic warehouse. The host requires
+a product on inventory reads and batches. Only Available can change.
+PostgreSQL checks region, product and row version in the update, computes
+On hand and records one receipt for all changed rows. Workspace retains
+the proposed quantities after a conflict and requires a fresh Save after
+review. Status checks reuse the original key without submitting a batch.
+The worker verifies the receipt before delivering the inventory refresh.
+This uses a disposable business fixture and leaves Flyway unchanged.
+Catalogue and API release approval remain open.
+
+On 30 December 2026 the packaged Chrome journeys passed for both
+catalogues. A concurrent update to the second warehouse left the first
+warehouse at 39, version 1. After explicit review and resubmission the
+two quantities were 28 and 11. Chrome held the reply while the second
+editor switched to product 2. Its stock stayed at 60, version 1. A
+separate save for product 2 and a replay of that request resulted in
+three receipts, four changed rows and three worker deliveries across
+the whole test. The UK row stayed at 12, version 1. PostgreSQL denied
+reserved quantity edits and the adapter refused excessive write grants.
+The UI suite passed 87 tests. Inventory covered 97.02% of lines and
+90.34% of branches. All 31 packaged web server checks passed separately.
+
 For the manual accessibility review, use a disposable signed-in session
 and record the browser, screen reader, zoom and keyboard sequence. Check
 that the screen reader announces the selected application and tab, active
@@ -526,13 +582,15 @@ save announces its reference. Close the original window and recover
 navigation in the detached screen. In Studio, switch tabs and confirm the
 new heading is announced. At 1100 CSS pixels, choose a screen from List,
 check that its title is announced, change it and exercise Undo and Redo.
-Return to List and verify the selected item. At 1101 pixels, select a
+Return to List and verify the selected item. With preview enabled, switch
+roles and confirm the sample count is announced after each preview.
+At 1101 pixels, select a
 field in the layout and check that its label input receives focus.
 Record any unexpected speech and focus location
 without copying customer data. Automated scans cannot establish this result.
 
 **Remaining acceptance work.** Verify the deployed issuer and business
-objects with their owners. Complete isolated authoring preview, agree on
+objects with their owners. Agree on
 operational recovery authority and retention, and finish the remaining
 accessibility, failure and load cases before Gate D.
 
@@ -899,7 +957,7 @@ For each move, identify the source range, its replacement module, a public behav
 
 **Lead** Workspace, action service and providers · **Depends on** M07–M10 · **Evidence** W4–W7, W12, E5–E6, WDES-002, 005, 009, 020
 
-- [ ] Build Inventory by product from keyed detail drafts. Eliminate DOM scans, rule bypasses and commit callbacks. Delay A's response while B opens the same screen on a different master. Prove the exact submitted values commit to A alone. Fail one version check and verify the entire batch rolls back.
+- [x] Build Inventory by product from keyed detail drafts. Eliminate DOM scans, rule bypasses and commit callbacks. Delay A's response while B opens the same screen on a different master. Prove the exact submitted values commit to A alone. Fail one version check and verify the entire batch rolls back. See the [packaged browser journey](../server/host/src/test/java/dev/mars/annper/acceptance/HubJourneyIT.java) for the development catalogue.
 - [ ] Test stale hierarchy detail, expansion restoration and atomic junction edits with distinct add and remove permissions. Reuse the grid for Risk. Compare Sales performance chart and table from the same projection.
 - [ ] Bind Repricing and any admitted Run limit check to typed action contracts. Exercise validation, confirmation, progress, duplicate submit, cancellation before and after the commit boundary and recovered results.
 - [ ] **Pass when** all seven families use the same component boundary, no renderer reads source rows or executes a business rule, and every admitted command has a fixture case and a service-backed test.
