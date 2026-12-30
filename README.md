@@ -373,8 +373,11 @@ API 1.3.0 adds [recent operations and status checks](docs/reviews/2026-12-27-ope
 for the signed-in user. The 1.4.0 candidate adds delivery status and Studio
 scheduling. API 1.5.0 adds saved order filters and message acknowledgements
 for development in Operations Hub. The 1.6.0 development candidate adds
-an audited support search for saved operations. Release approval for the candidate
-versions under ADR-023 remains open.
+an audited support search for saved operations. API 1.7.0 adds an isolated
+draft preview and the worker's delivery status to support diagnostics.
+The 1.8.0 development candidate adds a product selector to inventory
+reads and batches for the [optional stock catalogue](#inventory-by-product).
+Release approval for the candidate versions under ADR-023 remains open.
 The validation endpoint checks wire types without
 reading or saving business data.
 
@@ -398,13 +401,31 @@ baseline. See [contract changes](CONTRIBUTING.md#api-contract-changes) for the r
 Open **Application → Screens** and select an order or customer screen.
 The centre pane lists field types, lookup sources and required fields.
 Choose a field to focus its label in the property editor. At 1100 CSS
-pixels or less, switch between **List**, **Layout** and **Edit**.
+pixels or less, switch between **List**, **Layout** and **Edit**. With
+preview enabled for a draft, the centre tab is labelled **Preview**.
 Returning to **List** focuses the selected screen.
 
 **Undo** and **Redo** operate on up to 30 local edits in the current draft.
 Changing an earlier edit clears the redo history. Saving a new revision
 or losing the authoring grant clears local history. Use **Save draft** or
 Ctrl+S to review the change and enter a reason. Saving does not publish.
+
+### Preview a saved Operations Hub draft
+
+Preview is off by default. On a development host only, add
+`-Dannper.studio.preview=true` before `-jar` when starting the host.
+Sign in as a configurator, save the draft, select the order or customer
+screen in the list and choose **Preview screen**.
+Select **Reader** or **Editor** to see the fields and display options
+for that role. Run the preview again after switching roles.
+
+The preview uses two synthetic EU orders, one synthetic EU customer or
+one sample warehouse when the inventory catalogue is enabled.
+The reader projection excludes credit limits. Display options are text
+and cannot invoke commands. Preview has no provider credentials and
+executes no business query. Each successful request records the actor,
+generation, digest, screen and role in Studio audit history. An edit
+clears the sample. Refresh Studio if another author saved a new draft.
 
 ### Find a save in Studio
 
@@ -441,7 +462,8 @@ Never replay a save to find out whether it committed.
    next check time and matching log entries. A heartbeat alone does not prove
    receipt checks are running. The worker polls every two seconds and backs
    off from five seconds. After eight claims without delivery it stops
-   claiming that save. Escalate immediately on **Contact support**, conflicting
+   claiming that save. Escalate immediately if Workspace shows **Contact
+   support** or Studio shows **Needs review**. Also escalate conflicting
    evidence, a stalled worker or a provider outage. Check for a final claim
    still in flight before concluding that delivery has stopped.
    The worker logs `RECEIPT_ATTENTION` for unresolved proof or settlement
@@ -493,6 +515,26 @@ the draft confirmation.
 The development tables are part of the existing V1 platform baseline.
 Use a fresh disposable platform database for this build. There is no
 upgrade script for databases initialized from an older V1.
+
+### Inventory by product
+
+For a disposable development environment, install
+[inventory.sql](server/adapters/src/test/resources/provider/inventory.sql)
+on the **business** database after the
+[Operations Hub fixture](server/adapters/src/test/resources/provider/operations_hub.sql).
+Set `ANNPER_INVENTORY=true` on both host and worker before creating the
+first Studio draft on a fresh platform database. Publish through the
+usual review process. This selects `ops-inventory.1`. Keep the setting
+consistent for the life of that environment. Leaving it unset retains
+the two-screen `ops-b3.1` catalogue. There is no Flyway change.
+
+Choose **Inventory by product** in Workspace and select a product.
+Editors can change **Available** for up to 100 warehouses in one save.
+**On hand** includes the reserved quantity. **Reorder** appears at or
+below the reorder point. If a row changed elsewhere, the whole save
+rolls back. Compare the current and proposed values, then choose
+**Use current stock** or **Keep proposed changes**. The latter requires
+another explicit **Save**. If a reply is lost, use **Check status**.
 
 ## Current status
 
