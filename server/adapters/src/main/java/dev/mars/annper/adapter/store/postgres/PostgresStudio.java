@@ -55,15 +55,15 @@ public final class PostgresStudio implements StudioStore {
             var rows = tx.sql.query("""
                     select o.id, o.subject, o.scope, o.version, o.accepted_at, o.outcome, o.check_attempts,
                            floor(extract(epoch from (o.settled_at - o.accepted_at))*1000)::bigint as duration_ms,
-                           e.operation_id is not null as delivered
+                           %s as delivery
                     from operation o left join hub_change_event e on e.operation_id=o.id
-                    where o.application=? and o.correlation_id=? and o.scope in ('orders','customers')
+                    where o.application=? and o.correlation_id=? and o.scope in ('orders','customers','inventory')
                     order by o.accepted_at desc, o.id limit 21
-                    """, row -> new SaveDiagnostic(row.getString("id"),
+                    """.formatted(PostgresOperations.DELIVERY), row -> new SaveDiagnostic(row.getString("id"),
                             Digest.of(application.value() + "/" + row.getString("subject")).value().substring(0,24),
                             row.getString("scope"), row.getInt("version"), Sql.instant(row,"accepted_at").toString(),
                             row.getString("duration_ms"), row.getString("outcome"), row.getInt("check_attempts"),
-                            row.getBoolean("delivered")), application.value(), reference.value());
+                            "DELIVERED".equals(row.getString("delivery")), row.getString("delivery")), application.value(), reference.value());
             tx.audit("diagnosticLookup", reference.toString(), rows.isEmpty() ? "No match" : "Save status");
             return rows;
         });
