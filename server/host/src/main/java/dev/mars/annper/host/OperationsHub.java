@@ -17,6 +17,9 @@ import java.util.Set;
 
 /** ADR-022 pins the logical catalogue independently of anything an author submits. No business connection is opened. */
 public class OperationsHub {
+    @org.eclipse.microprofile.config.inject.ConfigProperty(name = "annper.inventory", defaultValue = "false")
+    boolean inventory;
+
     @Produces
     @Singleton
     public ApplicationCatalogue catalogue() {
@@ -29,9 +32,23 @@ public class OperationsHub {
                 "customers", writable(Capability.CALL_PROCEDURE),
                 "products", Set.of(Capability.READ_VIEW, Capability.FIELD_PROJECTION),
                 "employees", Set.of(Capability.READ_VIEW, Capability.FIELD_PROJECTION)));
-        return new ApplicationCatalogue("ops-b3.1", "en-GB", provider, Map.of(
+        var base = new ApplicationCatalogue("ops-b3.1", "en-GB", provider, Map.of(
                 "orders", Set.of("New", "Edit", "Save", "Delete", "Refresh", "Filter", "Search", "GroupBy", "Detach"),
                 "customers", Set.of("Previous", "Next", "New", "Save", "Delete", "Refresh", "Detach")), business());
+        if (!inventory) return base;
+        var bindings = new java.util.HashMap<>(provider.datasets());
+        bindings.put("inventory", new Binding(VIEW, "inventory-view", "inventory-table", "id", "version"));
+        var capabilities = new java.util.HashMap<>(provider.capabilities());
+        capabilities.put("inventory", Set.of(Capability.READ_VIEW, Capability.REGION_SCOPE, Capability.FIELD_PROJECTION,
+                Capability.UPDATE, Capability.UPDATE_ONLY, Capability.VERSION_CHECK, Capability.ATOMIC_BATCH, Capability.RECEIPT));
+        var screens = new java.util.HashMap<>(base.screens());
+        screens.put("inventory", Set.of("Previous", "Next", "Save", "Refresh", "Detach"));
+        var datasets = new java.util.HashMap<>(base.business().datasets());
+        datasets.put("inventory", new Dataset(true, Set.of("id","version","product","region","warehouse",
+                "onHand","reserved","available","reorderAt","status"), Set.of(), Set.of("available"), false));
+        return new ApplicationCatalogue("ops-inventory.1", base.locale(),
+                new ProviderCatalogue(provider.application(), provider.connection(), true, bindings, capabilities),
+                screens, new BusinessPolicy(datasets, base.business().regions()));
     }
 
     private static BusinessPolicy business() {
