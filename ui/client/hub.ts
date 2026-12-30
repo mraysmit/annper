@@ -4,7 +4,7 @@ import type { components } from '../target/generated/annper'
 const text = z.string()
 const list = z.array(text)
 const field = z.object({
-  id: text, label: text, type: z.enum(['key', 'code', 'lookup', 'text', 'date', 'decimal', 'instant', 'boolean', 'email']),
+  id: text, label: text, type: z.enum(['key', 'code', 'lookup', 'text', 'date', 'decimal', 'integer', 'instant', 'boolean', 'email']),
   list: text.nullable(), required: z.boolean(), generated: z.boolean(), maxLength: z.number().int(),
 })
 const screen = z.object({ id: text, title: text, type: text, fields: z.array(field), criteria: list })
@@ -19,6 +19,7 @@ const result = z.object({
 })
 const review = z.object({ area: text, reviewer: text, reason: text })
 const state = z.object({
+  canPreview: z.boolean().default(false),
   scheduledAt: z.iso.datetime().nullish(),
   subject: text, roles: list, revision: text, published: text.nullable(), template: text.nullable(),
   grants: z.array(z.object({ subject: text, role: text, proposer: text, approver: text.nullable() })),
@@ -58,13 +59,34 @@ async function request<T>(path: string, schema: z.ZodType<T>, body?: object, hea
 }
 
 export const studio = (cmd?: StudioCommand) => request('studio', state, cmd)
+export type PreviewTarget = { revision: string; generation: string; digest: string }
+export async function previewDraft(target: PreviewTarget, screen: string, role: 'reader' | 'editor') {
+  const schema = z.strictObject({
+    candidate: z.strictObject({ revision: z.literal(target.revision), generation: z.literal(target.generation),
+      digest: z.literal(target.digest), screen: z.literal(screen), role: z.literal(role) }),
+    active: z.boolean(), fields: z.array(field).max(11), options: list, rows: z.array(row).max(2),
+  })
+  const result = await request('studio/preview', schema, { ...target, screen, role })
+  const allowed = new Set(result.fields.map(item => item.id))
+  if (screen === 'inventory') for (const key of ['id','product','region']) allowed.add(key)
+  for (const sample of result.rows) {
+    if (Object.keys(sample).some(key => key !== 'version' && !allowed.has(key))) throw new Error('Unexpected preview field')
+    for (const item of result.fields) {
+      const value = sample[item.id]
+      if (value == null || (item.type === 'decimal' && !/^-?\d+\.\d{2}$/.test(String(value))) ||
+        (item.type === 'date' && !z.iso.date().safeParse(value).success)) throw new Error('Invalid sample')
+    }
+  }
+  return result
+}
 const diagnostics = z.strictObject({
   provider: text, more: z.boolean(),
   saves: z.array(z.strictObject({
-    operation: z.guid(), subjectRef: text.regex(/^[a-f0-9]{24}$/), dataset: z.enum(['orders', 'customers']),
+    operation: z.guid(), subjectRef: text.regex(/^[a-f0-9]{24}$/), dataset: z.enum(['orders', 'customers', 'inventory']),
     version: z.number().int().positive(), acceptedAt: z.iso.datetime(), durationMs: text.regex(/^\d+$/).nullable(),
     outcome: z.enum(['IN_PROGRESS', 'UNKNOWN', 'COMMITTED', 'REJECTED', 'FAILED', 'CONFLICT']),
     checks: z.number().int().nonnegative(), delivered: z.boolean(),
+    delivery: z.enum(['ATTENTION','PENDING','DELIVERED','NONE']).optional(),
   })).max(20),
 })
 export const diagnoseSave = (correlationId: string) =>
@@ -98,11 +120,24 @@ export const saveRows = (dataset: string, batch: Batch, reference: string = cryp
 
 const statuses = z.array(z.object({
   delivery: z.enum(['PENDING', 'DELIVERED', 'ATTENTION', 'NONE']).optional(),
-  operation: z.guid(), dataset: z.enum(['orders', 'customers']), acceptedAt: z.iso.datetime(),
+  operation: z.guid(), dataset: z.enum(['orders', 'customers', 'inventory']), acceptedAt: z.iso.datetime(),
   outcome: z.enum(['COMMITTED', 'REJECTED', 'CONFLICT', 'FAILED', 'IN_PROGRESS', 'UNKNOWN']),
 }).strict()).max(20)
 export type SaveStatus = z.infer<typeof statuses>[number]
 export const recentOperations = () => request('hub/operations', statuses)
+const count = text.regex(/^(0|[1-9]\d{0,18})$/).refine(value => BigInt(value) < 2n ** 63n)
+const stock = z.strictObject({
+  id: text.regex(/^I[1-9]\d*$/), version: text.regex(/^[1-9]\d*$/), product: text.regex(/^P[1-9]\d*$/),
+  region: z.enum(['EU','UK']), warehouse: text.min(1), onHand: count, available: count, reserved: count,
+  reorderAt: count, status: z.enum(['Healthy','Reorder']),
+})
+export type Stock = z.infer<typeof stock>
+export async function stockRows(version: string, product: string) {
+  const records = z.array(stock).parse(await rows('inventory', version, { product }))
+  if (records.some(row => row.product !== product) || new Set(records.map(row => row.id)).size !== records.length)
+    throw new Error('Unexpected inventory response')
+  return records
+}
 export async function checkSave(dataset: string, batch: Batch) {
   const key = z.guid().parse(batch.key)
   const matches = await request('hub/operations?' + new URLSearchParams({ dataset }), statuses,
