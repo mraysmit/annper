@@ -12,7 +12,7 @@ public record ProviderCatalogue(ApplicationId application, String connection, bo
     public enum Source { VIEW, PROCEDURE }
     public enum Capability {
         READ_VIEW, CALL_PROCEDURE, REGION_SCOPE, FIELD_PROJECTION, INSERT, UPDATE, LOGICAL_DELETE,
-        GENERATED_KEY, VERSION_CHECK, ATOMIC_BATCH, RECEIPT
+        GENERATED_KEY, VERSION_CHECK, ATOMIC_BATCH, RECEIPT, UPDATE_ONLY
     }
 
     /** A null target means read-only. Each writable dataset has exactly one local target. */
@@ -64,10 +64,14 @@ public record ProviderCatalogue(ApplicationId application, String connection, bo
             require(available, path, actual.source() == Source.VIEW ? Capability.READ_VIEW : Capability.CALL_PROCEDURE);
             require(available, path, Capability.FIELD_PROJECTION);
             if (actual.target() != null) {
-                for (var capability : new Capability[] {Capability.REGION_SCOPE, Capability.INSERT,
-                        Capability.UPDATE, Capability.LOGICAL_DELETE, Capability.GENERATED_KEY,
+                for (var capability : new Capability[] {Capability.REGION_SCOPE, Capability.UPDATE,
                         Capability.VERSION_CHECK, Capability.ATOMIC_BATCH, Capability.RECEIPT}) {
                     require(available, path + "/target", capability);
+                }
+                if (!available.contains(Capability.UPDATE_ONLY)) {
+                    require(available, path + "/target", Capability.INSERT);
+                    require(available, path + "/target", Capability.LOGICAL_DELETE);
+                    require(available, path + "/target", Capability.GENERATED_KEY);
                 }
             }
         }
