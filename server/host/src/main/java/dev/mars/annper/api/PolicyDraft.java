@@ -78,7 +78,7 @@ final class PolicyDraft {
             root.object("catalogue", "schemaVersion", "layout", "compilerVersion", "providerVersion", "policyVersion",
                     "connection", "datasets", "policy");
             root.child("schemaVersion").requireVersion(HubSchema.VERSION);
-            HubSchema.compile(root.child("layout").value);
+            HubSchema.compile(catalogue, root.child("layout").value);
         } else {
             root.object("catalogue", "compilerVersion", "providerVersion", "policyVersion", "connection", "datasets", "policy");
         }
