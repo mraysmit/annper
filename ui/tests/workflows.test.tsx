@@ -42,7 +42,7 @@ const definition = JSON.stringify({ layout, connection: 'ops-db', datasets: { or
   policy: { users: [], roles: [{ id: 'reader', active: true, grants: [{ screen: { id: 'orders' }, options: ['Refresh'] }] }],
     screens: layout.screens.map(s => ({ id: s.id, options: { Refresh: true, Delete: true } })) } })
 const studioState = () => ({
-  subject: 'maker', revision: '2', roles: ['CONFIGURATOR','ADMIN','SECURITY','SUPPORT','DATABASE'],
+  subject: 'maker', revision: '2', canPreview: false, roles: ['CONFIGURATOR','ADMIN','SECURITY','SUPPORT','DATABASE'],
   draft: { generation: '3', digest, content: definition, contributors: ['maker'], areas: ['LAYOUT'],
     reviews: [{ area: 'LAYOUT', reviewer: 'reviewer', reason: 'Verified' }] },
   template: definition, published: definition, grants: [{ subject: 'someone', role: 'SECURITY', proposer: 'other', approver: null }],
@@ -60,10 +60,21 @@ let message = ''
 let rejectAck = false
 let failPreferences = false
 let supportReply: 'match' | 'none' | 'unsafe' | 'deny' = 'match'
+let previewReply: 'ok' | 'inactive' | 'stale' | 'denied' | 'unsafe' = 'ok'
 let saveReference: string | undefined
 let checks = 0
 let studioFailure = 0
 let holdStudioRead: ((send: () => void) => void) | undefined
+let stockOptions: string[] | undefined
+let holdStockRead: ((send: () => void) => void) | undefined
+const depot = { id: 'I71', version: '1', region: 'EU', product: 'P1', warehouse: 'North',
+  reserved: '7', available: '39', onHand: '46', reorderAt: '12', status: 'Healthy' }
+let stock = [depot]
+const inventory = { id: 'inventory', title: 'Inventory by product', type: 'masterDetail', criteria: ['product'],
+  fields: [field('warehouse','Warehouse','text'),field('onHand','On hand','integer'),
+    field('reserved','Reserved','integer'),field('available','Available','integer'),
+    field('reorderAt','Reorder at','integer'),field('status','Status','text')] }
+const views = () => stockOptions ? [...layout.screens, inventory] : layout.screens
 let server: ReturnType<typeof createServer>
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
@@ -78,10 +89,13 @@ beforeEach(async () => {
   rejectAck = false
   failPreferences = false
   supportReply = 'match'
+  previewReply = 'ok'
   saveReference = undefined
   checks = 0
   studioFailure = 0
   holdStudioRead = undefined
+  stockOptions = holdStockRead = undefined
+  stock = [depot]
   server = createServer(async (req, res) => {
     const url = new URL(req.url!, 'http://localhost')
     const path = url.pathname.split('/').slice(3).join('/')
@@ -115,6 +129,19 @@ beforeEach(async () => {
       for await (const chunk of req) body += chunk
       writes.push(JSON.parse(body))
     }
+    if (path === 'studio/preview') {
+      if (previewReply === 'denied') {
+        res.writeHead(403)
+        return send({ status: 403, correlationId: id, detail: 'Preview refused', issues: [] })
+      }
+      const candidate = writes.at(-1) as { screen: string; digest: string }
+      const fields = layout.screens.find(item => item.id === candidate.screen)!.fields
+      if (previewReply === 'stale') candidate.digest = '0'.repeat(64)
+      if (previewReply === 'inactive') return send({ candidate, active: false, fields: [], options: [], rows: [] })
+      const sample = candidate.screen === 'orders' ? orders[0] : { name: 'Sample customer', active: true, phone: '00' }
+      return send({ candidate, active: true, fields, options: ['Refresh'],
+        rows: [{ ...sample, ...(previewReply === 'unsafe' ? { privateValue: 'unexpected' } : {}) }] })
+    }
     if (path === 'studio/diagnostics') {
       if (supportReply === 'deny') {
         res.writeHead(403)
@@ -122,7 +149,7 @@ beforeEach(async () => {
       }
       return send({ provider: 'ops-db', more: false, saves: supportReply === 'none' ? [] : [{
         operation: id, subjectRef: 'a'.repeat(24), dataset: 'orders', version: 1,
-        durationMs: '94', checks: 2, delivered: false, acceptedAt: '2026-12-28T01:00:00Z', outcome: 'FAILED',
+        durationMs: '94', checks: 8, delivered: false, delivery: 'ATTENTION', acceptedAt: '2026-12-28T01:00:00Z', outcome: 'UNKNOWN',
         ...(supportReply === 'unsafe' ? { subject: 'private-name' } : {}),
       }] })
     }
@@ -137,9 +164,17 @@ beforeEach(async () => {
       send({ status: 403, type: 'denied', code: 'denied', title: 'Denied', detail: 'Access revoked', correlationId: id,
         outcome: 'rejected', retryable: false, issues: [] })
     } else if (path === 'session') send({ subject: 'user', locale: 'en-GB', applications: [
-      { id: 'ops', revision: '1', definitionVersion: digest, screens: layout.screens.map(s => ({ id: s.id, options })) }] })
+      { id: 'ops', revision: '1', definitionVersion: digest, screens: views().map(s => ({
+        id: s.id, options: s.id === 'inventory' ? stockOptions : options })) }] })
     else if (path === 'studio') send(state)
-    else if (path === 'hub/layout') send(invalidLayout ? {} : layout)
+    else if (path === 'hub/layout') send(invalidLayout ? {} : { ...layout, screens: views() })
+    else if (stockOptions && path === 'hub/products/rows') send({ rows: [
+      { id: 'P1', name: 'Chair' }, { id: 'P2', name: 'Table' }], next: null })
+    else if (path === 'hub/inventory/rows') {
+      const rows = url.searchParams.get('product') === 'P1' ? stock : []
+      if (rows.length && holdStockRead) holdStockRead(() => { send({ rows, next: null }) })
+      else send({ rows, next: null })
+    }
     else if (path === 'hub/customers/rows') send({ rows: customers, next: null })
     else if (path === 'hub/orders/rows') {
       const filter = url.searchParams.get('status')
@@ -151,7 +186,7 @@ beforeEach(async () => {
       send({ outcome, operation: id, rows: [{ id: 'O1', version: '2' }] })
     } else if (path === 'hub/operations') {
       checks++
-      send(status === 'EMPTY' ? [] : [{ operation: id, dataset: 'orders', acceptedAt: '2026-12-28T01:00:00Z',
+      send(status === 'EMPTY' ? [] : [{ operation: id, dataset: stockOptions ? 'inventory' : 'orders', acceptedAt: '2026-12-28T01:00:00Z',
         outcome: status, delivery: 'PENDING' }])
     } else send({ rows: [], next: null })
   })
@@ -167,6 +202,119 @@ async function workspace() {
   render(<Workspace />)
   await screen.findByText('O1')
 }
+
+async function openStock(grants = options) {
+  stockOptions = grants
+  await workspace()
+  click(inventory.title)
+  await screen.findByText('North')
+}
+const available = 'Available · North'
+
+test('inventory keeps exact counts and guards navigation until a draft is discarded', async () => {
+  await openStock()
+  change(available, '9223372036854775801')
+  expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
+  change(available, '9007199254740993')
+  expect(screen.getByText('9,007,199,254,741,000')).toBeDefined()
+  change(available, '12')
+  expect(screen.getByText('Reorder')).toBeDefined()
+  click('Refresh')
+  click('Cancel')
+  expect((screen.getByLabelText(available) as HTMLInputElement).value).toBe('12')
+  click('Next')
+  click('Discard')
+  await screen.findByText('No stock locations for this product.')
+  click('Previous')
+  expect((await screen.findByLabelText(available) as HTMLInputElement).value).toBe('39')
+  expect(writes).toHaveLength(0)
+})
+
+test('a lost inventory reply locks the product and checks the original save without resending', async () => {
+  await openStock()
+  outcome = 'DROP'
+  change(available, '20')
+  click('Save')
+  await screen.findByText(/Save unconfirmed/)
+  expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(writes[0]).toMatchObject({ product: 'P1', definitionVersion: digest, changes: [
+    { action: 'UPDATE', id: 'I71', version: '1', fields: { available: '20' } }] })
+  status = 'IN_PROGRESS'
+  click('Check status')
+  await waitFor(() => expect(checks).toBe(1))
+  status = 'COMMITTED'
+  click('Check status')
+  await screen.findByText(/Stock saved/)
+  expect(checks).toBe(2)
+  expect(writes).toHaveLength(1)
+})
+
+test('a stock conflict requires review and an explicit save against the current version', async () => {
+  await openStock()
+  change(available, '25')
+  outcome = 'CONFLICT'
+  stock = [{ ...depot, version: '2', available: '30', onHand: '37' }]
+  click('Save')
+  await screen.findByText('North · Original 39 · Current 30 · Proposed 25')
+  click('Keep proposed changes')
+  expect(writes).toHaveLength(1)
+  outcome = 'COMMITTED'
+  click('Save')
+  await screen.findByText(/Stock saved/)
+  expect(writes[1]).toMatchObject({ changes: [{ id: 'I71', version: '2', fields: { available: '25' } }] })
+  expect(writes[1]?.key).not.toBe(writes[0]?.key)
+})
+
+test('a missing stock location prevents rebasing and a failed review can be retried', async () => {
+  await openStock()
+  change(available, '15')
+  outcome = 'CONFLICT'
+  stock = [depot, depot]
+  click('Save')
+  await screen.findByText(/Unable to load current stock/)
+  stock = []
+  click('Review again')
+  await waitFor(() => expect(screen.queryByText(/Unable to load current stock/)).toBeNull())
+  expect(screen.getByText(/Current Unavailable · Proposed 15/)).toBeDefined()
+  expect((screen.getByRole('button', { name: 'Keep proposed changes' }) as HTMLButtonElement).disabled).toBe(true)
+  click('Use current stock')
+  await screen.findByText('No stock locations for this product.')
+  expect(writes).toHaveLength(1)
+})
+
+test('a rejected stock save retains the draft and the original correlation ID', async () => {
+  await openStock()
+  change(available, '13')
+  outcome = 'REJECTED'
+  click('Save')
+  const error = await screen.findByText(/No stock changes were saved/)
+  expect(error.textContent).toContain(saveReference)
+  expect((screen.getByLabelText(available) as HTMLInputElement).value).toBe('13')
+  click('Discard changes')
+  click('Discard')
+  expect((await screen.findByLabelText(available) as HTMLInputElement).value).toBe('39')
+})
+
+test('read-only inventory rejects mismatched product data and ignores a late read', async () => {
+  await openStock(['Refresh','Previous','Next'])
+  expect(screen.queryByLabelText(available)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+  stock = [{ ...depot, product: 'P2' }]
+  click('Refresh')
+  await screen.findByText('Unable to load stock.')
+  stock = [depot]
+  let release: (() => void) | undefined
+  holdStockRead = send => { release = send }
+  click('Refresh')
+  await waitFor(() => expect(release).toBeDefined())
+  click('Next')
+  await screen.findByText('No stock locations for this product.')
+  release!()
+  holdStockRead = undefined
+  click('Refresh')
+  await screen.findByText('No stock locations for this product.')
+  expect(screen.queryByText('North')).toBeNull()
+})
 
 test('reattaching a standalone screen retains the saved criteria and current selection', async () => {
   preference = { revision: '1', filters: { status: 'Confirmed' }, stale: false }
@@ -440,13 +588,14 @@ test('support lookup clears old results and rejects invalid IDs, unsafe replies 
   expect(writes).toHaveLength(0)
   change('Correlation ID',' ' + id + ' ')
   click('Search')
-  await screen.findByText('FAILED')
+  await screen.findByText('UNKNOWN')
+  expect(screen.getByText(/Ask Operations/)).toBeDefined()
   expect(writes).toEqual([{ correlationId: id }])
   expect(screen.getByText('a'.repeat(24))).toBeDefined()
   supportReply = 'none'
   click('Search')
   await screen.findByText('No matching saves.')
-  expect(screen.queryByText('FAILED')).toBeNull()
+  expect(screen.queryByText('UNKNOWN')).toBeNull()
   supportReply = 'unsafe'
   click('Search')
   await screen.findByText(/Unable to check saves/)
@@ -480,6 +629,42 @@ test('Studio keeps unsaved edits while navigating and the save shortcut still re
   expect(screen.getByDisplayValue('Check title')).toBeDefined()
   click('Cancel')
   expect(writes).toHaveLength(0)
+})
+
+test('Studio limits preview to the saved candidate and discards results on role, screen and local changes', async () => {
+  state.canPreview = true
+  render(<Studio />)
+  await screen.findByLabelText('Orders title')
+  click('Preview')
+  click('Preview screen')
+  await screen.findByText('Orders · 1 sample record')
+  expect(writes).toEqual([{ revision:'2', generation:'3', digest, role:'reader', screen:'orders' }])
+  expect(screen.getByText('£9,134,567,891,234,567.05')).toBeDefined()
+  change('Preview role','editor')
+  expect(screen.queryByText(/sample record/)).toBeNull()
+  previewReply = 'inactive'
+  click('Preview screen')
+  await screen.findByText('This role is inactive.')
+  click('Customers')
+  expect(screen.queryByText('This role is inactive.')).toBeNull()
+  previewReply = 'ok'
+  click('Preview screen')
+  await screen.findByText('Sample customer')
+  change('Customers title','Local')
+  expect(screen.queryByText('Sample customer')).toBeNull()
+  expect(screen.queryByText('Preview screen')).toBeNull()
+  expect(screen.getByText(/Save the draft before previewing/)).toBeDefined()
+  expect(writes).toHaveLength(3)
+})
+
+test.each(['denied','stale','unsafe'] as const)('Studio withholds %s previews', async mode => {
+  state.canPreview = true
+  previewReply = mode
+  render(<Studio />)
+  await screen.findByLabelText('Orders title')
+  click('Preview screen')
+  await screen.findByText(mode === 'denied' ? /Preview refused/ : /Unable to preview/)
+  expect(screen.queryByText(/sample record/)).toBeNull()
 })
 
 test('Studio returns focus to the selected screen and opens the requested property', async () => {
