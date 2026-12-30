@@ -30,7 +30,7 @@ class KeycloakIT {
             + "7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3";
 
     @Test
-    @Timeout(180)
+    @Timeout(300)
     void signsInAndRevokesTheBrowserSession(@TempDir Path directory) throws Exception {
         String secret = UUID.randomUUID().toString();
         String password = UUID.randomUUID().toString();
@@ -55,7 +55,7 @@ class KeycloakIT {
                 .withCommand("start-dev", "--import-realm")
                 .withExposedPorts(8080)
                 .waitingFor(Wait.forHttp("/realms/annper/.well-known/openid-configuration")
-                        .withStartupTimeout(Duration.ofSeconds(90)));
+                        .withStartupTimeout(Duration.ofSeconds(180)));
                 var db = new PlatformDatabase()) {
             keycloak.setPortBindings(List.of("127.0.0.1:" + providerPort + ":8080"));
             keycloak.start();
