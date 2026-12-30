@@ -26,6 +26,7 @@ import dev.mars.annper.changes.ChangeSet.Edit;
 import dev.mars.annper.changes.OperationStore;
 import dev.mars.annper.changes.Reservation.Accepted;
 import dev.mars.annper.changes.Submission;
+import dev.mars.annper.query.HubQueries.Filter;
 import dev.mars.annper.values.ApplicationId;
 import dev.mars.annper.values.CorrelationId;
 import dev.mars.annper.values.RequestContext;
@@ -93,6 +94,40 @@ class OperationsHubTest {
             business.stop();
         } finally {
             if (platform != null) platform.close();
+        }
+    }
+
+    @Test
+    void inventoryRequiresExplicitConfigurationAndLimitedDatabaseGrants() throws Exception {
+        var installer = source(business.getUsername(), business.getPassword());
+        var sources = Map.<String, javax.sql.DataSource>of("eu_editor",editor,"eu_reader",observer,"uk_reader",visitor);
+        var standard = new PostgresHub(sources);
+        var byProduct = new Filter(0,null,null,null,null,null,null,false,1L);
+        var stock = new PostgresHub(sources, true);
+        try (var connection = installer.getConnection(); var sql = connection.createStatement();
+                var fixture = getClass().getResourceAsStream("/provider/inventory.sql")) {
+            sql.execute(new String(fixture.readAllBytes(), StandardCharsets.UTF_8));
+            standard.verify();
+            assertThrows(SecurityException.class, () -> standard.target("inventory"));
+            assertThrows(SecurityException.class, () -> standard.read("inventory","EU",true,byProduct));
+            stock.verify();
+            assertThrows(SecurityException.class, () -> stock.read("inventory","EU",true,
+                    new Filter(0,null,null,null,null,null,null,false)));
+            assertEquals(List.of("I71","I72"), stock.read("inventory","EU",false,byProduct).stream()
+                    .map(row -> row.get("id")).toList());
+            assertEquals("I74", stock.read("inventory","UK",false,byProduct).getFirst().get("id"));
+            assertEquals("0",scalar(editor,"select count(*) from ops.stock where region='UK'"));
+            denied(observer,"select * from ops.stock");
+            denied(visitor,"update ops.stock set available=0");
+            denied(editor,"update ops.stock set reserved=0");
+            denied(editor,"delete from ops.stock");
+            sql.execute("grant update(reorder_at) on ops.stock to eu_editor");
+            try {
+                assertThrows(IllegalStateException.class, stock::verify);
+            } finally {
+                sql.execute("revoke update(reorder_at) on ops.stock from eu_editor");
+            }
+            stock.verify();
         }
     }
 
