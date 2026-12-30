@@ -44,9 +44,11 @@ class CorrelationIds {
             case "/api/v1/health", "/api/v1/health/live", "/api/v1/health/ready",
                     "/api/v1/health/started", "/api/v1/health/well" -> null;
             case "/api/v1/values/validate", "/api/v1/session", "/api/v1/openapi",
-                    "/api/v1/studio", "/api/v1/studio/diagnostics", "/api/v1/hub/operations", "/api/v1/hub/layout",
+                    "/api/v1/studio", "/api/v1/studio/diagnostics", "/api/v1/studio/preview",
+                    "/api/v1/hub/operations", "/api/v1/hub/layout",
                     "/api/v1/hub/orders/rows", "/api/v1/hub/customers/rows", "/api/v1/hub/employees/rows",
                     "/api/v1/hub/products/rows", "/api/v1/hub/orders/changes", "/api/v1/hub/customers/changes",
+                    "/api/v1/hub/inventory/rows", "/api/v1/hub/inventory/changes",
                     "/api/v1/messages", "/api/v1/preferences/filters/ops.daily.orders" -> path;
             default -> path.startsWith("/api/") ? "unmatched" : null;
         };
