@@ -33,6 +33,23 @@ class HubSchemaTest {
     }
 
     @Test
+    void stockCountsAreExactAndOnlyAvailableIsWritable() {
+        assertEquals(71L, HubSchema.key("inventory","I71"));
+        assertThrows(IllegalArgumentException.class, () -> HubSchema.key("inventory","P71"));
+        assertEquals(Map.of("available", 9007199254740993L),
+                HubSchema.values("inventory", Map.of("available","9007199254740993"),false));
+        assertEquals(Map.of("available", 0L), HubSchema.values("inventory",Map.of("available","0"),false));
+        for (Object invalid : java.util.List.of(1, true, "-1", "01", "1.0", " 2", "1e3", "9223372036854775808")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> HubSchema.values("inventory",Map.of("available",invalid),false));
+        }
+        for (String name : java.util.List.of("product","id","onHand","reserved","warehouse","status","reorderAt")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> HubSchema.values("inventory",Map.of(name,"4","available","2"),false));
+        }
+    }
+
+    @Test
     void distinguishesOmittedOptionalFieldsFromNullAndRejectsInvalidWireTypes() {
         var clear = HubSchema.values("customers",java.util.Collections.singletonMap("phone",null),false);
         assertTrue(clear.containsKey("phone"));
