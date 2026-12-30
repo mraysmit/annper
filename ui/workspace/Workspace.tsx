@@ -8,6 +8,7 @@ import { notifyWindows, watchWindows } from '../client/windows'
 import { moveTab } from '../components/interaction'
 import { Dialog, EmptyState } from '../components/Controls'
 import { Records } from './Records'
+import { Inventory } from './Inventory'
 import { Inbox } from './Inbox'
 
 type Application = Session['applications'][number]
@@ -83,7 +84,7 @@ function History({ locale = 'en-GB' }: { locale?: string }) {
             <p role="alert">Wait for confirmation before saving again. Give support the operation reference if the status stays unresolved.</p>}
           <div className="scroll"><table><thead><tr><th>Operation</th><th>Status</th><th>Refresh</th><th>Started (UTC)</th></tr></thead>
             <tbody>{history.map(item => <tr key={item.operation}>
-              <td>{item.dataset === 'orders' ? 'Orders' : 'Customers'}<div className="reference">{item.operation}</div></td>
+              <td>{item.dataset === 'inventory' ? 'Inventory' : item.dataset === 'orders' ? 'Orders' : 'Customers'}<div className="reference">{item.operation}</div></td>
               <td>{outcomes[item.outcome]}</td>
               <td>{({ PENDING: 'Pending', DELIVERED: 'Delivered', ATTENTION: 'Contact support', NONE: '—' })[item.delivery ?? 'NONE']}</td>
               <td>{new Date(item.acceptedAt).toLocaleString(locale, { timeZone: 'UTC' })}</td>
@@ -135,13 +136,15 @@ function Hub({ app, locale }: { app: Application; locale: string }) {
     {loaded && screen && <section className="card">
       {!detached && <div className="tabs" onKeyDown={moveTab}>{screens.map(item => <button key={item.id} className="tab"
         aria-pressed={item.id === screen.id} onClick={() => switchScreen(item.id)}>{item.title}</button>)}</div>}
-      {screens.map(item => <div key={item.id} hidden={screen.id !== item.id}>
-        <Records screen={item} layout={loaded.layout} lookups={loaded.lookups} locale={locale}
+      {screens.map(item => {
+        const View = item.type === 'masterDetail' ? Inventory : Records
+        return <div key={item.id} hidden={screen.id !== item.id}>
+        <View screen={item} layout={loaded.layout} lookups={loaded.lookups} locale={locale}
           reattach={detached ? () => switchScreen(item.id) : undefined}
           active={screen.id === item.id} refreshId={revision} version={app.definitionVersion}
           options={app.screens.find(s => s.id === item.id)?.options ?? []}
           changed={saved => { refresh(n => n + 1); if (saved) notifyWindows('records') }} />
-      </div>)}
+      </div>})}
     </section>}
   </div>
 }
