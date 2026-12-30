@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { FormOutlined, TableOutlined } from '@ant-design/icons'
-import type { Layout } from '../client/hub'
+import type { Layout, PreviewTarget } from '../client/hub'
+import { DraftPreview } from './DraftPreview'
 import { moveTab } from '../components/interaction'
 import './designer.css'
 
@@ -8,10 +9,11 @@ type Props = {
   layout: Layout
   screens: { id: string; options: Record<string, boolean> }[]
   editable: boolean
+  preview: PreviewTarget | 'dirty' | undefined
   change: (edit: () => void) => void
 }
 
-export function ScreenDesigner({ layout, screens, editable, change }: Props) {
+export function ScreenDesigner({ layout, screens, editable, change, preview }: Props) {
   const [selected, select] = useState(layout.screens[0]?.id)
   const [pane, show] = useState('Edit')
   const [target, focus] = useState<{ name: string }>()
@@ -33,7 +35,8 @@ export function ScreenDesigner({ layout, screens, editable, change }: Props) {
   return <div className="designer" ref={root}>
     <div className="tabs compactPanes" onKeyDown={moveTab}>
       {['List', 'Layout', 'Edit'].map(name => <button key={name} className="tab" aria-pressed={pane === name}
-        onClick={() => { show(name); focus({ name: name === 'List' ? 'selected' : name === 'Edit' ? 'title' : 'layout' }) }}>{name}</button>)}
+        onClick={() => { show(name); focus({ name: name === 'List' ? 'selected' : name === 'Edit' ? 'title' : 'layout' }) }}>
+        {name === 'Layout' && preview ? 'Preview' : name}</button>)}
       <strong>{screen.title || screen.id}</strong>
     </div>
     <div className="designerGrid">
@@ -48,6 +51,8 @@ export function ScreenDesigner({ layout, screens, editable, change }: Props) {
       </div>
       <div className="detail" data-active={pane === 'Layout'}>
         <h3 tabIndex={-1} data-focus="layout">{screen.title || screen.id}</h3>
+        {preview === 'dirty' ? <p role="status">Save the draft before previewing your changes.</p>
+          : preview && <DraftPreview key={screen.id} target={preview} screen={screen} />}
         <div className="scroll" role="region" aria-label="Fields and lookups" tabIndex={0}>
           <table><thead><tr><th>Field</th><th>Type</th><th>Source</th><th>Required</th></tr></thead>
             <tbody>{screen.fields.map(field => <tr key={field.id}><td>
@@ -59,7 +64,7 @@ export function ScreenDesigner({ layout, screens, editable, change }: Props) {
       </div>
       <div className="detail" data-active={pane === 'Edit'}>
         <h3 tabIndex={-1} data-focus="inspector">Screen properties</h3>
-        <label>{screen.id === 'orders' ? 'Orders title' : 'Customers title'}<input data-focus="title" value={screen.title}
+        <label>{screen.id === 'inventory' ? 'Inventory title' : screen.id === 'orders' ? 'Orders title' : 'Customers title'}<input data-focus="title" value={screen.title}
           onChange={e => change(() => { screen.title = e.target.value })} disabled={!editable} maxLength={80} /></label>
         <div className="fieldList">{Object.entries(options).map(([id, flag]) => <label key={id} className="check">
           <input type="checkbox" checked={flag} disabled={!editable}
