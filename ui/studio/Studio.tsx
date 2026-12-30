@@ -243,6 +243,8 @@ function Application({ state, request }: { state: State; request: Operation }) {
       <div className="tabs" onKeyDown={moveTab}>{['Screens','Roles and users','Connection','Review','Versions'].map(name =>
         <button className="tab" key={name} aria-pressed={panel === name} onClick={() => select(name)}>{name}</button>)}</div>
       {panel === 'Screens' && document.layout && <ScreenDesigner layout={document.layout}
+        preview={state.canPreview && draft && configure ? dirty ? 'dirty' : {
+          revision: state.revision, generation: draft.generation, digest: draft.digest } : undefined}
         screens={document.policy.screens} editable={!!draft && configure} change={change} />}
       {panel === 'Roles and users' && <>
         <h3>Application roles</h3>
