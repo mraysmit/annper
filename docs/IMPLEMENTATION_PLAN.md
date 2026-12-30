@@ -492,6 +492,29 @@ Trivy 0.72.0 found no high or critical matches across 427 UI and 274
 Java package entries and detected no secrets in the scanned source
 or rehearsal logs (private report `security-1527fcf7`).
 
+**Studio and operational escalation · 30 December 2026.**
+The [screen editor](../README.md#edit-a-screen-in-studio) supports local
+undo and redo, screen selection and field navigation. HubJourneyIT verified
+that the selected screen regains focus in List at 1100 CSS pixels and
+selecting a field focuses its label at 1101 pixels. The layout table
+describes the draft. It does not execute a role-based preview.
+
+The [escalation runbook](../README.md#escalate-an-unconfirmed-save-or-missing-refresh)
+separates receipt verification from refresh delivery. HubJourneyIT exercised
+the final claim by starting each case at seven prior attempts. A missing
+receipt stayed UNKNOWN across worker restart. A blocked refresh on a real
+customer save stayed COMMITTED with no delivery event. Both cases stopped
+at eight claims and emitted distinct warnings with the original operation
+and correlation IDs. No replacement write occurred.
+
+All 77 UI tests passed. V8 measured 96.42% line and 88.78% branch coverage
+overall and 27 of 27 lines and 29 of 31 branches in ScreenDesigner.
+The Java coverage run passed 165 tests and skipped two shell checks because
+the UI was built separately. A direct JUnit run of all 31 WebServerIT tests
+passed both checks, bringing the total to 167 distinct passing Java tests.
+JaCoCo measured 708 of 726 lines (97.52%) and 598 of 675 branches (88.59%)
+in the host API package before the separate rerun.
+
 For the manual accessibility review, use a disposable signed-in session
 and record the browser, screen reader, zoom and keyboard sequence. Check
 that the screen reader announces the selected application and tab, active
@@ -501,13 +524,17 @@ Check that a cancelled discard retains the draft, the conflict review
 distinguishes original, current and proposed values, and an unconfirmed
 save announces its reference. Close the original window and recover
 navigation in the detached screen. In Studio, switch tabs and confirm the
-new heading is announced. Record any unexpected speech and focus location
+new heading is announced. At 1100 CSS pixels, choose a screen from List,
+check that its title is announced, change it and exercise Undo and Redo.
+Return to List and verify the selected item. At 1101 pixels, select a
+field in the layout and check that its label input receives focus.
+Record any unexpected speech and focus location
 without copying customer data. Automated scans cannot establish this result.
 
 **Remaining acceptance work.** Verify the deployed issuer and business
-objects with their owners. Complete isolated authoring preview, operational
-escalation and the remaining accessibility, failure and load cases before
-Gate D.
+objects with their owners. Complete isolated authoring preview, agree on
+operational recovery authority and retention, and finish the remaining
+accessibility, failure and load cases before Gate D.
 
 This plan applies the [functional specification](controlled/annper-functional-specification.md), [web system design](controlled/annper-modern-web-system-design.md), [architecture decisions](controlled/annper-architecture-decisions.md) and [migration gates](controlled/annper-migration-master.md) to the requested three-layer architecture. The [first slice backlog](IMPLEMENTATION_PLAN.md#operations-hub-backlog) details D1–D9. This plan changes no controlled decision or approval status.
 

@@ -162,8 +162,38 @@ class HubJourneyIT {
                         }
                     });
                 }
+                checkExhaustedDelivery(root, workerEnv, platform, business);
             }
         }
+    }
+
+    private static void checkExhaustedDelivery(Path root, Map<String,String> env, PlatformDatabase platform,
+                                                PlatformDatabase business) throws Exception {
+        // Accelerate only the final attempt of a real customer save made after the worker stopped.
+        var operation = UUID.fromString(platform.query("""
+                select o.id from operation o left join hub_change_event e on o.id=e.operation_id
+                where o.scope='customers' and o.outcome='COMMITTED' and e.operation_id is null
+                order by o.accepted_at desc limit 1
+                """));
+        platform.query("""
+                update operation set check_attempts=7, check_after=now() where id='%s';
+                create function block_refresh() returns trigger language plpgsql as $$
+                begin raise exception 'Private refresh failure'; end $$;
+                create trigger block_refresh before insert on hub_change_event for each row
+                    when (new.operation_id='%s') execute function block_refresh()
+                """.formatted(operation,operation));
+        try (var worker = new Program("worker",root,env)) {
+            var alert = worker.awaitLog("REFRESH_ATTENTION");
+            assertEquals(operation.toString(), alert.path("operationId").asString());
+            assertEquals(platform.query("select correlation_id from operation where id='"+operation+"'"),
+                    alert.path("correlationId").asString());
+            assertFalse(worker.output().contains("Private refresh failure"));
+        }
+        assertEquals("COMMITTED|8|0",platform.query("""
+                select outcome,check_attempts,(select count(*) from hub_change_event where operation_id=o.id)
+                from operation o where o.id='%s'
+                """.formatted(operation)));
+        assertEquals("11",business.query("select count(*) from annper_evidence.receipt"));
     }
 
     private void schedule() {
@@ -235,6 +265,18 @@ class HubJourneyIT {
                 if (System.nanoTime()>deadline) fail("Recovery must settle even if delivery fails");
                 Thread.sleep(200);
             }
+            var missing = UUID.randomUUID();
+            var reference = UUID.randomUUID();
+            platform.query("""
+                    insert into operation(id,subject,application,version,publication_revision,scope,key,input_digest,
+                                          expected_rows,correlation_id,check_attempts,outcome,settled_at)
+                    values ('%s','unresolved-fixture','ops',1,1,'orders',gen_random_uuid(),repeat('a',64),
+                            1,'%s',7,'UNKNOWN',now())
+                    """.formatted(missing,reference));
+            var attention = worker.awaitLog("RECEIPT_ATTENTION");
+            assertEquals(missing.toString(), attention.path("operationId").asString());
+            assertEquals(reference.toString(), attention.path("correlationId").asString());
+            assertFalse(worker.output().contains("unresolved-fixture"));
         }
         platform.query("drop trigger stop_delivery on hub_change_event; drop function stop_delivery()");
         try (var first = new Program("worker",root,env); var second = new Program("worker",root,env)) {
@@ -249,6 +291,11 @@ class HubJourneyIT {
             assertEquals("9",platform.query("select generation from hub_generation where dataset='orders'"));
             assertEquals("6",platform.query("select generation from hub_generation where dataset='customers'"));
             assertEquals("1",platform.query("select count(*) from studio_event where action='scheduledPublication'"));
+            assertEquals("UNKNOWN|8|false", platform.query("""
+                    select outcome,check_attempts,(e.operation_id is not null)::text
+                    from operation o left join hub_change_event e on e.operation_id=o.id
+                    where subject='unresolved-fixture'
+                    """));
             assertEquals("9",business.query("select count(*) from annper_evidence.receipt"));
         }
     }
@@ -591,6 +638,7 @@ class HubJourneyIT {
         Page maker = login("maker"), security = login("security");
         maker.navigate(origin + "/studio/");
         approveDialog(maker, "Create draft");
+        checkDesigner(maker);
         maker.getByLabel("Orders title").fill("Order register EU");
         capture(maker, "studio");
         approveDialog(maker, "Save draft");
@@ -762,6 +810,32 @@ class HubJourneyIT {
         if (visitor.locator("#kc-logout").count() > 0) visitor.locator("#kc-logout").click();
         visitor.navigate(origin+"/auth/login");
         visitor.locator("#username").waitFor();
+    }
+
+    private static void checkDesigner(Page maker) {
+        var viewport = maker.viewportSize();
+        maker.setViewportSize(1100, 768);
+        click(maker, "List");
+        var selected = maker.locator(".screenChoice[aria-pressed=true]");
+        assertEquals(true, selected.evaluate("el => el === document.activeElement"));
+        maker.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Customer records")).press("Enter");
+        var title = maker.getByLabel("Customers title");
+        assertEquals(true, title.evaluate("el => el === document.activeElement"));
+        title.fill("Draft customers");
+        click(maker, "Undo");
+        assertEquals("Customer records", title.inputValue());
+        click(maker, "Redo");
+        assertEquals("Draft customers", title.inputValue());
+        click(maker, "Undo");
+        click(maker, "List");
+        assertEquals("Customer records", selected.innerText());
+        assertEquals(true, selected.evaluate("el => el === document.activeElement"));
+        click(maker, "Order register");
+        maker.setViewportSize(1101, 768);
+        assertFalse(maker.locator(".compactPanes").isVisible());
+        click(maker, "Amount");
+        assertEquals(true, maker.getByLabel("amount label").evaluate("el => el === document.activeElement"));
+        maker.setViewportSize(viewport.width, viewport.height);
     }
 
     private void checkDiagnostics(PlatformDatabase platform, Page editor, Page security) throws Exception {

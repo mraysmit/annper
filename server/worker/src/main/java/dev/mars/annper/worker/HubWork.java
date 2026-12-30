@@ -48,20 +48,21 @@ class HubWork {
                 long start = System.nanoTime();
                 MDC.put("correlationId", op.submission().by().correlation().toString());
                 MDC.put("operationId", op.id().toString());
+                boolean verified = false;
                 try {
                     if (targets.target(op.submission().scope()).receipt(op).isPresent()) {
                         // Delivery failure must never roll back the independent evidence of commitment.
                         if (op.outcome() != dev.mars.annper.changes.Outcome.COMMITTED)
                             operations.settle(op.id(), dev.mars.annper.changes.Outcome.COMMITTED);
+                        verified = true;
                         operations.deliver(op.id());
                         LOG.info("Receipt verified and refresh delivered");
-                    } else if (operations.delivery(op.id()) == OperationStore.Delivery.ATTENTION) {
-                        LOG.warnf("Receipt needs review for operation %s",op.id());
-                    } else {
+                    } else if (!escalate(op.id(), false)) {
                         LOG.info("Receipt not yet available");
                     }
                 } catch (RuntimeException failure) {
                     LOG.warnf("Receipt or delivery failed for operation %s (%s)", op.id(), failure.getClass().getSimpleName());
+                    escalate(op.id(), verified);
                 } finally {
                     LOG.debugf("Receipt check took %d ms", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
                     MDC.remove("operationId");
@@ -71,6 +72,18 @@ class HubWork {
         } catch (RuntimeException failure) {
             LOG.warnf("Cannot claim operations (%s)", failure.getClass().getSimpleName());
         }
+    }
+
+    private boolean escalate(java.util.UUID operation, boolean verified) {
+        try {
+            if (operations.delivery(operation) != OperationStore.Delivery.ATTENTION) return false;
+            LOG.warn(verified ? "REFRESH_ATTENTION Refresh delivery needs review"
+                    : "RECEIPT_ATTENTION Receipt needs review");
+        } catch (RuntimeException unavailable) {
+            // Keep processing the rest of this batch even if the platform cannot report claim state.
+            LOG.warn("CHECK_STATE_UNAVAILABLE Cannot verify recovery status");
+        }
+        return true;
     }
 
     private void publish() {

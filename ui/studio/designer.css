@@ -1,0 +1,20 @@
+.designer, .designerGrid > .detail { min-width: 0; overflow-wrap: anywhere; }
+.designerGrid { display: grid; grid-template-columns: 20% minmax(0, 1fr) 30%; }
+.designerGrid > .detail { align-content: start; padding: 14px; }
+.designerGrid > .detail + .detail { border-left: 1px solid var(--line); }
+.workbench .compactPanes { display: none; }
+.designer .screenChoice {
+  display: flex; align-items: center; gap: 8px; text-align: left; width: 100%; padding: 10px 7px;
+  border: 0; border-radius: 6px; font-size: 14px; background: transparent; color: var(--ink);
+}
+.screenChoice .anticon { color: var(--teal); }
+.screenChoice strong { font-weight: 550; }
+.screenChoice:hover, .screenChoice[aria-pressed=true] { background: var(--blue-soft); }
+.designer .sortButton { color: var(--blue); }
+@media (max-width: 1100px) {
+  .designerGrid { grid-template-columns: minmax(0, 1fr); }
+  .designerGrid > .detail + .detail { border: 0; }
+  .designerGrid > [data-active=false] { display: none; }
+  .workbench .compactPanes { display: flex; flex-wrap: wrap; align-items: center; }
+  .compactPanes strong { font-size: 13px; padding-block: 8px; }
+}

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from 'antd'
-import { BookOutlined, LogoutOutlined, ReloadOutlined } from '@ant-design/icons'
+import { BookOutlined, LogoutOutlined, RedoOutlined, ReloadOutlined, UndoOutlined } from '@ant-design/icons'
 import { Dialog, EmptyState } from '../components/Controls'
 import { studio, RequestError, type Studio as State, type StudioCommand, type Layout } from '../client/hub'
 import { signOut } from '../client/signOut'
 import { notifyWindows, watchWindows } from '../client/windows'
 import { moveTab, useDraftProtection } from '../components/interaction'
 import { SaveLookup } from './SaveLookup'
+import { ScreenDesigner } from './ScreenDesigner'
 
 type Role = NonNullable<StudioCommand['role']>
 const titles: Record<Role, string> = {
@@ -192,13 +193,28 @@ function Administration({ state, request }: { state: State; request: Operation }
 
 function Application({ state, request }: { state: State; request: Operation }) {
   const { draft, roles } = state
-  const [document, update] = useState<Definition>(() => JSON.parse(draft?.content ?? state.published ?? state.template!))
+  const source = draft?.content ?? state.published ?? state.template!
+  const [history, update] = useState(() => ({ past: [] as string[], current: JSON.stringify(JSON.parse(source)), future: [] as string[] }))
+  const initial = useRef(history.current)
+  const document: Definition = JSON.parse(history.current)
   const [subject, setSubject] = useState('')
   const [role, setRole] = useState('reader')
-  const [dirty, mark] = useState(false)
+  const dirty = history.current !== initial.current
   useDraftProtection(dirty)
   const [panel, select] = useState('Screens')
-  const change = (edit: () => void) => { edit(); mark(true); update(structuredClone(document)) }
+  const change = (edit: () => void) => {
+    edit()
+    const current = JSON.stringify(document)
+    if (current !== history.current) update({ past: [...history.past.slice(-29), history.current], current, future: [] })
+  }
+  const undo = () => {
+    const current = history.past.at(-1)
+    if (current) update({ past: history.past.slice(0, -1), current, future: [history.current, ...history.future] })
+  }
+  const redo = () => {
+    const current = history.future[0]
+    if (current) update({ past: [...history.past, history.current], current, future: history.future.slice(1) })
+  }
   const configure = roles.includes('CONFIGURATOR')
   const security = roles.includes('SECURITY')
   const ready = draft && draft.areas.length > 0 && draft.areas.every(area => draft.reviews.some(r => r.area === area))
@@ -208,6 +224,10 @@ function Application({ state, request }: { state: State; request: Operation }) {
       <div className="toolbar"><h3>Operations Hub</h3>
         <span className="status">{dirty ? 'Unsaved changes' : draft ? 'Draft ' + draft.generation : state.published ? 'Published' : 'New application'}</span>
         {configure && !draft && <Button type="primary" onClick={() => request('Create draft', { action: 'create' })}>Create draft</Button>}
+        {draft && (configure || security || roles.includes('DATABASE')) && <>
+          <Button icon={<UndoOutlined aria-hidden />} disabled={!history.past.length} onClick={undo}>Undo</Button>
+          <Button icon={<RedoOutlined aria-hidden />} disabled={!history.future.length} onClick={redo}>Redo</Button>
+        </>}
         {draft && dirty && <Button type="primary" data-save-draft aria-keyshortcuts="Control+S Meta+S"
           onClick={() => request('Save draft', { action: 'save', document: JSON.stringify(document) })}>Save draft</Button>}
         {draft && configure && <>
@@ -222,23 +242,8 @@ function Application({ state, request }: { state: State; request: Operation }) {
       {draft && <p className="reference">Definition {draft.digest}</p>}
       <div className="tabs" onKeyDown={moveTab}>{['Screens','Roles and users','Connection','Review','Versions'].map(name =>
         <button className="tab" key={name} aria-pressed={panel === name} onClick={() => select(name)}>{name}</button>)}</div>
-      {panel === 'Screens' && document.layout?.screens.map(screen => {
-        const options = document.policy.screens.find(item => item.id === screen.id)!.options
-        return <div className="detail" key={screen.id}>
-          <label>{screen.id === 'orders' ? 'Orders title' : 'Customers title'}<input value={screen.title}
-            onChange={e => change(() => { screen.title = e.target.value })} disabled={!draft || !configure} maxLength={80} /></label>
-          <div className="fieldList">{Object.entries(options).map(([id,flag]) => <label key={id} className="check">
-            <input type="checkbox" checked={flag} disabled={!draft || !configure}
-              onChange={e => change(() => { options[id] = e.target.checked })} />{id}</label>)}</div>
-          <details><summary>Fields and lookups</summary><div className="scroll"><table>
-            <thead><tr><th>Field</th><th>Label</th><th>Type</th><th>Source</th><th>Required</th></tr></thead>
-            <tbody>{screen.fields.map(field => <tr key={field.id}><td>{field.id}</td><td>
-              <input aria-label={field.id + ' label'} disabled={!draft || !configure} value={field.label}
-                onChange={e => change(() => { field.label = e.target.value })} maxLength={80} /></td>
-              <td>{field.type}</td><td>{field.list ?? '—'}</td><td>{field.required ? 'Yes' : 'No'}</td></tr>)}</tbody>
-          </table></div></details>
-        </div>
-      })}
+      {panel === 'Screens' && document.layout && <ScreenDesigner layout={document.layout}
+        screens={document.policy.screens} editable={!!draft && configure} change={change} />}
       {panel === 'Roles and users' && <>
         <h3>Application roles</h3>
         {document.policy.roles.map(item => <details key={item.id}><summary>{item.id}</summary>

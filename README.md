@@ -393,6 +393,19 @@ The [shared client](ui/client/index.ts) uses types generated during the UI build
 Run `mvn -T 1C clean verify` to compare the live API, build output and client
 baseline. See [contract changes](CONTRIBUTING.md#api-contract-changes) for the review process.
 
+### Edit a screen in Studio
+
+Open **Application → Screens** and select an order or customer screen.
+The centre pane lists field types, lookup sources and required fields.
+Choose a field to focus its label in the property editor. At 1100 CSS
+pixels or less, switch between **List**, **Layout** and **Edit**.
+Returning to **List** focuses the selected screen.
+
+**Undo** and **Redo** operate on up to 30 local edits in the current draft.
+Changing an earlier edit clears the redo history. Saving a new revision
+or losing the authoring grant clears local history. Use **Save draft** or
+Ctrl+S to review the change and enter a reason. Saving does not publish.
+
 ### Find a save in Studio
 
 If Workspace cannot confirm a save, copy its **Correlation ID**. Use
@@ -411,6 +424,53 @@ recorded settlement. An unresolved change may have no duration yet.
 A missing match does not prove rollback. For an unknown outcome, keep
 the operation ID for receipt reconciliation. The search cannot retry a
 change or show its business values.
+
+### Escalate an unconfirmed save or missing refresh
+
+For the development environment, **Support** owns the case until the
+database and operations owners confirm the outcome. Ask for the reference,
+dataset and approximate UTC time. Record the operation ID if available.
+Keep customer data, cookies, request keys and raw payloads out of the case.
+Never replay a save to find out whether it committed.
+
+1. Compare **Recent operations** with **Find a save**. If the browser has
+   only the operation ID, have Operations locate the original correlation ID
+   in the worker log or platform operation record. Use both IDs to distinguish
+   repeated references. Escalate a missing or ambiguous match to Operations.
+2. **Operations** checks the worker's business configuration, claim count,
+   next check time and matching log entries. A heartbeat alone does not prove
+   receipt checks are running. The worker polls every two seconds and backs
+   off from five seconds. After eight claims without delivery it stops
+   claiming that save. Escalate immediately on **Contact support**, conflicting
+   evidence, a stalled worker or a provider outage. Check for a final claim
+   still in flight before concluding that delivery has stopped.
+   The worker logs `RECEIPT_ATTENTION` for unresolved proof or settlement
+   and `REFRESH_ATTENTION` for delivery failure after verification.
+   Investigate `CHECK_STATE_UNAVAILABLE` as a platform outage. Each entry
+   carries the operation and correlation IDs.
+3. For **unconfirmed outcomes**, the **database owner** checks the original
+   operation against the business receipt and changed rows using the
+   [provider's evidence checks](server/adapters/src/main/java/dev/mars/annper/adapter/provider/postgres/PostgresProvider.java).
+   Verify identity, digest, expected row count, contiguous positions and
+   positive row IDs and versions in place. Missing or incomplete evidence
+   leaves the case open, including when the platform reports a commit.
+4. For **pending refresh**, **Operations** verifies the receipt first,
+   then checks the platform event for that operation. Restore worker and
+   database availability. Allow remaining automatic checks to finish.
+   If attempts are exhausted, refer the case to the platform owner for
+   controlled recovery. Do not reset counters, manufacture an event or
+   resubmit the business change.
+5. Close a committed case only when the verified receipt, settled platform
+   outcome and delivery event agree. An event records invalidation, not
+   confirmation that a particular browser reloaded. For a definitive failure,
+   conflict or rejection, confirm the terminal outcome and absence of
+   contradictory evidence. Record the owner, decision, evidence references
+   and UTC resolution time.
+
+Retain the operation, duplicate protection, receipt, event and audit evidence
+for the lifetime of the development store. Never expire an unresolved case
+or tear down a store with an open investigation. The production retention
+window and recovery authority still require an operations decision.
 
 ### Operations Hub in Workspace
 
