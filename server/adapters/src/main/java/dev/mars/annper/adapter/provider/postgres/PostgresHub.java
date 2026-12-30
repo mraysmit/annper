@@ -19,7 +19,9 @@ import javax.sql.DataSource;
 /** D-010. SQL identifiers and database identities never come from a draft or browser. */
 public final class PostgresHub implements HubQueries, HubTargets {
     private final Map<String, DataSource> sources;
+    private final boolean inventory;
     private static final Map<String, PostgresTable> TABLES = Map.of(
+            "inventory", new PostgresTable("ops", "stock", Map.of("available", new Column("available", INT64))),
             "orders", new PostgresTable("ops", "orders", Map.of(
                     "customer", new Column("customer", INT64), "product", new Column("product", INT64),
                     "orderDate", new Column("order_date", DATE), "status", new Column("status", TEXT),
@@ -31,7 +33,12 @@ public final class PostgresHub implements HubQueries, HubTargets {
                     "accountManager", new Column("account_manager", INT64), "notes", new Column("notes", TEXT))));
 
     public PostgresHub(Map<String, DataSource> sources) {
+        this(sources, false);
+    }
+
+    public PostgresHub(Map<String, DataSource> sources, boolean inventory) {
         this.sources = Map.copyOf(sources);
+        this.inventory = inventory;
     }
 
     private DataSource source(String role) {
@@ -42,7 +49,7 @@ public final class PostgresHub implements HubQueries, HubTargets {
 
     @Override
     public BusinessProvider target(String dataset) {
-        if (!TABLES.containsKey(dataset)) throw new SecurityException();
+        if (!TABLES.containsKey(dataset) || dataset.equals("inventory") && !inventory) throw new SecurityException();
         return new PostgresProvider(source("eu_editor"), new ApplicationId("ops"), dataset, TABLES.get(dataset));
     }
 
@@ -51,6 +58,23 @@ public final class PostgresHub implements HubQueries, HubTargets {
         for (var role : List.of("eu_editor", "eu_reader", "uk_reader")) {
             try (var connection = source(role).getConnection(); var check = connection.createStatement()) {
                 check.setQueryTimeout(10);
+                if (inventory) {
+                    try (var grants = check.executeQuery("""
+                            select has_table_privilege('ops.inventory_view','SELECT'),
+                              has_table_privilege('ops.stock','SELECT'),
+                              has_table_privilege('ops.stock','DELETE,TRUNCATE')
+                              or has_any_column_privilege('ops.stock','INSERT')
+                              or exists (
+                                select 1 from pg_attribute
+                                where attrelid='ops.stock'::regclass and attnum>0 and not attisdropped
+                                and has_column_privilege('ops.stock',attname,'UPDATE') <>
+                                  (session_user='eu_editor' and attname in ('available','version','updated_at','updated_by'))
+                              )
+                            """)) {
+                        if (!grants.next() || !grants.getBoolean(1) || grants.getBoolean(2) != role.equals("eu_editor")
+                                || grants.getBoolean(3)) throw new IllegalStateException("Incompatible stock grants");
+                    }
+                }
                 try (var result = check.executeQuery("""
                         select session_user, to_regclass('public.publication') is null,
                           has_table_privilege('ops.orders_view','SELECT') and
@@ -87,6 +111,13 @@ public final class PostgresHub implements HubQueries, HubTargets {
         if (!"EU".equals(region) && !"UK".equals(region) || editor && !"EU".equals(region)) throw new SecurityException();
         String role = editor ? "eu_editor" : "EU".equals(region) ? "eu_reader" : "uk_reader";
         String query = switch (dataset) {
+            case "inventory" -> {
+                if (!inventory || f.product() == null) throw new SecurityException();
+                yield """
+                        select id,version,product,region,warehouse,on_hand as "onHand",reserved,available,
+                               reorder_at as "reorderAt",status from ops.inventory_view where region=? and product=?
+                        """;
+            }
             case "orders" -> """
                     select id, version, region, customer, product, order_date as "orderDate", amount,
                            status, owner, updated_at as "updatedAt"
@@ -104,6 +135,7 @@ public final class PostgresHub implements HubQueries, HubTargets {
         };
         var args = new ArrayList<Object>();
         if (TABLES.containsKey(dataset)) args.add(region);
+        if (dataset.equals("inventory")) args.add(f.product());
         if (dataset.equals("orders")) {
             if (f.status() != null) { query += " and status = ?"; args.add(f.status()); }
             if (f.customer() != null) { query += " and customer = ?"; args.add(f.customer()); }
