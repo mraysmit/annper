@@ -7,7 +7,7 @@ import { displayFormat, type Sort } from './display'
 import { Dialog } from '../components/Controls'
 import { useFilters } from './useFilters'
 
-type Props = {
+export type RecordsProps = {
   version: string; screen: Screen; layout: Layout; lookups: Record<string, Row[]>; options: string[]
   locale: string; active: boolean; refreshId: number
   changed: (saved?: boolean) => void
@@ -22,7 +22,7 @@ const criteria: Record<string, string> = {
   search: 'Search', region: 'Region', customer: 'Customer', from: 'From date', status: 'Status', hideCancelled: 'Hide cancelled',
 }
 
-export function Records({ screen, layout, lookups, version, options, locale, active, refreshId, changed, reattach }: Props) {
+export function Records({ screen, layout, lookups, version, options, locale, active, refreshId, changed, reattach }: RecordsProps) {
   const heading = useRef<HTMLHeadingElement>(null)
   const tableBody = useRef<HTMLTableSectionElement>(null)
   const [sort, setSort] = useState<Sort>()
