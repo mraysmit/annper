@@ -17,7 +17,7 @@ public interface StudioStore {
     record Version(int number, String state, String digest) {}
     record Event(String time, String actor, String action, String detail, String reason) {}
     record SaveDiagnostic(String operation, String subjectRef, String dataset, int version,
-                          String acceptedAt, String durationMs, String outcome, int checks, boolean delivered) {}
+                          String acceptedAt, String durationMs, String outcome, int checks, boolean delivered, String delivery) {}
 
     interface Transaction {
         String scheduledAt();
