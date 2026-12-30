@@ -38,13 +38,17 @@ export function SaveLookup() {
         result.saves.length + (result.saves.length === 1 ? ' save' : ' saves')}</p>
       <div className="scroll" role="region" aria-label="Matching saves" tabIndex={0}>
         <table><thead><tr><th>Operation</th><th>Outcome</th><th>Dataset</th><th>User reference</th>
-          <th>Version</th><th>Accepted (UTC)</th><th>Duration (ms)</th><th>Checks</th><th>Refresh delivered</th>
+          <th>Version</th><th>Accepted (UTC)</th><th>Duration (ms)</th><th>Checks</th><th>Refresh</th>
         </tr></thead><tbody>{result.saves.map(save => <tr key={save.operation}>
           <th scope="row">{save.operation}</th><td>{save.outcome}</td><td>{save.dataset}</td><td>{save.subjectRef}</td>
           <td>{save.version}</td><td>{save.acceptedAt}</td><td>{save.durationMs ?? '—'}</td>
-          <td>{save.checks}</td><td>{save.delivered ? 'Yes' : 'No'}</td>
+          <td>{save.checks}</td><td>{save.delivery === 'ATTENTION' ? 'Needs review' :
+            save.delivered ? 'Delivered' : save.delivery === 'PENDING' ? 'Pending' : '—'}</td>
         </tr>)}</tbody></table>
       </div>
+      {result.saves.some(save => save.delivery === 'ATTENTION') && <p role="alert">
+        Ask Operations to verify the original receipt and refresh event. Do not resubmit the save.
+      </p>}
     </>)}
   </div>
 }
