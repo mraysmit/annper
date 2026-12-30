@@ -48,6 +48,9 @@
             "items" : {
               "$ref" : "#/components/schemas/Change"
             }
+          },
+          "product" : {
+            "type" : "string"
           }
         }
       },
@@ -352,6 +355,56 @@
           }
         }
       },
+      "PreviewRequest" : {
+        "type" : "object",
+        "properties" : {
+          "revision" : {
+            "type" : "string"
+          },
+          "generation" : {
+            "type" : "string"
+          },
+          "digest" : {
+            "type" : "string"
+          },
+          "screen" : {
+            "type" : "string"
+          },
+          "role" : {
+            "type" : "string"
+          }
+        }
+      },
+      "PreviewResult" : {
+        "type" : "object",
+        "properties" : {
+          "candidate" : {
+            "$ref" : "#/components/schemas/PreviewRequest"
+          },
+          "active" : {
+            "type" : "boolean"
+          },
+          "fields" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Field"
+            }
+          },
+          "options" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "rows" : {
+            "type" : "array",
+            "items" : {
+              "type" : "object",
+              "additionalProperties" : { }
+            }
+          }
+        }
+      },
       "Problem" : {
         "required" : [ "type", "status", "code", "title", "detail", "correlationId", "retryable", "outcome", "issues" ],
         "type" : "object",
@@ -457,6 +510,9 @@
           },
           "delivered" : {
             "type" : "boolean"
+          },
+          "delivery" : {
+            "type" : "string"
           }
         }
       },
@@ -595,6 +651,9 @@
           },
           "scheduledAt" : {
             "type" : "string"
+          },
+          "canPreview" : {
+            "type" : "boolean"
           }
         }
       },
@@ -804,6 +863,12 @@
           }
         }, {
           "name" : "id",
+          "in" : "query",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "product",
           "in" : "query",
           "schema" : {
             "type" : "string"
@@ -1146,6 +1211,38 @@
         "tags" : [ "Studio Resource" ]
       }
     },
+    "/api/v1/studio/preview" : {
+      "post" : {
+        "summary" : "Preview a saved Operations Hub draft with synthetic EU data",
+        "operationId" : "previewDraft",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PreviewRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PreviewResult"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "tags" : [ "Studio Resource" ]
+      }
+    },
     "/api/v1/values/validate" : {
       "post" : {
         "summary" : "Validate scalar values without saving them",
@@ -1249,6 +1346,6 @@
   },
   "info" : {
     "title" : "annper",
-    "version" : "1.6.0"
+    "version" : "1.8.0"
   }
 }
