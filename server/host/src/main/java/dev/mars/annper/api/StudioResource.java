@@ -14,6 +14,7 @@ import jakarta.ws.rs.core.MediaType;
 import java.util.ConcurrentModificationException;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.eclipse.microprofile.openapi.annotations.Operation;
@@ -29,12 +30,36 @@ public class StudioResource {
     @Inject MutationGuard guard;
     @Inject DefinitionReleases definitions;
     @Inject HubQueries provider;
+    @org.eclipse.microprofile.config.inject.ConfigProperty(name = "annper.studio.preview", defaultValue = "false")
+    boolean previewEnabled;
 
     public record State(String subject, Set<Role> roles, List<StudioStore.Grant> grants,
                         String revision, StudioStore.Draft draft, String published, String template,
-                        List<StudioStore.Version> versions, List<StudioStore.Event> history, String scheduledAt) {}
+                        List<StudioStore.Version> versions, List<StudioStore.Event> history, String scheduledAt,
+                        boolean canPreview) {}
     public record Command(String action, String reason, String subject, Role role, String generation,
                           String digest, String revision, String area, String document, Integer version, String scheduledAt) {}
+
+    public record PreviewRequest(String revision, String generation, String digest, String screen, String role) {}
+    public record PreviewResult(PreviewRequest candidate, boolean active, List<HubSchema.Field> fields,
+                                List<String> options, List<Map<String,Object>> rows) {}
+
+    @POST @Path("preview")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "previewDraft", summary = "Preview a saved Operations Hub draft with synthetic EU data")
+    public PreviewResult preview(PreviewRequest request) {
+        var by = guard.check(access.subject());
+        if (!previewEnabled) throw new SecurityException();
+        if (request == null) throw new IllegalArgumentException();
+        return store.run(catalogue.provider().application(), by, tx -> {
+            if (!tx.roles().contains(Role.CONFIGURATOR)) throw new SecurityException();
+            if (!Long.toString(tx.revision()).equals(request.revision())) throw new ConcurrentModificationException();
+            var result = DraftPreview.render(catalogue, tx.draft(), request);
+            tx.audit("preview", request.generation() + " " + request.digest(),
+                    "Synthetic EU " + request.screen() + " " + request.role() + (result.active() ? "" : " inactive"));
+            return result;
+        });
+    }
 
     public record DiagnosticLookup(String correlationId) {}
     public record DiagnosticResult(String provider, List<StudioStore.SaveDiagnostic> saves, boolean more) {}
@@ -75,7 +100,8 @@ public class StudioResource {
                 Long.toString(tx.revision()), author ? tx.draft() : null, author ? tx.published() : null,
                 author ? HubSchema.template(catalogue).toString() : null,
                 author || roles.contains(Role.SUPPORT) ? tx.versions() : List.of(),
-                roles.contains(Role.SUPPORT) ? tx.history() : List.of(), author ? tx.scheduledAt() : null);
+                roles.contains(Role.SUPPORT) ? tx.history() : List.of(), author ? tx.scheduledAt() : null,
+                previewEnabled && roles.contains(Role.CONFIGURATOR));
     }
 
     @POST
