@@ -46,7 +46,13 @@ class HubJourneyIT {
         exercise(root, Profile.JOURNEY);
     }
 
-    enum Profile { JOURNEY, CHANGES, CLEANUP }
+    @Test
+    @Timeout(480)
+    void inventoryByProduct(@TempDir Path root) throws Exception {
+        exercise(root, Profile.INVENTORY);
+    }
+
+    enum Profile { JOURNEY, INVENTORY, CHANGES, CLEANUP }
 
     void exercise(Path root, Profile profileRun) throws Exception {
         String secret = UUID.randomUUID().toString();
@@ -70,7 +76,7 @@ class HubJourneyIT {
         var users = realm.putArray("users");
         var identities = new java.util.ArrayList<>(List.of("first","second","maker","security","layout","connection","policy","east","visitor"));
         List<String> editors = switch (profileRun) {
-            case JOURNEY -> List.of();
+            case JOURNEY, INVENTORY -> List.of();
             case CHANGES -> InteractiveChangeProfile.editors();
             case CLEANUP -> List.of("soak");
         };
@@ -87,7 +93,7 @@ class HubJourneyIT {
                 .withCopyToContainer(Transferable.of(realm.toString()), "/opt/keycloak/data/import/hub-realm.json")
                 .withCommand("start-dev","--import-realm").withExposedPorts(8080)
                 .waitingFor(Wait.forHttp("/realms/hub/.well-known/openid-configuration")
-                        .withStartupTimeout(Duration.ofSeconds(110)));
+                        .withStartupTimeout(Duration.ofSeconds(180)));
                 var platform = new PlatformDatabase(); var business = new PlatformDatabase()) {
             provider.setPortBindings(List.of("127.0.0.1:" + oidc + ":8080"));
             provider.start();
@@ -101,6 +107,10 @@ class HubJourneyIT {
             }
             business.query(Files.readString(Path.of("../adapters/src/main/resources/db/business/V1__provider_receipts.sql")));
             business.query(Files.readString(Path.of("../adapters/src/test/resources/provider/operations_hub.sql")));
+            if (profileRun == Profile.INVENTORY) {
+                env.put("ANNPER_INVENTORY","true");
+                business.query(Files.readString(Path.of("../adapters/src/test/resources/provider/inventory.sql")));
+            }
             env.put("QUARKUS_OIDC_TENANT_ENABLED","true");
             env.put("QUARKUS_OIDC_AUTH_SERVER_URL",issuer);
             env.put("QUARKUS_OIDC_CLIENT_ID","annper");
@@ -120,11 +130,28 @@ class HubJourneyIT {
                 else options.setExecutablePath(Path.of(chrome));
                 String lost;
                 var temporary = Files.createDirectory(root.resolve("host-temp"));
-                try (var host = new Program("host",root,env,"-Djava.io.tmpdir=" + temporary);
+                try (var host = new Program("host",root,env,"-Djava.io.tmpdir=" + temporary, "-Dannper.studio.preview=true");
                      var testBrowser = playwright.chromium().launch(options)) {
                     host.awaitLog("Listening on");
                     browser = testBrowser;
-                    journey(platform, business, editors);
+                    journey(platform, business, editors, profileRun == Profile.INVENTORY);
+                    if (profileRun == Profile.INVENTORY) {
+                        checkInventory(platform,business);
+                        var recovery = new HashMap<>(platform.settings());
+                        env.forEach((name,value) -> {
+                            if (name.startsWith("ANNPER_BUSINESS_") || name.equals("ANNPER_INVENTORY")) recovery.put(name,value);
+                        });
+                        try (var worker = new Program("worker",root,recovery)) {
+                            worker.awaitLog("Receipt verified and refresh delivered");
+                            long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+                            while (!platform.query("select count(*) from hub_change_event").equals("3")) {
+                                if (System.nanoTime() > deadline) fail("Undelivered stock refresh");
+                                Thread.sleep(200);
+                            }
+                            assertEquals("inventory|3",platform.query("select dataset,generation from hub_generation"));
+                        }
+                        return;
+                    }
                     if (profileRun == Profile.CLEANUP) {
                         CleanupProfile.measure(temporary, platform, business, host, login("soak"));
                         return;
@@ -399,6 +426,8 @@ class HubJourneyIT {
 
         var maker = login("maker");
         call(maker,STUDIO,command("rollback",call(maker,STUDIO,null,200)).put("version",1),200);
+        assertFalse(call(maker,STUDIO,null,200).path("canPreview").asBoolean());
+        call(maker, STUDIO + "/preview", Map.of(), 403);
         editor.reload();
         editor.getByRole(AriaRole.BUTTON,new Page.GetByRoleOptions().setName("Order register EU")).waitFor();
         String version = call(editor,SESSION,null,200).at("/applications/0/definitionVersion").asString();
@@ -622,7 +651,7 @@ class HubJourneyIT {
         call(east, filters + "&revision=1", "PUT", Map.of("status","Draft"), 409);
     }
 
-    private void journey(PlatformDatabase platform, PlatformDatabase business, List<String> editors) throws Exception {
+    private void journey(PlatformDatabase platform, PlatformDatabase business, List<String> editors, boolean inventory) throws Exception {
         Page first = login("first"), second = login("second");
         call(first, SESSION, null, 403);
         for (var grant : Map.of("maker","CONFIGURATOR","security","SECURITY","layout","REVIEW_LAYOUT",
@@ -643,6 +672,11 @@ class HubJourneyIT {
         capture(maker, "studio");
         approveDialog(maker, "Save draft");
         var state = call(maker, STUDIO, null, 200);
+        if (inventory) {
+            var preview = call(maker,STUDIO+"/preview",previewRequest(state).put("screen","inventory"),200);
+            assertEquals("Sample warehouse",preview.at("/rows/0/warehouse").asString());
+            assertFalse(preview.path("options").toString().contains("Save"));
+        } else if (editors.isEmpty()) checkPreview(platform, business, maker, security, state);
         var definition = (ObjectNode) JSON.readTree(state.at("/draft/content").asString());
         var users = ((ObjectNode) definition.path("policy")).putArray("users");
         for (String name : List.of("east","visitor")) {
@@ -666,6 +700,13 @@ class HubJourneyIT {
         approveDialog(security, "Save draft");
         state = call(security,STUDIO,null,200);
         call(security,STUDIO,save,409);
+        if (editors.isEmpty()) {
+            var preview = previewRequest(state).put("screen","orders");
+            var projected = call(maker, STUDIO + "/preview", preview, 200);
+            assertFalse(projected.path("options").toString().contains("Filter"));
+            assertFalse(projected.toString().contains(subjects.get("visitor")));
+            call(maker, STUDIO + "/preview", preview.put("generation", save.path("generation").asString()), 409);
+        }
         if (!editors.isEmpty()) {
             var expanded = (ObjectNode) JSON.readTree(state.at("/draft/content").asString());
             var members = (tools.jackson.databind.node.ArrayNode) expanded.at("/policy/users");
@@ -690,7 +731,7 @@ class HubJourneyIT {
         approveDialog(maker,"Publish");
         call(maker,STUDIO,publish,409);
         maker.close();
-        if (!editors.isEmpty()) {
+        if (!editors.isEmpty() || inventory) {
             security.close();
             return;
         }
@@ -812,6 +853,149 @@ class HubJourneyIT {
         visitor.locator("#username").waitFor();
     }
 
+    private void checkInventory(PlatformDatabase platform, PlatformDatabase business) throws Exception {
+        var editor = login("east");
+        var peer = login("east");
+        var reader = login("visitor");
+        String version = call(editor,SESSION,null,200).at("/applications/0/definitionVersion").asString();
+        String query = HUB + "inventory/rows?definitionVersion=" + version;
+        String changes = HUB + "inventory/changes";
+        call(editor,query,null,422);
+        call(editor,query+"&product=C1",null,422);
+        call(editor,query+"&product=P1&product=P2",null,422);
+        assertEquals(2,call(editor,query+"&product=P1",null,200).path("rows").size());
+        assertEquals("I74",call(reader,query+"&product=P1",null,200).at("/rows/0/id").asString());
+        click(reader,"Inventory by product");
+        reader.getByText("Western depot").waitFor();
+        assertEquals(0,reader.locator("input[aria-label^='Available']").count());
+        var accepted = batch(version,"UPDATE","I73","1",Map.of("available","26")).put("product","P2");
+        call(reader,changes,accepted,403);
+        call(editor,changes,batch(version,"UPDATE","I71","1",Map.of("available","26")),422);
+        call(editor,changes,batch(version,"UPDATE","I71","1",Map.of("reserved","0")).put("product","P1"),403);
+        call(editor,changes,batch(version,"DELETE","I71","1",Map.of()).put("product","P1"),403);
+        call(editor,changes,batch(version,"INSERT",null,null,Map.of("available","26")).put("product","P1"),403);
+        for (String bad : List.of("-1","1.5","9223372036854775808")) {
+            call(editor,changes,batch(version,"UPDATE","I71","1",Map.of("available",bad)).put("product","P1"),422);
+        }
+        // Available alone fits int64, but available plus reserved would overflow the generated column.
+        var overflow = batch(version,"UPDATE","I71","1",Map.of("available","9223372036854775807")).put("product","P1");
+        assertEquals("REJECTED",call(editor,changes,overflow,200).path("outcome").asString());
+        for (String id : List.of("I73","I74")) {
+            var mixed = batch(version,"UPDATE","I71","1",Map.of("available","300")).put("product","P1");
+            ((tools.jackson.databind.node.ArrayNode)mixed.path("changes")).add(
+                    batch(version,"UPDATE",id,"1",Map.of("available","23")).at("/changes/0"));
+            assertEquals("CONFLICT",call(editor,changes,mixed,200).path("outcome").asString());
+        }
+        assertEquals("39|1",business.query("select available,version from ops.stock where id=71"));
+        assertEquals("0",business.query("select count(*) from annper_evidence.receipt"));
+        for (Page page : List.of(editor,peer)) {
+            click(page,"Inventory by product");
+            page.getByLabel("Available · Central depot").waitFor();
+        }
+        var first = editor.getByLabel("Available · Central depot");
+        first.fill("-1");
+        editor.getByText("Enter a non-negative whole number",new Page.GetByTextOptions().setExact(false)).waitFor();
+        first.fill("28");
+        editor.getByLabel("Available · South depot").fill("11");
+        editor.getByText("2 stock locations · Total available 39").waitFor();
+        click(editor,"Next");
+        editor.keyboard().press("Escape");
+        assertEquals("28",first.inputValue());
+        peer.getByLabel("Available · South depot").fill("9");
+        click(peer,"Save");
+        peer.getByText("Stock saved.",new Page.GetByTextOptions().setExact(false)).waitFor();
+        click(editor,"Save");
+        editor.getByText("South depot · Original 8 · Current 9 · Proposed 11").waitFor();
+        assertEquals("39|1",business.query("select available,version from ops.stock where id=71"));
+        capture(editor,"inventory-conflict");
+        ShellChecks.scan(editor);
+        click(editor,"Keep proposed changes");
+        // Let PostgreSQL commit, but hold the HTTP reply while another window opens product 2.
+        var cdp = editor.context().newCDPSession(editor);
+        var held = new java.util.concurrent.atomic.AtomicReference<String>();
+        cdp.on("Fetch.requestPaused", event -> held.set(event.get("requestId").getAsString()));
+        cdp.send("Fetch.enable", com.google.gson.JsonParser.parseString("""
+                {"patterns":[{"urlPattern":"*/hub/inventory/changes","requestStage":"Response"}]}
+                """).getAsJsonObject());
+        click(editor,"Save");
+        editor.waitForCondition(() -> held.get() != null);
+        click(peer,"Next");
+        peer.getByText("1 stock location · Total available 60").waitFor();
+        var resume = new com.google.gson.JsonObject();
+        resume.addProperty("requestId",held.get());
+        cdp.send("Fetch.continueRequest",resume);
+        cdp.detach();
+        editor.getByText("Stock saved.",new Page.GetByTextOptions().setExact(false)).waitFor();
+        assertEquals("60",peer.getByLabel("Available · Central depot").inputValue());
+        assertEquals("60|1",business.query("select available,version from ops.stock where id=73"));
+        assertEquals("71|28|35|2\n72|11|23|3",business.query(
+                "select id,available,on_hand,version from ops.stock where product=1 and region='EU' order by id").replace("\r\n","\n"));
+        var result = call(editor,changes,accepted,200);
+        assertEquals("COMMITTED",result.path("outcome").asString());
+        assertEquals(result,call(editor,changes,accepted,200));
+        call(editor,changes,accepted.put("product","P1"),409);
+        click(editor,"Next");
+        editor.getByText("1 stock location · Total available 26").waitFor();
+        assertEquals("3",business.query("select count(*) from annper_evidence.receipt"));
+        assertEquals("4",business.query("select count(*) from annper_evidence.changed_row"));
+        assertEquals("3",platform.query("select count(*) from operation where scope='inventory' and outcome='COMMITTED'"));
+        assertEquals("12|1",business.query("select available,version from ops.stock where id=74"));
+    }
+
+    private static ObjectNode previewRequest(JsonNode state) {
+        return JSON.createObjectNode().put("role","reader").put("screen","customers")
+                .put("revision",state.path("revision").asString()).put("generation",state.at("/draft/generation").asString())
+                .put("digest",state.at("/draft/digest").asString());
+    }
+
+    private static void checkPreview(PlatformDatabase platform, PlatformDatabase business, Page maker,
+                                     Page security, JsonNode state) throws Exception {
+        String route = STUDIO + "/preview";
+        assertTrue(state.path("canPreview").asBoolean());
+        call(security,route,previewRequest(state),403);
+        for (String key : List.of("revision","generation","digest"))
+            call(maker,route,previewRequest(state).put(key,"stale"),409);
+        call(maker,route,previewRequest(state).put("role","ADMIN"),422);
+        call(maker,route,previewRequest(state).put("screen","employees"),422);
+        var reader = call(maker,route,previewRequest(state),200);
+        assertEquals("Sample customer",reader.at("/rows/0/name").asString());
+        assertFalse(reader.toString().contains("creditLimit"));
+        assertFalse(reader.toString().contains("Harbour Mill"));
+        assertFalse(reader.path("options").toString().contains("Save"));
+        var editor = call(maker,route,previewRequest(state).put("role","editor"),200);
+        assertEquals("500.00",editor.at("/rows/0/creditLimit").asString());
+        assertTrue(editor.path("options").toString().contains("Save"));
+        assertEquals(403, maker.evaluate("""
+                async body => (await fetch('/api/v1/studio/preview', {method:'POST',referrerPolicy:'origin',
+                    headers:{'Content-Type':'application/json'},body})).status
+                """,previewRequest(state).toString()));
+        maker.getByText("Save draft completed.").waitFor();
+        click(maker,"Preview screen");
+        maker.getByText("Order register EU · 2 sample records").waitFor();
+        maker.getByText("£125.00").waitFor();
+        ShellChecks.scan(maker);
+        capture(maker,"preview");
+        maker.setViewportSize(1100,768);
+        click(maker,"List");
+        click(maker,"Customer records");
+        click(maker,"Preview");
+        click(maker,"Preview screen");
+        maker.getByText("Sample customer", new Page.GetByTextOptions().setExact(true)).waitFor();
+        var sample = maker.locator("dl");
+        assertFalse(sample.innerText().contains("Credit limit"));
+        maker.getByLabel("Preview role").selectOption("editor");
+        assertEquals(0, sample.count());
+        click(maker,"Preview screen");
+        sample.getByText("£500.00").waitFor();
+        ShellChecks.scan(maker);
+        assertEquals("5",platform.query("select count(*) from studio_event where action='preview' and actor='"
+                +state.path("subject").asString()+"' and detail like '%"+state.at("/draft/digest").asString()+"'"));
+        assertEquals(state,call(maker,STUDIO,null,200));
+        assertEquals("0",platform.query("select count(*) from operation"));
+        assertEquals("0",business.query("select count(*) from annper_evidence.receipt"));
+        maker.setViewportSize(1280,720);
+    }
+
     private static void checkDesigner(Page maker) {
         var viewport = maker.viewportSize();
         maker.setViewportSize(1100, 768);
@@ -858,7 +1042,8 @@ class HubJourneyIT {
         assertEquals("customers", match.path("dataset").asString());
         assertTrue(match.path("subjectRef").asString().matches("[0-9a-f]{24}"));
         assertTrue(Long.parseLong(match.path("durationMs").asString()) >= 0);
-        assertEquals(9, match.size());
+        assertEquals(10, match.size());
+        assertEquals("NONE", match.path("delivery").asString());
         assertFalse(reply.toString().contains(subjects.get("east")));
         assertFalse(reply.toString().contains("user@example.test"));
         support.getByLabel("Correlation ID").fill(conflict[1]);
@@ -873,13 +1058,14 @@ class HubJourneyIT {
         UUID shared = UUID.randomUUID();
         platform.query("""
                 insert into operation(subject, application, version, publication_revision, scope, key, input_digest,
-                                      correlation_id, outcome, settled_at)
-                select 'support-fixture','ops',1,1,'orders',gen_random_uuid(),repeat('a',64),'%s','FAILED',now()
+                                      correlation_id, outcome, settled_at, check_attempts)
+                select 'support-fixture','ops',1,1,'orders',gen_random_uuid(),repeat('a',64),'%s','UNKNOWN',now(),8
                 from generate_series(1,21)
                 """.formatted(shared));
         var matches = call(support, route, Map.of("correlationId",shared), 200);
         assertTrue(matches.path("more").asBoolean());
         assertEquals(20, matches.path("saves").size());
+        assertEquals("ATTENTION",matches.at("/saves/0/delivery").asString());
         assertFalse(matches.toString().contains("support-fixture"));
         platform.query("""
                 create function reject_audit() returns trigger language plpgsql as $$
