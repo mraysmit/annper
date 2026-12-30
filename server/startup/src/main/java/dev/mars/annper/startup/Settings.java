@@ -16,7 +16,18 @@ public interface Settings {
     /** The platform's own database: definition versions, publication state, operation records and jobs. */
     Store store();
 
+    /** Opt-in catalogue for a separate development store with warehouse stock. */
+    @io.smallrye.config.WithDefault("false")
+    boolean inventory();
+
     Optional<Session> session();
+
+    Studio studio();
+    interface Studio {
+        /** Synthetic Studio preview is opt-in for development hosts. */
+        @io.smallrye.config.WithDefault("false")
+        boolean preview();
+    }
 
     Optional<Business> business();
     interface Business {
