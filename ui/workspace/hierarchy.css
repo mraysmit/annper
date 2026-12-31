@@ -1,0 +1,8 @@
+.workbench .hierarchy { align-items: start; }
+.hierarchy .structure-tree, .hierarchy ul, .hierarchy dl, .hierarchy dd { padding: 0; margin: 0; list-style: none; }
+.hierarchy .structure-tree ul { margin-left: 14px; padding-left: 16px; border-left: 2px solid var(--line); }
+.hierarchy .tree-row { display: flex; gap: 8px; padding: 5px 6px; align-items: center; border-radius: 6px; }
+.hierarchy .tree-row:hover { background: var(--soft); }
+.hierarchy .tree-row:not(:has(.tree-toggle)) { padding-left: 46px; }
+.hierarchy .tree-row button[aria-pressed=true] { color: var(--blue); background: var(--soft); }
+.hierarchy .tree-row button:not(.tree-toggle) { white-space: normal; text-align: left; height: auto; }
