@@ -60,14 +60,17 @@ final class ModuleRules {
                     anythingExcept(WEB))),
             entry("adapter.provider.postgres", new Rule("adapters",
                     Set.of("values", "query", "changes"), anythingExcept(WEB))),
-            entry("api", new Rule("host", CORE, anythingExcept(DATABASE))),
+            entry("definition", new Rule("startup", Set.of("values", "access", "release", "authoring"),
+                    anythingExcept(both(WEB, DATABASE)))),
+            entry("api", new Rule("host", union(CORE, Set.of("definition")), anythingExcept(DATABASE))),
             // Knows no database product, so that every engine passes the same tests.
             entry("adapter.store.conformance", new Rule("adapters",
                     Set.of("values", "access", "release", "changes", "jobs"), anythingExcept(both(WEB, DATABASE)))),
             // These three may create data sources but leave SQL to the adapters.
             entry("startup", new Rule("startup", union(CORE, ADAPTERS), anythingExcept(both(WEB, "java.sql")))),
             entry("host", new Rule("host", union(CORE, ADAPTERS, Set.of("api", "startup")), anythingExcept("java.sql"))),
-            entry("worker", new Rule("worker", union(CORE, ADAPTERS, Set.of("startup")), anythingExcept(both(WEB, "java.sql")))));
+            entry("worker", new Rule("worker", union(CORE, ADAPTERS, Set.of("startup", "definition")),
+                    anythingExcept(both(WEB, "java.sql")))));
 
     private static final Pattern CLASS_USES_CLASS = Pattern.compile("^\\s+(\\S+)\\s+->\\s+(\\S+)", Pattern.MULTILINE);
 
