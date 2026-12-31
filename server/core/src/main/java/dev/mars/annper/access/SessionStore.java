@@ -13,8 +13,11 @@ public interface SessionStore {
     boolean bind(Digest handle, Digest subject);
     boolean belongsTo(Digest handle, Digest subject);
 
-    /** Checks both deadlines and renews only the idle deadline, atomically against revocation. */
-    Optional<String> resume(Digest handle);
+    /** Authenticate requests, including background checks, without extending either deadline. */
+    Optional<String> lookup(Digest handle);
+
+    /** Verify the binding and renew only the idle deadline, atomically against expiry and revocation. */
+    boolean renew(Digest handle, Digest subject);
 
     void revoke(Digest handle);
 
