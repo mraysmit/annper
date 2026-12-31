@@ -51,9 +51,10 @@ Workspace UI      Studio UI
 |---|---|---|
 | `server/core/` | One Java package for each area in [section 2](#2-java-core-and-processing). Together they hold the Java domain types, rules, application services, use-case interfaces and interfaces for external systems | No web framework, transport objects, SQL, drivers or UI dependencies |
 | `server/adapters/` | One module with separate packages for each external system. Start with `adapter.store.postgres` for the platform store and `adapter.provider.postgres` for business data. `adapter.store.conformance` holds the tests that every platform store must pass. Add identity in D2, then files, messaging and other integrations when a package needs them | Implement core interfaces. Confine engine and vendor types here |
-| `server/host/` · `api` package | Java endpoints, HTTP request and response types, versioned schema, authentication integration and error translation | Invoke public core use cases. No driver or concrete persistence access |
+| `server/host/` · `api` package | Java endpoints, HTTP request and response types, versioned schema, authentication integration and error translation | Invoke public core use cases and the shared definition compiler. No driver or concrete persistence access |
 | `server/host/` and `server/worker/` | Wire dependencies, configuration, health checks, request handling and durable work dispatch | Only these entry points and `startup` select concrete adapters. Both use the same business services |
-| `server/startup/` | What the host and worker share: the deployment settings, their checks, the log format and the choice of platform store | Used only by the host and worker. No web library and no SQL |
+| `server/startup/` · `startup` package | Deployment settings, their checks, the log format and the choice of platform store | Used only by the host and worker. No web library and no SQL |
+| `server/startup/` · `definition` package | Both the HTTP API and worker compile Operations Hub definitions against the same configured catalogue and compare effective access with the active publication before activation | May use core values, access, release and authoring. No API, adapter, web or database dependencies |
 | `server/host/src/test/` | Architecture tests check package ownership and dependencies across all Java modules. Failsafe runs acceptance tests against both packaged programs during verification | Not part of either program |
 | `ui/client/`, `ui/components/` | Generated client and transport wrapper, shared accessible controls and design tokens | Components receive display state and emit user intent. Keep network access in the client |
 | `ui/workspace/`, `ui/studio/` | Independently composed applications, navigation and per-view state | Depend on shared UI packages. No cross-application imports or direct provider access |
@@ -326,7 +327,7 @@ checks expiry and revocation for the protected routes. The [two-host test](../se
 uses signed tokens from a local provider and relays cookies over loopback.
 See [sign-in settings](../README.md#browser-sign-in) for deployment assumptions.
 
-**D3 access metadata.** The [policy reader](../server/host/src/main/java/dev/mars/annper/api/PolicyDraft.java)
+**D3 access metadata.** The [policy reader](../server/startup/src/main/java/dev/mars/annper/definition/PolicyDraft.java)
 consumes an internal 1.0.0 JSON fragment with application, screen options,
 roles and user assignments. It takes the expected application separately.
 [Parser tests](../server/host/src/test/java/dev/mars/annper/api/PolicyDraftTest.java)
@@ -338,7 +339,7 @@ fragment neither installs nor publishes the resulting policy.
 uses the verified subject and one snapshot of the current revision and
 definition. It checks the stored digest and validates the connection, read
 sources, change targets, key and version fields against the [Operations Hub
-catalogue](../server/host/src/main/java/dev/mars/annper/host/OperationsHub.java).
+catalogue](../server/startup/src/main/java/dev/mars/annper/definition/OperationsHub.java).
 Only permitted display options reach the caller. Mark Raysmith renewed
 approval under ADR-023 for [API 1.1.0](reviews/2026-12-27-published-access.md#verification)
 on successful verification.
@@ -364,13 +365,26 @@ list is a declared Operations Hub profile. Deployment still requires verificatio
 against the actual provider objects and runtime grants under ADR-022.
 
 **Operations Hub implementation.** [Studio and Workspace](reviews/2026-12-27-operations.md)
-now use authenticated routes. The [compiler](../server/host/src/main/java/dev/mars/annper/api/HubSchema.java)
+now use authenticated routes. The [compiler](../server/startup/src/main/java/dev/mars/annper/definition/HubSchema.java)
 resolves both screens and their typed fields, lists and criteria. The
 [provider](../server/adapters/src/main/java/dev/mars/annper/adapter/provider/postgres/PostgresHub.java)
 scopes queries before filtering and paging. Reviewed drafts, administrator
 grants and session termination use the shared platform store. The
 [browser journey](../server/host/src/test/java/dev/mars/annper/acceptance/HubJourneyIT.java)
 exercises publication, queries, change receipts and provider sign-out.
+
+**Studio approvals.** A configurator can edit screen options. The
+[review check](../server/startup/src/main/java/dev/mars/annper/definition/DefinitionReview.java)
+compares compiled access with the active version, including user overrides.
+Changes to access require a Security reviewer independent of the contributor
+and publisher. Rolling back to different users, roles or permissions creates
+a draft for review. Other rollbacks take effect on confirmation.
+The [worker](../server/host/src/test/java/dev/mars/annper/acceptance/ScheduledPublicationIT.java)
+recompiles scheduled drafts using the configured catalogue and checks all
+required approvals again. A failed recheck cancels the schedule and clears
+the approvals while preserving the active version. Administrators see the
+proposer and reason for each grant. Approval, rejection and revocation require
+the displayed grant ID, which changes after either replacement or approval.
 
 **D7 recovery.** The API 1.3.0 candidate adds a bounded list and individual
 status reads. The host checks the original receipt after sign-in and can
@@ -589,6 +603,49 @@ field in the layout and check that its label input receives focus.
 Record any unexpected speech and focus location
 without copying customer data. Automated scans cannot establish this result.
 
+**Operations Hub API 1.9.0 · development candidate.** The
+[business policy](../server/core/src/main/java/dev/mars/annper/access/BusinessPolicy.java)
+requires a permitted dataset role, a supported region and an effective
+screen grant before a full read. The server filters the layout and applies
+a separate field projection to permitted lookups. Workspace asks for
+selectors only when a tab needs them. The
+[browser journeys](../server/host/src/test/java/dev/mars/annper/acceptance/HubJourneyIT.java)
+include Sales-only and Orders-only users and check direct requests as
+well as the visible screens. Decisions on proposed and active grants
+require the current grant ID. Roll out the matching UI and services together.
+
+The worker has a dedicated receipt reader. Both processes verify
+[database privileges](../server/adapters/src/main/java/dev/mars/annper/adapter/provider/postgres/BusinessGrants.java)
+at startup. Remote database connections require verified TLS.
+[Host settings](../README.md) describe deployment credentials, session
+renewal, browser protections and request limits. The 104 UI tests passed,
+with 96.37% line coverage and 87.14% branch coverage. Release approval and
+production verification remain open.
+
+All three packaged HubJourneyIT cases passed on disposable databases
+with Keycloak and Chrome. The Sales-only tab requested just Sales rows.
+The Orders-only account could read customer IDs, names and active flags,
+while full customer records and employee lookups returned HTTP 403.
+Removing an assigned Save command required both Layout and Security
+reviews. With only Layout approved, immediate and scheduled publication
+both returned HTTP 403. After Security approval and publication, a
+rollback restoring Save created a review draft without changing the
+published definition or revision.
+
+The combined results cover 191 passing Java tests. The first full run
+found an invalid HTTP/2 response header on oversized requests. After
+the host fix, WebServerIT verified HTTP 413 over both HTTP/1.1 and HTTP/2.
+All 32 cases in that class passed in a separate JUnit run, including the
+two shell checks omitted by Maven when the UI is built separately.
+The combined JaCoCo report measured 618 of 632 lines and 573 of 646
+branches in the host API package. Shared definition classes now belong
+to the startup module and are outside that percentage.
+
+SettingsIT verified database certificates and process-specific credentials
+on disposable PostgreSQL instances. The deployment script's restart and
+restore rehearsal used the previously verified API 1.6.0 distribution.
+Repeat that rehearsal on a release candidate before deployment.
+
 **Remaining acceptance work.** Verify the deployed issuer and business
 objects with their owners. Agree on
 operational recovery authority and retention, and finish the remaining
@@ -607,7 +664,10 @@ is named.
 | Boundary and threat | Required check and evidence |
 |---|---|
 | Browser to host · forged identity or cross-site change | Submit a different subject and region with an authenticated request. Use only server identity and scope. Reject a state change with a missing or invalid CSRF token before a write. Verify that sign-in renews the cookie and browser scripts cannot read tokens. WDES-026, NFR-SEC-001. |
-| Shared sessions · stale rights on a second host | BrowserSignInIT checks that logout on B denies the next request on A. StoreConformance checks idle and absolute expiry. Verify store outage handling and client state removal on sign-out and application switch. WDES-017, WDES-026. |
+| Shared sessions · stale rights on a second host | BrowserSignInIT checks passive reads and cross-host revocation. StoreConformance checks idle and absolute expiry. KeycloakIT distinguishes trusted input from focus and synthetic events. Verify store outage handling and client state removal on sign-out and application switch. WDES-017, WDES-026. |
+| Browser and network · untrusted requests and framing | WebServerIT checks response headers, request size and throttling. RequestLimiterTest checks concurrent requests and bounded peer state. Verify final HTTPS headers, proxy capacity and per-client limits at the deployed ingress. |
+| Scheduled activation · stale permissions | DefinitionReviewTest and ScheduledPublicationIT check effective permissions, compiler and catalogue mismatches, and loss of reviewer authority. PostgresStoreTest checks stale proposal confirmations. |
+| Worker to database · excess privileges or unverified connections | OperationsHubTest checks effective grants and rejects writes by the receipt reader. SettingsIT checks process-specific secrets and server certificate verification. Verify production certificates and grants independently. |
 | Draft to publication · permissions copied from another application | PolicyCompilerTest rejects foreign references and ambiguous overrides. Publish a role removal and prove the next request loses the option while another application stays unchanged. Exercise rollback and urgent session termination separately. WDES-027. |
 | Studio to Workspace · administrative privilege used for business access | Check a Studio-only user against both screens and an editor against Studio. Test self-approval, a revoked approver and attempts to remove the second remaining administrator. Verify the recorded decisions. WDES-028. |
 | Host to provider · UI grants used to bypass data scope | Recheck the command, dataset, fields and row scope on the server. Reuse an allowed screen option with a UK record as an EU editor. Refuse the change and preserve the row version. Omit hidden credit from reads, lookups and exports. WDES-003. |
