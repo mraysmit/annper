@@ -25,6 +25,35 @@ function Invoke-Database([string]$Database, [string]$Sql) {
     return ($result -join "`n").Trim()
 }
 
+function Enable-DatabaseTls([string]$Database) {
+    # A fresh identity for each disposable server. Only the public certificate leaves the rehearsal.
+    $key = [Security.Cryptography.RSA]::Create(2048)
+    try {
+        $request = [Security.Cryptography.X509Certificates.CertificateRequest]::new("CN=$Database", $key,
+            [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        $san = [Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder]::new()
+        $san.AddDnsName($Database)
+        $request.CertificateExtensions.Add($san.Build())
+        $now = [DateTimeOffset]::UtcNow
+        $certificate = $request.CreateSelfSigned($now.AddMinutes(-5), $now.AddDays(1))
+        try {
+            $public = $certificate.ExportCertificatePem()
+            Set-Content -LiteralPath "$env:D1_TLS/$Database.crt" -Value $public -Encoding ascii
+            $public | docker @compose exec -T $Database sh -ec 'cat > /tmp/server.crt'
+            $key.ExportPkcs8PrivateKeyPem() | docker @compose exec -T $Database sh -ec 'umask 077; cat > /tmp/server.key; chown postgres:postgres /tmp/server.key'
+        } finally { $certificate.Dispose() }
+    } finally { $key.Dispose() }
+    Invoke-Database $Database "alter system set ssl_cert_file='/tmp/server.crt'"
+    Invoke-Database $Database "alter system set ssl_key_file='/tmp/server.key'"
+    Invoke-Database $Database "alter system set ssl='on'"
+    if ((Invoke-Database $Database 'select pg_reload_conf()') -ne 't') { throw "Cannot reload $Database" }
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    while ((Invoke-Database $Database 'show ssl') -ne 'on') {
+        if ([DateTime]::UtcNow -gt $deadline) { throw "Cannot enable TLS for $Database" }
+        Start-Sleep -Milliseconds 200
+    }
+}
+
 function Start-Distribution([string]$Name, [int]$Generation, [string]$Action) {
     $started = [Diagnostics.Stopwatch]::StartNew()
     Assert-Distribution "$Run/$Name"
@@ -55,6 +84,11 @@ function Start-Distribution([string]$Name, [int]$Generation, [string]$Action) {
         if ($health.status -ne 'UP') { throw "Unhealthy $check on $Name" }
     }
     $healthyMs = $started.ElapsedMilliseconds
+    $encrypted = Invoke-Database platform @'
+select count(*) >= 2 and bool_and(s.ssl) from pg_stat_activity a join pg_stat_ssl s using (pid)
+where a.usename='platform_app';
+'@
+    if ($encrypted -ne 't') { throw 'Missing encrypted platform database sessions.' }
     foreach ($page in 'workspace','studio') {
         $html = Invoke-WebRequest "$endpoint/$page/" -TimeoutSec 5
         if ($html.Content -notmatch "<title>annper · $page</title>") { throw "Missing $page" }
@@ -107,6 +141,7 @@ select count(*) from daily_order_filter f join workspace_notice n using(applicat
         release = $Name
         manifest = (Get-FileHash "$Run/$Name.sha256").Hash
         health = 'live, ready, well'
+        databaseTls = 'verify-full'
         workerStarts = $Generation
         openApiStatus = $api.StatusCode
         pendingOperations = [int]$platform
@@ -119,6 +154,7 @@ $settings = @{
     D1_JAVA = $inputs.builder
     D1_POSTGRES = $inputs.postgres
     D1_DISK = $Run.Replace('\','/')
+    D1_TLS = (New-Item -ItemType Directory "$Run/$project-tls").FullName.Replace('\','/')
     D1_RELEASE = 'candidate'
     D1_STORE_PASSWORD = [guid]::NewGuid().ToString('N')
     D1_PLATFORM_ADMIN = [guid]::NewGuid().ToString('N')
@@ -133,6 +169,8 @@ try {
     docker @compose config --quiet
     Write-Host "Starting isolated PostgreSQL servers in $project"
     docker @compose up -d --wait --wait-timeout 90 platform business *> $log
+    Enable-DatabaseTls platform
+    Enable-DatabaseTls business
     Invoke-Database platform "create role platform_app login password '$env:D1_STORE_PASSWORD'; alter database platform owner to platform_app;"
     docker @compose run --rm --no-deps -T migrate *>> $log
     Invoke-Database business @'
