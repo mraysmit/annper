@@ -1,5 +1,7 @@
 package dev.mars.annper.api;
 
+import dev.mars.annper.definition.ApplicationCatalogue;
+import dev.mars.annper.definition.HubSchema;
 import dev.mars.annper.values.StoreUnavailable;
 import io.quarkus.security.AuthenticationFailedException;
 import jakarta.inject.Inject;
@@ -54,6 +56,7 @@ public class SessionResource {
             var published = current.orElseThrow();
             boolean legacy = !HubSchema.JSON.readTree(published.content()).has("layout");
             var screens = published.member().options().entrySet().stream()
+                    .filter(entry -> legacy || catalogue.business().canRead(published.member(), published.region(), entry.getKey()))
                     .filter(entry -> !entry.getValue().isEmpty()).sorted(Map.Entry.comparingByKey())
                     .map(entry -> new ScreenView(entry.getKey(), entry.getValue().stream()
                             .filter(name -> legacy || published.editor() || !HubSchema.MUTATIONS.contains(name)).sorted().toList()))
