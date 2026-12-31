@@ -49,6 +49,8 @@ class CorrelationIds {
                     "/api/v1/hub/orders/rows", "/api/v1/hub/customers/rows", "/api/v1/hub/employees/rows",
                     "/api/v1/hub/products/rows", "/api/v1/hub/orders/changes", "/api/v1/hub/customers/changes",
                     "/api/v1/hub/inventory/rows", "/api/v1/hub/inventory/changes",
+                    "/api/v1/hub/regions/rows", "/api/v1/hub/sales/rows",
+                    "/api/v1/hub/associations/rows", "/api/v1/hub/associations/changes",
                     "/api/v1/messages", "/api/v1/preferences/filters/ops.daily.orders" -> path;
             default -> path.startsWith("/api/") ? "unmatched" : null;
         };
