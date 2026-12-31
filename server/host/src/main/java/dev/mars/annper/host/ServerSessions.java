@@ -77,7 +77,7 @@ public class ServerSessions implements TokenStateManager {
     public Uni<AuthorizationCodeTokens> getTokens(RoutingContext context, OidcTenantConfig config, String handle,
                                                  OidcRequestContext<AuthorizationCodeTokens> request) {
         if (!HANDLE.matcher(handle).matches()) return Uni.createFrom().failure(new AuthenticationFailedException());
-        return Uni.createFrom().item(() -> store.resume(Digest.of(handle)).orElseThrow(AuthenticationFailedException::new))
+        return Uni.createFrom().item(() -> store.lookup(Digest.of(handle)).orElseThrow(AuthenticationFailedException::new))
                 .runSubscriptionOn(io.smallrye.mutiny.infrastructure.Infrastructure.getDefaultWorkerPool())
                 .flatMap(encrypted -> codec.getTokens(context, config, encrypted, request));
     }
