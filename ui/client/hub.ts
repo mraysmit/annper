@@ -69,6 +69,8 @@ export async function previewDraft(target: PreviewTarget, screen: string, role: 
   const result = await request('studio/preview', schema, { ...target, screen, role })
   const allowed = new Set(result.fields.map(item => item.id))
   if (screen === 'inventory') for (const key of ['id','product','region']) allowed.add(key)
+  if (screen === 'regions') for (const key of ['parentId','region']) allowed.add(key)
+  if (screen === 'sales' || screen === 'associations') for (const key of ['id','region']) allowed.add(key)
   for (const sample of result.rows) {
     if (Object.keys(sample).some(key => key !== 'version' && !allowed.has(key))) throw new Error('Unexpected preview field')
     for (const item of result.fields) {
@@ -82,7 +84,7 @@ export async function previewDraft(target: PreviewTarget, screen: string, role: 
 const diagnostics = z.strictObject({
   provider: text, more: z.boolean(),
   saves: z.array(z.strictObject({
-    operation: z.guid(), subjectRef: text.regex(/^[a-f0-9]{24}$/), dataset: z.enum(['orders', 'customers', 'inventory']),
+    operation: z.guid(), subjectRef: text.regex(/^[a-f0-9]{24}$/), dataset: z.enum(['orders', 'customers', 'inventory', 'associations']),
     version: z.number().int().positive(), acceptedAt: z.iso.datetime(), durationMs: text.regex(/^\d+$/).nullable(),
     outcome: z.enum(['IN_PROGRESS', 'UNKNOWN', 'COMMITTED', 'REJECTED', 'FAILED', 'CONFLICT']),
     checks: z.number().int().nonnegative(), delivered: z.boolean(),
@@ -120,7 +122,7 @@ export const saveRows = (dataset: string, batch: Batch, reference: string = cryp
 
 const statuses = z.array(z.object({
   delivery: z.enum(['PENDING', 'DELIVERED', 'ATTENTION', 'NONE']).optional(),
-  operation: z.guid(), dataset: z.enum(['orders', 'customers', 'inventory']), acceptedAt: z.iso.datetime(),
+  operation: z.guid(), dataset: z.enum(['orders', 'customers', 'inventory', 'associations']), acceptedAt: z.iso.datetime(),
   outcome: z.enum(['COMMITTED', 'REJECTED', 'CONFLICT', 'FAILED', 'IN_PROGRESS', 'UNKNOWN']),
 }).strict()).max(20)
 export type SaveStatus = z.infer<typeof statuses>[number]
@@ -132,6 +134,44 @@ const stock = z.strictObject({
   reorderAt: count, status: z.enum(['Healthy','Reorder']),
 })
 export type Stock = z.infer<typeof stock>
+
+const scoped = { region: z.enum(['EU','UK']), version: text.regex(/^[1-9]\d*$/) }
+const regionNode = z.strictObject({ ...scoped, id: text.regex(/^R[1-9]\d*$/), parentId: text.regex(/^(R[1-9]\d*)?$/),
+  name: text.min(1), type: text, status: text, owner: text, parent: text, childCount: count })
+export type RegionNode = z.infer<typeof regionNode>
+export async function regionRows(version: string, id?: string) {
+  const data = z.array(regionNode).parse(await rows('regions', version, id ? { id } : {}))
+  if (id && (data.length !== 1 || data[0]?.id !== id)) throw new Error('Unexpected region detail')
+  const seen = new Set<string>()
+  for (const item of data) {
+    if (seen.has(item.id) || item.region !== data[0]?.region || (!id && item.parentId && !seen.has(item.parentId)))
+      throw new Error('Invalid regional hierarchy')
+    seen.add(item.id)
+  }
+  return data
+}
+
+const money = text.regex(/^(0|[1-9]\d{0,11})\.\d{2}$/)
+const sale = z.strictObject({ ...scoped, id: text.regex(/^S[1-9]\d*$/), month: text.regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  actual: money, target: money })
+export type Sale = z.infer<typeof sale>
+export async function salesRows(version: string) {
+  const data = z.array(sale).parse(await rows('sales', version))
+  if (new Set(data.map(item => item.month)).size !== data.length || data.some(item => item.region !== data[0]?.region))
+    throw new Error('Unexpected sales data')
+  return data.sort((a,b) => a.month.localeCompare(b.month))
+}
+
+const association = z.strictObject({ ...scoped, id: text, product: text.regex(/^P[1-9]\d*$/),
+  customer: text.regex(/^C[1-9]\d*$/), linked: z.boolean() })
+export type Association = z.infer<typeof association>
+export async function customerProducts(version: string, customer: string) {
+  const data = z.array(association).parse(await rows('associations',version,{ customer }))
+  if (new Set(data.map(item => item.id)).size !== data.length || data.some(item =>
+    item.customer !== customer || item.id !== 'A' + customer.slice(1) + '.' + item.product.slice(1)))
+    throw new Error('Unexpected product associations')
+  return data
+}
 export async function stockRows(version: string, product: string) {
   const records = z.array(stock).parse(await rows('inventory', version, { product }))
   if (records.some(row => row.product !== product) || new Set(records.map(row => row.id)).size !== records.length)
