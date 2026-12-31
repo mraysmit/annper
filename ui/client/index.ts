@@ -9,6 +9,30 @@ type Validated = Validate['responses'][200]['content']['application/json']
 const sessionPath = '/api/v1/session'
 export type Session = paths[typeof sessionPath]['get']['responses'][200]['content']['application/json']
 
+let lastInput: number | undefined
+
+/** Record input in this window only. Polls, focus changes and messages from other windows are passive. */
+export function watchActivity() {
+  const events = ['keydown', 'pointerdown', 'wheel']
+  function input(event: Event) {
+    if (event.isTrusted && !document.hidden && !(event instanceof KeyboardEvent && event.repeat)) {
+      lastInput = performance.now()
+    }
+  }
+  for (const type of events) window.addEventListener(type, input, { capture: true, passive: true })
+  return () => {
+    lastInput = undefined
+    for (const type of events) window.removeEventListener(type, input, true)
+  }
+}
+
+/** Attach a gesture once, to the next request within one polling interval. */
+export function activityHeaders(): Record<string, string> {
+  const input = lastInput
+  lastInput = undefined
+  return input !== undefined && performance.now() - input <= 30000 ? { 'X-Annper-Activity': 'input' } : {}
+}
+
 const sessionSchema = z.strictObject({
   subject: z.string().min(1).max(255),
   locale: z.string().min(1).refine(locale => {
@@ -86,7 +110,9 @@ export function readSession(response: Response): Promise<SessionResult> {
 /** Display options only. The browser cannot select a subject or provide grants. */
 export async function getSession(): Promise<SessionResult> {
   return readSession(await fetch(new URL(sessionPath, location.origin), {
-    headers: { Accept: 'application/json, application/problem+json' },
+    headers: { Accept: 'application/json, application/problem+json', ...activityHeaders() },
+    mode: 'same-origin',
+    referrerPolicy: 'origin',
     credentials: 'same-origin',
     redirect: 'error',
     cache: 'no-store',
