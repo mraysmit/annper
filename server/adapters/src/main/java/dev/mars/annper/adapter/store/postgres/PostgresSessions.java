@@ -42,17 +42,23 @@ public final class PostgresSessions implements SessionStore {
     }
 
     @Override
-    public Optional<String> resume(Digest handle) {
+    public Optional<String> lookup(Digest handle) {
+        return database.transaction(sql -> sql.first("""
+                select encrypted_state from web_session where handle_digest = ? and expires_at > clock_timestamp()
+                """, row -> row.getString(1), handle.value()));
+    }
+
+    @Override
+    public boolean renew(Digest handle, Digest subject) {
         return database.transaction(sql -> {
             // Check the time after acquiring the lock. A queued request must not revive an expired session.
-            if (sql.first("select 1 from web_session where handle_digest = ? for update",
-                    row -> true, handle.value()).isEmpty()) return Optional.empty();
-            return sql.first("""
+            if (sql.first("select 1 from web_session where handle_digest = ? and subject_digest = ? for update",
+                    row -> true, handle.value(), subject.value()).isEmpty()) return false;
+            return sql.update("""
                     update web_session set expires_at = least(absolute_expiry,
                         statement_timestamp() + idle_ms * interval '1 millisecond')
                     where handle_digest = ? and expires_at > statement_timestamp()
-                    returning encrypted_state
-                    """, row -> row.getString(1), handle.value());
+                    """, handle.value()) == 1;
         });
     }
 
