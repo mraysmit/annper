@@ -12,7 +12,7 @@ x-runtime: &runtime
 
 x-store: &store
   ANNPER_STORE_ENGINE: postgresql
-  ANNPER_STORE_URL: jdbc:postgresql://platform:5432/platform
+  ANNPER_STORE_URL: "jdbc:postgresql://platform:5432/platform?sslmode=verify-full&sslrootcert=/etc/annper/platform.crt"
   ANNPER_STORE_USERNAME: platform_app
   ANNPER_STORE_PASSWORD: ${D1_STORE_PASSWORD:?}
 
@@ -46,11 +46,13 @@ services:
       BUSINESS_PASSWORD: ${D1_BUSINESS_ADMIN:?}
     volumes:
       - "${D1_DISK:?}/candidate/host:/release:ro"
+      - "${D1_TLS:?}/business.crt:/etc/annper/business.crt:ro"
       - "./Migrate.java:/Migrate.java:ro"
   host:
     <<: *runtime
     volumes:
       - "${D1_DISK:?}/${D1_RELEASE:?}/host:/release:ro"
+      - "${D1_TLS:?}/platform.crt:/etc/annper/platform.crt:ro"
     ports: ["127.0.0.1::8080"]
     environment:
       <<: *store
@@ -59,6 +61,7 @@ services:
     <<: *runtime
     volumes:
       - "${D1_DISK:?}/${D1_RELEASE:?}/worker:/release:ro"
+      - "${D1_TLS:?}/platform.crt:/etc/annper/platform.crt:ro"
     environment: *store
 
 networks:
