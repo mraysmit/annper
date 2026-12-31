@@ -41,12 +41,21 @@ final class DraftPreview {
         if (member.activeRoles().contains("editor")) names.addAll(rule.editorOnly());
         var scope = catalogue.business().read(member, "EU", screen.id(), names, Set.of());
         var fields = screen.fields().stream().filter(f -> names.contains(f.id())).toList();
-        var options = member.options().getOrDefault(screen.id(), Set.of()).stream().sorted().toList();
+        var options = member.options().getOrDefault(screen.id(), Set.of()).stream()
+                .filter(option -> member.activeRoles().contains("editor") || !HubSchema.MUTATIONS.contains(option))
+                .sorted().toList();
         var rows = samples(screen.id()).stream().map(scope::project).toList();
         return new StudioResource.PreviewResult(request, true, fields, options, rows);
     }
 
     private static List<Map<String,Object>> samples(String screen) {
+        if (screen.equals("regions")) return List.of(Map.of("id","R1","version","1","region","EU",
+                "parentId","","name","Sample region","type","Region","owner","Sample owner",
+                "status","Active","parent","—","childCount","0"));
+        if (screen.equals("sales")) return List.of(Map.of("id","S1","version","1","region","EU",
+                "month","2026-01","actual","250.00","target","300.00"));
+        if (screen.equals("associations")) return List.of(Map.of("id","A1.1","version","1","region","EU",
+                "customer","Sample customer","product","Sample product","linked",true));
         if (screen.equals("inventory")) return List.of(Map.of("id","I1","version","1","region","EU",
                 "product","P1","warehouse","Sample warehouse","reserved","4","onHand","24","available","20",
                 "reorderAt","25","status","Reorder"));
