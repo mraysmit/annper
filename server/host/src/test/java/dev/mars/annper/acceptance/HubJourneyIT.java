@@ -83,7 +83,7 @@ class HubJourneyIT {
         var identities = new java.util.ArrayList<>(List.of("first","second","maker","security","layout","connection","policy","east","visitor"));
         List<String> editors = switch (profileRun) {
             case JOURNEY, INVENTORY -> List.of();
-            case EXTENDED -> List.of("adder","remover");
+            case EXTENDED -> List.of("adder","remover","salesonly","ordersonly");
             case CHANGES -> InteractiveChangeProfile.editors();
             case CLEANUP -> List.of("soak");
         };
@@ -112,11 +112,18 @@ class HubJourneyIT {
                 env.put("ANNPER_BUSINESS_"+entry.getKey(),value);
                 business.query("create role " + entry.getValue() + " login password '" + value + "'");
             }
+            var workerEnv = new HashMap<>(platform.settings());
+            String receiptPassword = UUID.randomUUID().toString();
+            business.query("create role ops_worker login password '" + receiptPassword + "'");
+            workerEnv.put("ANNPER_BUSINESS_RECEIPT",receiptPassword);
+            workerEnv.put("ANNPER_BUSINESS_URL",env.get("ANNPER_BUSINESS_URL"));
+            workerEnv.put("ANNPER_ADMINISTRATORS",env.get("ANNPER_ADMINISTRATORS"));
             business.query(Files.readString(Path.of("../adapters/src/main/resources/db/business/V1__provider_receipts.sql")));
             business.query(Files.readString(Path.of("../adapters/src/test/resources/provider/operations_hub.sql")));
             boolean extended = profileRun == Profile.EXTENDED;
             if (profileRun == Profile.INVENTORY || extended) {
                 env.put(extended ? "ANNPER_EXTENDED" : "ANNPER_INVENTORY","true");
+                workerEnv.put(extended ? "ANNPER_EXTENDED" : "ANNPER_INVENTORY","true");
                 business.query(Files.readString(Path.of("../adapters/src/test/resources/provider/inventory.sql")));
                 if (extended) business.query(Files.readString(Path.of("../adapters/src/test/resources/provider/extended.sql")));
             }
@@ -147,12 +154,7 @@ class HubJourneyIT {
                     if (profileRun == Profile.INVENTORY || extended) {
                         if (extended) checkRegionalScreens(business);
                         else checkInventory(platform,business);
-                        var recovery = new HashMap<>(platform.settings());
-                        env.forEach((name,value) -> {
-                            if (name.startsWith("ANNPER_BUSINESS_") || name.equals("ANNPER_INVENTORY")
-                                    || name.equals("ANNPER_EXTENDED")) recovery.put(name,value);
-                        });
-                        try (var worker = new Program("worker",root,recovery)) {
+                        try (var worker = new Program("worker",root,workerEnv)) {
                             worker.awaitLog("Receipt verified and refresh delivered");
                             long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
                             while (!platform.query("select count(*) from hub_change_event").equals(extended ? "1" : "3")) {
@@ -177,11 +179,6 @@ class HubJourneyIT {
                     lost = interruptSave(platform, business);
                     schedule();
                 }
-                var workerEnv = new HashMap<>(platform.settings());
-                env.forEach((name,value) -> {
-                    if (name.startsWith("ANNPER_BUSINESS_") || name.equals("ANNPER_ADMINISTRATORS"))
-                        workerEnv.put(name,value);
-                });
                 runWithoutHost(root, workerEnv, platform, business);
                 try (var restarted = new Program("host",root,env); var fresh = playwright.chromium().launch(options)) {
                     restarted.awaitLog("Listening on");
@@ -446,6 +443,7 @@ class HubJourneyIT {
         checkDisplays.accept(editor, maker);
         checkPaging(editor, business, version);
         checkMissingReceipt(editor, platform, business);
+        checkPermissionApproval(maker);
         platform.query("""
                 begin;
                 update publication set revision=revision+1 where application='ops';
@@ -570,6 +568,30 @@ class HubJourneyIT {
         assertEquals("11", business.query("select count(*) from annper_evidence.receipt"));
     }
 
+    private void checkPermissionApproval(Page maker) {
+        var state = call(maker, STUDIO, command("create",call(maker,STUDIO,null,200)),200);
+        var definition = JSON.readTree(state.at("/draft/content").asString());
+        for (var screen : definition.at("/policy/screens")) {
+            if ("orders".equals(screen.path("id").asString())) ((ObjectNode)screen.path("options")).put("Save",false);
+        }
+        state = call(maker,STUDIO,command("save",state).put("document",definition.toString()),200);
+        assertTrue(state.at("/draft/areas").toString().contains("SECURITY"));
+        var reviewer = login("layout");
+        state = call(reviewer,STUDIO,command("review",state).put("area","LAYOUT"),200);
+        call(maker,STUDIO,command("publish",state),403);
+        call(maker,STUDIO,command("schedule",state).put("scheduledAt",
+                java.time.Instant.now().plusSeconds(300).toString()),403);
+        reviewer.close();
+        var security = login("policy");
+        state = call(security,STUDIO,command("review",state).put("area","SECURITY"),200);
+        security.close();
+        var published = call(maker,STUDIO,command("publish",state),200);
+        var rollback = call(maker,STUDIO,command("rollback",published).put("version",1),200);
+        assertEquals(published.path("revision"),rollback.path("revision"));
+        assertEquals(published.path("published"),rollback.path("published"));
+        assertTrue(rollback.at("/draft/areas").toString().contains("SECURITY"));
+    }
+
     private Page login(String name) {
         return login(name, browser.newPage());
     }
@@ -663,14 +685,26 @@ class HubJourneyIT {
         call(east, filters + "&revision=1", "PUT", Map.of("status","Draft"), 409);
     }
 
+    private static String grantId(JsonNode state, String subject, String role) {
+        for (var grant : state.path("grants")) {
+            if (subject.equals(grant.path("subject").asString()) && role.equals(grant.path("role").asString())) {
+                assertEquals("Rehearsal propose", grant.path("proposalReason").asString());
+                return grant.path("grantId").asString();
+            }
+        }
+        throw new AssertionError("Expected role proposal");
+    }
+
     private void journey(PlatformDatabase platform, PlatformDatabase business, List<String> editors, boolean inventory) throws Exception {
         Page first = login("first"), second = login("second");
         call(first, SESSION, null, 403);
         for (var grant : Map.of("maker","CONFIGURATOR","security","SECURITY","layout","REVIEW_LAYOUT",
                 "connection","REVIEW_CONNECTION","policy","REVIEW_SECURITY","support","SUPPORT").entrySet()) {
             var request = command("propose",null).put("subject",subjects.get(grant.getKey())).put("role",grant.getValue());
-            call(first, STUDIO,request,200);
+            var proposal = call(first, STUDIO,request,200);
             request.put("action","approveGrant");
+            call(second, STUDIO,request,409);
+            request.put("grantId",grantId(proposal,subjects.get(grant.getKey()),grant.getValue()));
             call(first, STUDIO,request,403);
             call(second, STUDIO,request,200);
         }
@@ -738,6 +772,14 @@ class HubJourneyIT {
                     var grant = overrides.addObject();
                     grant.putObject("screen").put("application","ops").put("id","associations");
                     grant.putArray("options").add("Save").add(name.equals("adder") ? "Add" : "Remove");
+                } else if (name.equals("salesonly") || name.equals("ordersonly")) {
+                    for (var screen : expanded.at("/policy/screens")) {
+                        String id = screen.path("id").asString();
+                        if (name.equals(id + "only")) continue;
+                        var deny = overrides.addObject();
+                        deny.putObject("screen").put("application","ops").put("id",id);
+                        deny.putArray("options");
+                    }
                 }
             }
             state = call(security, STUDIO, command("save",state).put("document",expanded.toString()), 200);
@@ -878,7 +920,45 @@ class HubJourneyIT {
         visitor.locator("#username").waitFor();
     }
 
+    private void checkScreenIsolation() {
+        var sales = browser.newPage();
+        var reads = new java.util.ArrayList<String>();
+        sales.onRequest(request -> {
+            var path = java.net.URI.create(request.url()).getPath();
+            if (path.startsWith(HUB) && path.endsWith("/rows")) reads.add(path);
+        });
+        login("salesonly", sales);
+        sales.locator("table[aria-label='Actual against target'] tbody").getByText("£9,002.25").waitFor();
+        assertEquals(List.of(HUB + "sales/rows"), reads);
+        var app = call(sales,SESSION,null,200).at("/applications/0");
+        assertEquals(1,app.path("screens").size());
+        String version = "?definitionVersion=" + app.path("definitionVersion").asString();
+        var layout = call(sales,HUB+"layout"+version,null,200);
+        assertEquals(1,layout.path("screens").size());
+        assertEquals("sales",layout.at("/screens/0/id").asString());
+        assertEquals(0,layout.path("lookups").size());
+        assertEquals(0,layout.path("codes").size());
+        for (var dataset : List.of("orders","customers","products","employees","inventory","regions","associations")) {
+            call(sales,HUB+dataset+"/rows"+version,null,403);
+            call(sales,HUB+dataset+"/rows"+version+"&lookup=true",null,403);
+        }
+        sales.close();
+
+        var orders = login("ordersonly");
+        orders.getByText("Harbour Mill").first().waitFor();
+        call(orders,HUB+"customers/rows"+version,null,403);
+        call(orders,HUB+"employees/rows"+version,null,403);
+        var labels = call(orders,HUB+"customers/rows"+version+"&lookup=true",null,200).path("rows");
+        assertTrue(labels.size() > 0);
+        for (var label : labels) {
+            assertEquals(3,label.size());
+            assertTrue(label.has("id") && label.has("name") && label.has("active"));
+        }
+        orders.close();
+    }
+
     private void checkRegionalScreens(PlatformDatabase business) throws Exception {
+        checkScreenIsolation();
         Page editor = login("east"), visitor = login("visitor");
         String version = call(editor,SESSION,null,200).at("/applications/0/definitionVersion").asString();
         String query = "/rows?definitionVersion=" + version;
@@ -1172,8 +1252,9 @@ class HubJourneyIT {
             assertFalse(failed.toString().contains("Private audit failure"));
         } finally { platform.query("drop trigger reject_audit on studio_event"); }
         var administrator = login("first");
+        var currentGrant = grantId(call(administrator, STUDIO, null, 200),subjects.get("support"),"SUPPORT");
         call(administrator, STUDIO, command("revoke",null).put("role","SUPPORT")
-                .put("subject",subjects.get("support")), 200);
+                .put("subject",subjects.get("support")).put("grantId",currentGrant), 200);
         call(support, route, request, 403);
         assertEquals("3", platform.query("select count(*) from studio_event where action='diagnosticDenied'"));
         administrator.close();
