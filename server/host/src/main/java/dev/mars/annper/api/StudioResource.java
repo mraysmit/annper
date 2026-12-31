@@ -1,5 +1,8 @@
 package dev.mars.annper.api;
 
+import dev.mars.annper.definition.ApplicationCatalogue;
+import dev.mars.annper.definition.DefinitionReview;
+import dev.mars.annper.definition.HubSchema;
 import dev.mars.annper.authoring.StudioStore;
 import dev.mars.annper.authoring.StudioStore.Role;
 import dev.mars.annper.authoring.StudioStore.Transaction;
@@ -18,7 +21,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.eclipse.microprofile.openapi.annotations.Operation;
-import tools.jackson.databind.JsonNode;
 
 @Path("/api/v1/studio")
 @Produces(MediaType.APPLICATION_JSON)
@@ -38,7 +40,8 @@ public class StudioResource {
                         List<StudioStore.Version> versions, List<StudioStore.Event> history, String scheduledAt,
                         boolean canPreview) {}
     public record Command(String action, String reason, String subject, Role role, String generation,
-                          String digest, String revision, String area, String document, Integer version, String scheduledAt) {}
+                          String digest, String revision, String area, String document, Integer version, String scheduledAt,
+                          String grantId) {}
 
     public record PreviewRequest(String revision, String generation, String digest, String screen, String role) {}
     public record PreviewResult(PreviewRequest candidate, boolean active, List<HubSchema.Field> fields,
@@ -112,21 +115,19 @@ public class StudioResource {
         if (command == null || command.action == null || command.reason == null
                 || command.reason.isBlank() || command.reason.length() > 500) throw new IllegalArgumentException();
         return store.run(catalogue.provider().application(), by, tx -> {
-            String detail = switch (command.action) {
+            switch (command.action) {
                 case "propose", "approveGrant", "rejectGrant", "revoke" -> {
                     if (command.role == null || command.subject == null) throw new IllegalArgumentException();
                     var target = new SubjectId(command.subject);
-                    tx.grant(command.action, target.value(), command.role);
-                    yield target.value() + " " + command.role;
+                    tx.grant(command.action, target.value(), command.role, command.grantId, command.reason);
                 }
                 case "terminate" -> {
                     if (command.subject == null) throw new IllegalArgumentException();
                     tx.terminate(new SubjectId(command.subject).value());
-                    yield command.subject;
+                    tx.audit(command.action, command.subject, command.reason);
                 }
-                default -> edit(tx, command, by.subject());
-            };
-            tx.audit(command.action, detail, command.reason);
+                default -> tx.audit(command.action, edit(tx, command, by.subject()), command.reason);
+            }
             return state(tx, by.subject());
         });
     }
@@ -141,7 +142,16 @@ public class StudioResource {
             if (command.action.equals("rollback") && command.version != null) {
                 var version = releases.version(catalogue.provider().application(), command.version)
                         .orElseThrow(ConcurrentModificationException::new);
-                if (!definitions.compile(version.content()).digest().equals(version.digest())) throw new SecurityException();
+                if (tx.versions().stream().noneMatch(v -> v.number() == command.version && v.state().equals("SUPERSEDED"))) {
+                    throw new ConcurrentModificationException();
+                }
+                var restored = definitions.compile(version.content());
+                if (!restored.digest().equals(version.digest())) throw new SecurityException();
+                var areas = DefinitionReview.required(catalogue, tx.published(), restored);
+                if (areas.contains("SECURITY")) {
+                    tx.replace(restored.content(), areas, Set.of(actor.value()));
+                    return "Review required for version " + command.version + " " + version.digest().value();
+                }
                 provider.verify();
                 tx.rollback(command.version, command.reason);
                 return version.digest().value();
@@ -151,8 +161,7 @@ public class StudioResource {
             boolean initial = previous == null;
             String source = initial ? HubSchema.template(catalogue).toString() : previous;
             var compiled = definitions.compile(source);
-            tx.replace(compiled.content(), initial ? Set.of("LAYOUT", "SECURITY", "CONNECTION") : Set.of(),
-                    Set.of(actor.value()));
+            tx.replace(compiled.content(), DefinitionReview.required(catalogue, previous, compiled), Set.of(actor.value()));
             return compiled.digest().value();
         }
         if (!draft.generation().equals(command.generation) || !draft.digest().equals(command.digest)) {
@@ -168,7 +177,7 @@ public class StudioResource {
             var next = HubSchema.JSON.readTree(compiled.content());
             var old = HubSchema.JSON.readTree(draft.content());
             if (!next.has("layout")) throw new IllegalArgumentException("/layout: required");
-            var changed = impact(old, next);
+            var changed = DefinitionReview.edits(old, next);
             for (var area : changed) {
                 var required = switch (area) {
                     case "LAYOUT" -> Role.CONFIGURATOR;
@@ -178,16 +187,17 @@ public class StudioResource {
                 };
                 if (!roles.contains(required)) throw new SecurityException();
             }
+            var areas = new HashSet<>(draft.areas());
+            areas.addAll(changed);
+            areas.addAll(DefinitionReview.required(catalogue, tx.published(), compiled));
             if (changed.isEmpty()) {
                 if (!compiled.digest().value().equals(draft.digest())) throw new SecurityException();
-                return reference;
+                if (areas.equals(draft.areas())) return reference;
             }
             var contributors = new HashSet<>(draft.contributors());
             contributors.add(actor.value());
-            var areas = new HashSet<>(draft.areas());
-            areas.addAll(changed);
             tx.replace(compiled.content(), areas, contributors);
-            return tx.draft().generation() + " " + compiled.digest().value() + " " + changed;
+            return tx.draft().generation() + " " + compiled.digest().value() + " " + areas;
         }
         if (command.action.equals("cancelSchedule")) {
             if (!roles.contains(Role.CONFIGURATOR)) throw new SecurityException();
@@ -196,7 +206,7 @@ public class StudioResource {
             return reference + " " + command.scheduledAt;
         }
         if (!Set.of("review", "publish", "validate", "schedule").contains(command.action)) throw new IllegalArgumentException();
-        if (!definitions.compile(draft.content()).digest().value().equals(draft.digest())) throw new SecurityException();
+        DefinitionReview.verify(catalogue, draft, tx.published());
         if (command.action.equals("review")) {
             if (command.area == null || !draft.areas().contains(command.area)) throw new SecurityException();
             tx.review(command.area, command.reason);
@@ -208,7 +218,7 @@ public class StudioResource {
         if (command.action.equals("schedule")) {
             if (command.scheduledAt == null) throw new IllegalArgumentException();
             try {
-                tx.schedule(java.time.Instant.parse(command.scheduledAt), command.reason);
+                tx.schedule(java.time.Instant.parse(command.scheduledAt), command.reason, catalogue.compilerIdentity());
             } catch (java.time.DateTimeException invalid) {
                 throw new IllegalArgumentException("/scheduledAt: invalid");
             }
@@ -216,16 +226,5 @@ public class StudioResource {
         }
         if (command.action.equals("publish")) tx.publish(command.reason);
         return reference;
-    }
-
-    private static Set<String> impact(JsonNode old, JsonNode next) {
-        var result = new HashSet<String>();
-        if (!old.path("layout").equals(next.path("layout"))
-                || !old.path("policy").path("screens").equals(next.path("policy").path("screens"))) result.add("LAYOUT");
-        if (!old.path("connection").equals(next.path("connection"))
-                || !old.path("datasets").equals(next.path("datasets"))) result.add("CONNECTION");
-        if (!old.path("policy").path("roles").equals(next.path("policy").path("roles"))
-                || !old.path("policy").path("users").equals(next.path("policy").path("users"))) result.add("SECURITY");
-        return result;
     }
 }
