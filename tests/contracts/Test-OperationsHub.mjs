@@ -10,7 +10,7 @@ test('release contracts match the reviewed first slice and its published API', (
   const contracts = load('../../scripts/release/contracts.json');
   const api = load('../../server/host/src/main/openapi/openapi.json');
   assert.deepEqual(contracts, {
-    api: '1.8.0', catalogue: app.version, metadataSchema: '1.1.0', compiler: '1.1.0',
+    api: '1.9.0', catalogue: app.version, metadataSchema: '1.1.0', compiler: '1.1.0',
     policy: '1.0.0', provider: '1.0.0', components: '1.0.0', telemetry: '1.0.0'
   });
   assert.equal(contracts.api, api.info.version);
@@ -21,6 +21,9 @@ test('release contracts match the reviewed first slice and its published API', (
   assert.equal(api.paths['/api/v1/hub/{dataset}/rows'].get.operationId, 'hubRows');
   assert.equal(api.paths['/api/v1/hub/{dataset}/changes'].post.operationId, 'hubChanges');
   assert.ok(api.paths['/api/v1/hub/{dataset}/rows'].get.parameters.some(p => p.name === 'product'));
+  assert.ok(api.paths['/api/v1/hub/{dataset}/rows'].get.parameters.some(p => p.name === 'lookup'));
+  for (const field of ['grantId', 'proposalReason']) assert.ok(api.components.schemas.Grant.properties[field]);
+  assert.ok(api.components.schemas.Command.properties.grantId);
   assert.equal(api.components.schemas.Batch.properties.product.type, 'string');
   assert.equal(api.paths['/api/v1/studio'].get.operationId, 'studioState');
   assert.equal(api.paths['/api/v1/studio'].post.operationId, 'studioCommand');
