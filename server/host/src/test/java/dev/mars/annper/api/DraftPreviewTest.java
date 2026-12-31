@@ -13,6 +13,18 @@ class DraftPreviewTest {
     private final ApplicationCatalogue catalogue = new OperationsHub().catalogue();
 
     @Test
+    void readerPreviewSuppressesWriteOptionsEvenWhenTheDraftGrantsThem() {
+        var source = HubSchema.template(catalogue);
+        ((tools.jackson.databind.node.ArrayNode)source.at("/policy/roles/1/grants/0/options")).add("Save");
+        var compiled = PolicyDraft.compileBundle(catalogue, source.toString());
+        var draft = new StudioStore.Draft("1",compiled.digest().value(),compiled.content(),Set.of(),Set.of(),List.of());
+        var query = new StudioResource.PreviewRequest("1","1",draft.digest(),"orders","reader");
+        var result = DraftPreview.render(catalogue,draft,query);
+        assertTrue(result.options().contains("Refresh"));
+        assertFalse(result.options().contains("Save"));
+    }
+
+    @Test
     void inactiveRoleCannotBorrowAnExistingUsersAssignments() {
         var source = HubSchema.template(catalogue);
         ((ObjectNode)source.at("/policy/roles/1")).put("active",false);
