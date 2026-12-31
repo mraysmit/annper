@@ -20,6 +20,10 @@ public interface Settings {
     @io.smallrye.config.WithDefault("false")
     boolean inventory();
 
+    /** Separate development catalogue including inventory, regional views and customer products. */
+    @io.smallrye.config.WithDefault("false")
+    boolean extended();
+
     Optional<Session> session();
 
     Studio studio();
