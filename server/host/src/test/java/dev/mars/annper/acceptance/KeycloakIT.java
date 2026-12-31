@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
 import dev.mars.annper.api.PublicationChecks;
 import java.net.InetAddress;
@@ -68,6 +69,7 @@ class KeycloakIT {
             settings.put("ANNPER_SESSION_ORIGIN", origin);
             settings.put("ANNPER_SESSION_IDLE", "PT5M");
             settings.put("ANNPER_SESSION_ABSOLUTE", "PT30M");
+            settings.put("ANNPER_ADMINISTRATORS", subject + ",other");
             settings.put("QUARKUS_HTTP_SSL_PORT", Integer.toString(https));
             settings.put("QUARKUS_HTTP_SSL_CERTIFICATE_KEY_STORE_FILE", key.toString());
             settings.put("QUARKUS_HTTP_SSL_CERTIFICATE_KEY_STORE_PASSWORD", tlsPassword);
@@ -92,6 +94,10 @@ class KeycloakIT {
                     assertTrue(cookie.secure && cookie.httpOnly);
                     assertFalse(page.evaluate("document.cookie").toString().contains("q_session"));
                     assertEquals(subject, page.evaluate("async () => (await (await fetch('/api/v1/session')).json()).subject"));
+                    checkActivity(page, db, origin + "/api/v1/session");
+                    var studio = page.navigate(origin + "/studio/");
+                    assertEquals("max-age=31536000", studio.headers().get("strict-transport-security"));
+                    checkActivity(page, db, origin + "/api/v1/studio");
                     assertEquals(403, page.evaluate("""
                             async () => (await fetch('/auth/logout', {
                               method:'POST', headers:{'X-Annper-CSRF':'logout'}})).status
@@ -106,6 +112,23 @@ class KeycloakIT {
                 }
             }
         }
+    }
+
+    private static void checkActivity(Page page, PlatformDatabase db, String endpoint) throws Exception {
+        page.locator(".workbench h2").first().waitFor();
+        String deadline = "select expires_at from web_session";
+        db.query("update web_session set expires_at = now() + interval '2 minutes'");
+        String before = db.query(deadline);
+        Runnable focus = () -> page.evaluate("window.dispatchEvent(new Event('focus'))");
+        page.evaluate("window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Tab'}))");
+        assertEquals(200, page.waitForResponse(endpoint, focus).status());
+        assertEquals(before, db.query(deadline));
+        page.keyboard().press("Tab");
+        assertEquals(200, page.waitForResponse(endpoint, focus).status());
+        assertEquals("t", db.query("select expires_at > now() + interval '4 minutes' from web_session"));
+        String renewed = db.query(deadline);
+        assertEquals(200, page.waitForResponse(endpoint, focus).status());
+        assertEquals(renewed, db.query(deadline));
     }
 
     private static String logoutBundle() throws Exception {
