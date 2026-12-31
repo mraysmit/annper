@@ -23,15 +23,24 @@ public final class PostgresProvider implements BusinessProvider {
     private final PostgresTable table;
 
     public PostgresProvider(DataSource source, ApplicationId application, String scope, PostgresTable table) {
+        this(source, application, scope, Optional.of(table));
+    }
+
+    static PostgresProvider receipts(DataSource source, ApplicationId application, String scope) {
+        return new PostgresProvider(source, application, scope, Optional.empty());
+    }
+
+    private PostgresProvider(DataSource source, ApplicationId application, String scope, Optional<PostgresTable> table) {
         this.source = Objects.requireNonNull(source);
         this.application = Objects.requireNonNull(application);
         if (scope.isBlank()) throw new IllegalArgumentException("Missing operation scope");
         this.scope = scope;
-        this.table = Objects.requireNonNull(table);
+        this.table = table.orElse(null);
     }
 
     @Override
     public Optional<Row> read(String partition, long id) {
+        if (table == null) throw new SecurityException("Receipt access only");
         if (partition.isBlank()) throw new IllegalArgumentException("Missing row scope");
         try (var connection = source.getConnection()) {
             return table.read(connection, partition, id);
@@ -42,6 +51,7 @@ public final class PostgresProvider implements BusinessProvider {
 
     @Override
     public Result apply(Reservation.Accepted reservation, ChangeSet changes) {
+        if (table == null) throw new SecurityException("Receipt access only");
         var operation = reservation.operation();
         var submission = operation.submission();
         if (operation.outcome() != Outcome.IN_PROGRESS || !matches(operation) || !table.accepts(changes)
