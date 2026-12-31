@@ -152,7 +152,12 @@ final class ShellChecks {
 
     static void scan(Page page) {
         if (!Boolean.TRUE.equals(page.evaluate("() => !!window.axe"))) {
-            page.addScriptTag(new Page.AddScriptTagOptions().setPath(AXE));
+            // Run the test library through Playwright. The page's CSP forbids inline script elements.
+            try {
+                page.evaluate("() => {\n" + Files.readString(AXE) + "\n}");
+            } catch (IOException failure) {
+                throw new java.io.UncheckedIOException(failure);
+            }
         }
         // Wait until controls have finished transitioning from disabled to enabled colours.
         page.waitForFunction("() => document.getAnimations().every(a => !(a instanceof CSSTransition))");
