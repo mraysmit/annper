@@ -5,9 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.mars.annper.definition.OperationsHub;
 import dev.mars.annper.adapter.store.postgres.PostgresReleases;
 import dev.mars.annper.changes.ChangeSet;
-import dev.mars.annper.host.OperationsHub;
 import dev.mars.annper.values.ApplicationId;
 import dev.mars.annper.values.CorrelationId;
 import dev.mars.annper.values.Digest;
