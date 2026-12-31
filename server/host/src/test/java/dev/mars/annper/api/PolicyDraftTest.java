@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.mars.annper.definition.PolicyDraft;
 import dev.mars.annper.access.ApplicationPolicy;
 import dev.mars.annper.values.ApplicationId;
 import dev.mars.annper.values.SubjectId;
