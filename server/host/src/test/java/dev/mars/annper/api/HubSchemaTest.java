@@ -7,6 +7,20 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.ObjectNode;
 
 class HubSchemaTest {
+    @Test
+    void linkChangesRequireTheMatchingGrantAndCanonicalPair() {
+        assertEquals(new HubSchema.Link("C41", 1), HubSchema.link("A41.1"));
+        for (var invalid : java.util.List.of("A41","A41.0","A041.1","A41.1.2","C41.1","A41.9223372036854775808")) {
+            assertThrows(IllegalArgumentException.class, () -> HubSchema.link(invalid));
+        }
+        for (boolean value : new boolean[]{true,false}) {
+            var options = java.util.Set.of("Save", value ? "Add" : "Remove");
+            HubSchema.checkLinkOption(options, Map.of("linked",value));
+            assertThrows(SecurityException.class, () -> HubSchema.checkLinkOption(options,Map.of("linked",!value)));
+            assertThrows(IllegalArgumentException.class, () -> HubSchema.checkLinkOption(options,Map.of("linked","true")));
+        }
+    }
+
     private void reject(java.util.function.Consumer<ObjectNode> edit) {
         var layout = (ObjectNode) HubSchema.template(new OperationsHub().catalogue()).path("layout");
         edit.accept(layout);
