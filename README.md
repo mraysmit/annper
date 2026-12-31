@@ -185,8 +185,17 @@ and the following settings on every host.
 | `ANNPER_SESSION_ORIGIN` | Exact public HTTPS origin without a trailing slash. Only accept that host at the trusted ingress. |
 | `ANNPER_SESSION_IDLE`, `ANNPER_SESSION_ABSOLUTE` | Positive ISO 8601 durations within the security owner's limits. The idle lifetime cannot exceed the absolute lifetime. No deployment defaults are assumed. |
 | `ANNPER_ADMINISTRATORS` | Comma-separated OIDC subject IDs of at least two independent bootstrap administrators. Without this setting Studio administration is unavailable. |
-| `ANNPER_BUSINESS_URL` | Separate PostgreSQL JDBC URL without credentials or query parameters. The platform database is not a business target. |
-| `ANNPER_BUSINESS_EDITOR`, `ANNPER_BUSINESS_EU`, `ANNPER_BUSINESS_UK` | Passwords from the deployment secret store for the approved `eu_editor`, `eu_reader` and `uk_reader` database roles. |
+| `ANNPER_BUSINESS_URL` | Separate PostgreSQL JDBC URL for both processes. Keep credentials outside the URL. |
+| `ANNPER_BUSINESS_EDITOR`, `ANNPER_BUSINESS_EU`, `ANNPER_BUSINESS_UK` | Host only. Supply passwords for `eu_editor`, `eu_reader` and `uk_reader` from the secret store. |
+| `ANNPER_BUSINESS_RECEIPT` | Worker only. Supply the password for `ops_worker`, which can read receipt evidence. |
+
+For remote PostgreSQL connections use a verified server name and
+`?sslmode=verify-full` on both the platform and business URLs. Append
+`&sslrootcert=/path/to/ca.crt` for a private CA. Only explicit loopback
+addresses and `localhost` may omit TLS for development. Provision the
+[restricted roles](server/adapters/src/test/resources/provider/operations_hub.sql)
+on disposable databases before starting either process. Both check effective
+grants at startup and reject credentials belonging to the other process.
 
 Navigate to `GET /auth/login` to start the [Quarkus authorization code flow](https://quarkus.io/guides/security-oidc-code-flow-authentication/).
 The host requires PKCE and a nonce. A successful sign-in redirects to
@@ -194,6 +203,20 @@ The host requires PKCE and a nonce. A successful sign-in redirects to
 session cookie. PostgreSQL stores the handle digest and encrypted ID token.
 The host checks both deadlines on each protected request. Provider token
 expiry can end the session earlier. Expired rows are removed at sign-in.
+Polling, focus changes and notifications from another tab leave the idle
+deadline unchanged. A foreground key, pointer or wheel action marks the
+next same-origin request within 30 seconds as user activity. Only a valid
+session bound to its owner can renew, up to its absolute deadline.
+
+The host limits request bodies to 4 MiB. Scalar validation retains its
+16 KiB limit. Each host allows 120 requests per second per socket peer,
+a burst of 256 and 64 simultaneous requests. Configure these with
+`annper.requests.per-second`, `annper.requests.burst` and
+`annper.requests.concurrency`. A rejected request receives HTTP 429 and
+`Retry-After`. Clients sharing a reverse proxy share its budget. Check
+capacity and per-client limits at ingress before deployment. Check the
+final HTTPS responses for HSTS, the same-origin script policy and framing
+protection. Ant Design requires inline styles.
 
 Send a same-origin `POST /auth/logout` with the session cookie, matching
 `Origin`, a same-origin `Referer` and `X-Annper-CSRF: logout`. This ends the local session across
@@ -216,15 +239,22 @@ The [publication checks](server/host/src/test/java/dev/mars/annper/api/Publicati
 compile and publish the test definition before login. Business authorization
 uses the verified token's `region` claim and the active roles in the current
 publication. A missing or unsupported region prevents a business request.
-The browser cannot supply or change this scope. The [Operations Hub guide](docs/reviews/2026-12-27-operations.md)
+The browser cannot supply or change this scope. The server checks the
+catalogue's read roles and the user's effective screen options for every
+query. A Sales-only member receives no selectors. Orders and Customer
+products can use customer IDs, names and active flags without receiving
+customer records. Workspace loads selectors when the tab opens.
+The [Operations Hub guide](docs/reviews/2026-12-27-operations.md)
 describes grants, publication, business requests and the executable browser journey.
 
 ### Background work and coverage
 
-For Operations Hub, supply the same business database settings and bootstrap
-administrator IDs to the worker and host. The worker needs the business
-connection to check receipts and validate provider permissions. It needs no
-browser, TLS or OIDC client credentials. Without business settings it records
+For Operations Hub, supply the same business database URL, catalogue flags
+and bootstrap administrator IDs to the worker and host. Give the worker
+only the receipt credential for business access. It checks evidence and
+recompiles scheduled publications against the current catalogue, permissions
+and independent reviews. It needs no browser or OIDC client credentials.
+Without business settings it records
 its heartbeat only. Use the [worker and coverage review](docs/reviews/2026-12-28-worker.md)
 for scheduling, retry limits, evidence and outstanding checks.
 
@@ -377,6 +407,10 @@ an audited support search for saved operations. API 1.7.0 adds an isolated
 draft preview and the worker's delivery status to support diagnostics.
 The 1.8.0 development candidate adds a product selector to inventory
 reads and batches for the [optional stock catalogue](#inventory-by-product).
+The 1.9.0 development candidate adds `lookup=true` to row requests and
+exposes the proposal reason and `grantId` to administrators. Approve,
+reject and revoke must echo the current grant ID. A missing or superseded
+ID returns HTTP 409. Deploy the matching host, worker and UI together.
 Release approval for the candidate versions under ADR-023 remains open.
 The validation endpoint checks wire types without
 reading or saving business data.
