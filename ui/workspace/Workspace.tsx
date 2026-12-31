@@ -9,6 +9,9 @@ import { moveTab } from '../components/interaction'
 import { Dialog, EmptyState } from '../components/Controls'
 import { Records } from './Records'
 import { Inventory } from './Inventory'
+import { Hierarchy } from './Hierarchy'
+import { Associations } from './Associations'
+import { Sales } from './Sales'
 import { Inbox } from './Inbox'
 
 type Application = Session['applications'][number]
@@ -84,7 +87,7 @@ function History({ locale = 'en-GB' }: { locale?: string }) {
             <p role="alert">Wait for confirmation before saving again. Give support the operation reference if the status stays unresolved.</p>}
           <div className="scroll"><table><thead><tr><th>Operation</th><th>Status</th><th>Refresh</th><th>Started (UTC)</th></tr></thead>
             <tbody>{history.map(item => <tr key={item.operation}>
-              <td>{item.dataset === 'inventory' ? 'Inventory' : item.dataset === 'orders' ? 'Orders' : 'Customers'}<div className="reference">{item.operation}</div></td>
+              <td>{({ inventory: 'Inventory', orders: 'Orders', customers: 'Customers', associations: 'Customer products' })[item.dataset]}<div className="reference">{item.operation}</div></td>
               <td>{outcomes[item.outcome]}</td>
               <td>{({ PENDING: 'Pending', DELIVERED: 'Delivered', ATTENTION: 'Contact support', NONE: '—' })[item.delivery ?? 'NONE']}</td>
               <td>{new Date(item.acceptedAt).toLocaleString(locale, { timeZone: 'UTC' })}</td>
@@ -137,7 +140,8 @@ function Hub({ app, locale }: { app: Application; locale: string }) {
       {!detached && <div className="tabs" onKeyDown={moveTab}>{screens.map(item => <button key={item.id} className="tab"
         aria-pressed={item.id === screen.id} onClick={() => switchScreen(item.id)}>{item.title}</button>)}</div>}
       {screens.map(item => {
-        const View = item.type === 'masterDetail' ? Inventory : Records
+        const View = item.type === 'masterDetail' ? Inventory : item.type === 'treeDetail' ? Hierarchy :
+          item.type === 'junction' ? Associations : item.type === 'chart' ? Sales : Records
         return <div key={item.id} hidden={screen.id !== item.id}>
         <View screen={item} layout={loaded.layout} lookups={loaded.lookups} locale={locale}
           reattach={detached ? () => switchScreen(item.id) : undefined}
