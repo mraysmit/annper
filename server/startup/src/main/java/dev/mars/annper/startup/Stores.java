@@ -53,7 +53,7 @@ class Stores {
                         sources.put(name, source);
                     });
         });
-        return new PostgresHub(sources, settings.inventory());
+        return new PostgresHub(sources, settings.inventory(), settings.extended());
     }
     @Produces
     @Singleton
