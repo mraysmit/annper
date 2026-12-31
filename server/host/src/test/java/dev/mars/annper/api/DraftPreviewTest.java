@@ -1,8 +1,11 @@
 package dev.mars.annper.api;
 
 import static org.junit.jupiter.api.Assertions.*;
+import dev.mars.annper.definition.ApplicationCatalogue;
+import dev.mars.annper.definition.HubSchema;
+import dev.mars.annper.definition.OperationsHub;
+import dev.mars.annper.definition.PolicyDraft;
 import dev.mars.annper.authoring.StudioStore;
-import dev.mars.annper.host.OperationsHub;
 import java.util.ConcurrentModificationException;
 import java.util.List;
 import java.util.Set;
