@@ -39,6 +39,7 @@ class BrowserSignInIT {
             settings.put("ANNPER_SESSION_ORIGIN", ORIGIN);
             settings.put("ANNPER_SESSION_IDLE", "PT5M");
             settings.put("ANNPER_SESSION_ABSOLUTE", "PT30M");
+            settings.put("ANNPER_ADMINISTRATORS", "east,other");
             try (var first = new Program("host", directory, settings);
                     var second = new Program("host", directory, settings)) {
                 String a = first.awaitAddress();
@@ -69,7 +70,8 @@ class BrowserSignInIT {
                 assertEquals(303, accepted.statusCode());
                 assertEquals("/workspace/", URI.create(accepted.headers().firstValue("location").orElseThrow()).getPath());
                 checkPublishedAccess(db, client, a, b, session);
-                checkChangeHeaders(client, b, session);
+                checkChangeHeaders(db, client, b, session);
+                checkIdleDeadline(db, client, a, b, session);
                 assertEquals(403, logout(client, b, session, "https://foreign.example.test", ORIGIN + "/", true));
                 assertEquals(403, logout(client, b, session, ORIGIN, null, true));
                 assertEquals(403, logout(client, b, session, ORIGIN, ORIGIN + ".foreign.example.test/", true));
@@ -98,14 +100,47 @@ class BrowserSignInIT {
         }
     }
 
-    private static void checkChangeHeaders(HttpClient client, String host, String session) throws Exception {
+    private static void checkIdleDeadline(PlatformDatabase db, HttpClient client, String a, String b, String session)
+            throws Exception {
+        // Shorten the deadline directly so a renewal is observable without relying on request timing.
+        String deadline = "select expires_at from web_session";
+        db.query("update web_session set expires_at = now() + interval '2 minutes'");
+        String before = db.query(deadline);
+        String version = db.query("select digest from definition_version where application='ops' and version=1");
+        readSession(client, a, session, 200);
+        assertEquals(200, send(client, b + "/api/v1/studio", session).statusCode());
+        // This older published fixture has no layout, so its inbox is unavailable.
+        assertEquals(403, send(client, b + "/api/v1/messages?definitionVersion=" + version, session).statusCode());
+        assertEquals(before, db.query(deadline));
+
+        var activity = HttpRequest.newBuilder(URI.create(b + "/api/v1/session")).timeout(Duration.ofSeconds(12))
+                .header("Cookie", session).header("X-Annper-Activity", "input");
+        var valid = activity.copy().header("Referer", ORIGIN + "/");
+        for (var request : new HttpRequest.Builder[] {
+                activity, activity.copy().header("Referer", ORIGIN + ".foreign.example.test/"),
+                valid.copy().header("Origin", "https://foreign.example.test"),
+                valid.copy().header("Referer", ORIGIN + "/"),
+                valid.copy().header("X-Annper-Activity", "input")}) {
+            assertEquals(200, client.send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode());
+        }
+        assertEquals(before, db.query(deadline));
+        assertEquals(200, client.send(valid.build(), HttpResponse.BodyHandlers.discarding()).statusCode());
+        assertEquals("t", db.query("select expires_at > now() + interval '4 minutes' from web_session"));
+        String renewed = db.query(deadline);
+        readSession(client, a, session, 200);
+        assertEquals(renewed, db.query(deadline));
+    }
+
+    private static void checkChangeHeaders(PlatformDatabase db, HttpClient client, String host, String session) throws Exception {
         // The control request passes the guard and fails command validation before writing.
         var post = HttpRequest.newBuilder(URI.create(host + "/api/v1/studio"))
                 .timeout(Duration.ofSeconds(12)).header("Cookie", session)
+                .header("X-Annper-Activity", "input")
                 .header("Content-Type", "application/json").header("X-Annper-CSRF", "change")
                 .POST(HttpRequest.BodyPublishers.ofString("{}"));
         var valid = post.copy().header("Origin", ORIGIN).header("Referer", ORIGIN + "/");
         assertEquals(422, client.send(valid.build(), HttpResponse.BodyHandlers.discarding()).statusCode());
+        String before = db.query("select expires_at from web_session");
         for (var request : new HttpRequest.Builder[] {
                 post.copy().header("Referer", ORIGIN + "/"),
                 post.copy().header("Origin", ORIGIN),
@@ -118,6 +153,7 @@ class BrowserSignInIT {
             assertEquals(403, response.statusCode());
             assertEquals("access-denied", JSON.readTree(response.body()).path("code").asString());
         }
+        assertEquals(before, db.query("select expires_at from web_session"));
     }
 
     private static void checkPublishedAccess(PlatformDatabase db, HttpClient client, String a, String b, String cookie)
