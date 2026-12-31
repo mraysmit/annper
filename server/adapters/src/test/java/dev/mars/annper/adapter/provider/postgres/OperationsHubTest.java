@@ -111,6 +111,23 @@ class OperationsHubTest {
             assertThrows(SecurityException.class, () -> standard.target("inventory"));
             assertThrows(SecurityException.class, () -> standard.read("inventory","EU",true,byProduct));
             stock.verify();
+            try (var extra = getClass().getResourceAsStream("/provider/extended.sql")) {
+                sql.execute(new String(extra.readAllBytes(), StandardCharsets.UTF_8));
+            }
+            var extended = new PostgresHub(sources, false, true);
+            extended.verify();
+            var all = new Filter(0,null,null,null,null,null,null,false);
+            assertThrows(SecurityException.class, () -> stock.read("regions","EU",false,all));
+            assertThrows(SecurityException.class, () -> stock.target("associations"));
+            assertEquals(4,extended.read("regions","EU",false,all).size());
+            assertEquals(2,extended.read("regions","UK",false,all).size());
+            assertEquals("700.50",extended.read("sales","UK",false,all).getFirst().get("actual"));
+            var customer = new Filter(0,null,null,null,null,41L,null,false);
+            assertTrue(extended.read("associations","UK",false,customer).isEmpty());
+            assertEquals("A41.1",extended.read("associations","EU",true,customer).getFirst().get("id"));
+            denied(editor,"update ops.customer_product set customer=42");
+            denied(visitor,"update ops.customer_product set linked=false");
+            denied(editor,"update ops.region_node set name='changed'");
             assertThrows(SecurityException.class, () -> stock.read("inventory","EU",true,
                     new Filter(0,null,null,null,null,null,null,false)));
             assertEquals(List.of("I71","I72"), stock.read("inventory","EU",false,byProduct).stream()
