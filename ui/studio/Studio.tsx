@@ -253,7 +253,7 @@ function Application({ state, request }: { state: State; request: Operation }) {
             onChange={e => change(() => { item.active = e.target.checked })} />Active</label>
           {item.grants.map(grant => <div key={grant.screen.id}><strong>{grant.screen.id}</strong>
             <div className="fieldList">{Object.keys(document.policy.screens.find(s => s.id === grant.screen.id)!.options)
-              .filter(option => item.id === 'editor' || !['Save','Edit','New','Delete'].includes(option))
+              .filter(option => item.id === 'editor' || !['Save','Edit','New','Delete','Add','Remove'].includes(option))
               .map(option => <label className="check" key={option}><input type="checkbox" disabled={!draft || !security}
                 checked={grant.options.includes(option)} onChange={e => change(() => {
                   grant.options = e.target.checked ? [...grant.options, option] : grant.options.filter(value => value !== option)
