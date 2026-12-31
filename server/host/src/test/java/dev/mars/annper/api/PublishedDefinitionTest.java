@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.mars.annper.host.OperationsHub;
+import dev.mars.annper.definition.ApplicationCatalogue;
+import dev.mars.annper.definition.OperationsHub;
+import dev.mars.annper.definition.PolicyDraft;
 import dev.mars.annper.release.ProviderCatalogue;
 import dev.mars.annper.values.SubjectId;
 import java.io.IOException;
