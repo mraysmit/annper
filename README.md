@@ -536,6 +536,31 @@ rolls back. Compare the current and proposed values, then choose
 **Use current stock** or **Keep proposed changes**. The latter requires
 another explicit **Save**. If a reply is lost, use **Check status**.
 
+### Regional hierarchy, Customer products and Sales performance
+
+To exercise all six screens on a fresh disposable store, install
+[extended.sql](server/adapters/src/test/resources/provider/extended.sql)
+after the Operations Hub and inventory fixtures on the business database.
+Use `ANNPER_EXTENDED=true` on both host and worker before creating the
+first draft. This selects `ops-extended.1` and includes Inventory by
+product. Publish the draft through Studio. Keep this catalogue separate
+from existing publications.
+
+- **Regional hierarchy** shows the signed-in region. Expand a branch
+  and select a node for its details. Refresh keeps the selection and
+  collapsed branches when their nodes still exist.
+- **Customer products** shows products for one active customer. Check
+  or clear **Assigned**, then choose **Save**. The editor must have
+  Save and the applicable Add or Remove permission for each change.
+  A stale version rolls back every link in that save. Discard the draft
+  to reload the current assignments before trying again.
+- **Sales performance** shows monthly actual and target amounts.
+  The Period selector limits the view to the last three or six months
+  or the year to date.
+
+The stock-only and default catalogues remain available without the
+extended fixture. No new Flyway migration is required.
+
 ## Current status
 
 - Functional specification: Controlled working baseline 0.27; framework and
