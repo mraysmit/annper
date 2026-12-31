@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Button } from 'antd'
 import { AppstoreOutlined, LogoutOutlined, ReloadOutlined } from '@ant-design/icons'
-import { getSession, type Session } from '../client'
-import { getLayout, recentOperations, RequestError, rows, type Layout, type Row, type SaveStatus } from '../client/hub'
+import { getSession, watchActivity, type Session } from '../client'
+import { getLayout, lookupRows, recentOperations, RequestError, type Layout, type Row, type SaveStatus } from '../client/hub'
 import { signOut } from '../client/signOut'
 import { notifyWindows, watchWindows } from '../client/windows'
 import { moveTab } from '../components/interaction'
 import { Dialog, EmptyState } from '../components/Controls'
-import { Records } from './Records'
+import { Records, type RecordsProps } from './Records'
 import { Inventory } from './Inventory'
 import { Hierarchy } from './Hierarchy'
 import { Associations } from './Associations'
@@ -15,9 +15,13 @@ import { Sales } from './Sales'
 import { Inbox } from './Inbox'
 
 type Application = Session['applications'][number]
-type Loaded = { layout: Layout; lookups: Record<string, Row[]> }
+const lookupSources: Record<string, string[]> = {
+  orders: ['customers', 'products'], customers: ['employees'],
+  inventory: ['products'], associations: ['customers', 'products'],
+}
 
 export function Workspace() {
+  useEffect(watchActivity, [])
   const [session, setSession] = useState<Session>()
   const [notice, setNotice] = useState('')
   const [denied, setDenied] = useState(false)
@@ -97,8 +101,33 @@ function History({ locale = 'en-GB' }: { locale?: string }) {
   </>
 }
 
+function Tab(props: Omit<RecordsProps, 'lookups'>) {
+  const { screen, version, refreshId, active } = props
+  const [lookups, setLookups] = useState<Record<string, Row[]>>()
+  const [error, setError] = useState('')
+  const [attempt, retry] = useState(0)
+  useEffect(() => {
+    if (!active) return
+    let alive = true
+    const sources = lookupSources[screen.id] ?? []
+    Promise.all(sources.map(async name => [name, await lookupRows(name, version)] as const))
+      .then(entries => {
+        if (alive) { setLookups(Object.fromEntries(entries)); setError('') }
+      }).catch(reason => {
+        if (alive) setError(reason instanceof RequestError ? reason.message : 'Unable to load choices.')
+      })
+    return () => { alive = false }
+  }, [active, screen.id, version, refreshId, attempt])
+  const View = screen.type === 'masterDetail' ? Inventory : screen.type === 'treeDetail' ? Hierarchy :
+    screen.type === 'junction' ? Associations : screen.type === 'chart' ? Sales : Records
+  return <div hidden={!active}>
+    {error && <div role="alert">{error} <Button icon={<ReloadOutlined aria-hidden />} onClick={() => retry(attempt + 1)}>Retry</Button></div>}
+    {lookups && <View {...props} lookups={lookups} />}
+  </div>
+}
+
 function Hub({ app, locale }: { app: Application; locale: string }) {
-  const [loaded, setLoaded] = useState<Loaded>()
+  const [loaded, setLoaded] = useState<Layout>()
   const [error, setError] = useState('')
   const [revision, refresh] = useState(0)
   const [selected, select] = useState(new URLSearchParams(location.search).get('screen') ?? 'orders')
@@ -107,9 +136,9 @@ function Hub({ app, locale }: { app: Application; locale: string }) {
   useEffect(() => {
     let alive = true
     const version = app.definitionVersion
-    Promise.all([getLayout(version), rows('customers', version), rows('products', version), rows('employees', version)])
-      .then(([layout, customers, products, employees]) => {
-        if (alive) { setLoaded({ layout, lookups: { customers, products, employees } }); setError('') }
+    getLayout(version)
+      .then(layout => {
+        if (alive) { setLoaded(layout); setError('') }
       }).catch(reason => {
         if (!alive) return
         setLoaded(undefined)
@@ -117,7 +146,7 @@ function Hub({ app, locale }: { app: Application; locale: string }) {
       })
     return () => { alive = false }
   }, [app.definitionVersion, revision])
-  const screens = loaded?.layout.screens.filter(item => app.screens.some(s => s.id === item.id)) ?? []
+  const screens = loaded?.screens.filter(item => app.screens.some(s => s.id === item.id)) ?? []
   const screen = screens.find(item => item.id === selected) ?? screens[0]
   const detached = standalone && app.screens.some(s => s.id === selected && s.options.includes('Detach'))
   function switchScreen(id: string) {
@@ -134,21 +163,16 @@ function Hub({ app, locale }: { app: Application; locale: string }) {
       <History locale={locale} />
       <Button icon={<LogoutOutlined />} onClick={() => void signOut(true).catch(() => setError('Sign out failed'))}>Sign out</Button>
     </div>
-    {error && <div role="alert">{error} <Button icon={<ReloadOutlined />} onClick={() => refresh(revision + 1)}>Retry</Button></div>}
+    {error && <div role="alert">{error} <Button icon={<ReloadOutlined aria-hidden />} onClick={() => refresh(revision + 1)}>Retry</Button></div>}
     {!loaded && !error && <p aria-live="polite">Loading Operations Hub…</p>}
     {loaded && screen && <section className="card">
       {!detached && <div className="tabs" onKeyDown={moveTab}>{screens.map(item => <button key={item.id} className="tab"
         aria-pressed={item.id === screen.id} onClick={() => switchScreen(item.id)}>{item.title}</button>)}</div>}
-      {screens.map(item => {
-        const View = item.type === 'masterDetail' ? Inventory : item.type === 'treeDetail' ? Hierarchy :
-          item.type === 'junction' ? Associations : item.type === 'chart' ? Sales : Records
-        return <div key={item.id} hidden={screen.id !== item.id}>
-        <View screen={item} layout={loaded.layout} lookups={loaded.lookups} locale={locale}
+      {screens.map(item => <Tab key={item.id} screen={item} layout={loaded} locale={locale}
           reattach={detached ? () => switchScreen(item.id) : undefined}
           active={screen.id === item.id} refreshId={revision} version={app.definitionVersion}
           options={app.screens.find(s => s.id === item.id)?.options ?? []}
-          changed={saved => { refresh(n => n + 1); if (saved) notifyWindows('records') }} />
-      </div>})}
+          changed={saved => { refresh(n => n + 1); if (saved) notifyWindows('records') }} />)}
     </section>}
   </div>
 }
