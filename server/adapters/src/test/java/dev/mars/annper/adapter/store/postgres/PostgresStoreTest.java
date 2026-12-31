@@ -1,10 +1,12 @@
 package dev.mars.annper.adapter.store.postgres;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import dev.mars.annper.adapter.store.conformance.Engine;
 import dev.mars.annper.adapter.store.conformance.StoreConformance;
+import dev.mars.annper.authoring.StudioStore;
 import dev.mars.annper.changes.Reservation;
 import dev.mars.annper.changes.Submission;
 import dev.mars.annper.preferences.WorkspaceStore.Scope;
@@ -112,8 +114,57 @@ class PostgresStoreTest extends StoreConformance {
     }
 
     @Test
-    void scheduledReleaseRechecksGrantsAndDropsApprovalsOnProviderFailure() throws Exception {
-        var app = new ApplicationId("schedule");
+    void grantDecisionsRequireTheCurrentAuditedProposalAndStatus() {
+        var app = new ApplicationId("ops");
+        var studio = new PostgresStudio(engine.source(), java.util.Set.of("first", "second"));
+        var proposer = new RequestContext(new SubjectId("first"), CorrelationId.create());
+        var approver = new RequestContext(new SubjectId("second"), CorrelationId.create());
+        var role = StudioStore.Role.SUPPORT;
+        var original = studio.run(app, proposer, tx -> {
+            tx.grant("propose", "operator", role, null, "Incident response");
+            return tx.grants().getFirst();
+        });
+        assertEquals("Incident response", original.proposalReason());
+        var replacement = studio.run(app, proposer, tx -> {
+            tx.grant("revoke", "operator", role, original.grantId(), "Withdrawn");
+            tx.grant("propose", "operator", role, null, "Incident response");
+            return tx.grants().getFirst();
+        });
+        assertNotEquals(original.grantId(), replacement.grantId());
+        for (String action : List.of("approveGrant", "rejectGrant", "revoke")) {
+            assertThrows(ConcurrentModificationException.class, () -> studio.run(app, approver, tx -> {
+                tx.grant(action, "operator", role, original.grantId(), "Stale");
+                return null;
+            }));
+        }
+        assertThrows(ConcurrentModificationException.class, () -> studio.run(app, approver, tx -> {
+            tx.grant("approveGrant", "operator", role, null, "Missing reference");
+            return null;
+        }));
+        assertThrows(SecurityException.class, () -> studio.run(app, proposer, tx -> {
+            tx.grant("approveGrant", "operator", role, replacement.grantId(), "Self approval");
+            return null;
+        }));
+        var approved = studio.run(app, approver, tx -> {
+            tx.grant("approveGrant", "operator", role, replacement.grantId(), "Checked");
+            return tx.grants().getFirst();
+        });
+        assertEquals("second", approved.approver());
+        assertNotEquals(replacement.grantId(), approved.grantId());
+        assertThrows(ConcurrentModificationException.class, () -> studio.run(app, proposer, tx -> {
+            tx.grant("revoke", "operator", role, replacement.grantId(), "Stale pending status");
+            return null;
+        }));
+        studio.run(app, proposer, tx -> {
+            tx.grant("revoke", "operator", role, approved.grantId(), "Finished");
+            assertEquals(List.of(), tx.grants());
+            return null;
+        });
+    }
+
+    @Test
+    void scheduledReleaseKeepsLiveVersionWhenAuthorityCompilerMetadataOrProviderChanges() throws Exception {
+        var app = publish("schedule");
         var studio = new PostgresStudio(engine.source(), java.util.Set.of("first","second"));
         var reviewer = new RequestContext(new SubjectId("reviewer"),CorrelationId.create());
         try (var db = engine.source().getConnection()) {
@@ -125,21 +176,31 @@ class PostgresStoreTest extends StoreConformance {
                 tx.replace("candidate",java.util.Set.of("LAYOUT"),java.util.Set.of("author"));
                 return null;
             });
-            for (int attempt=0; attempt<2; attempt++) {
+            String compiler = "ops-extended.1/1.1.0";
+            for (int attempt=0; attempt<5; attempt++) {
                 studio.run(app,reviewer,tx -> { tx.review("LAYOUT","Checked"); return null; });
-                studio.run(app,author,tx -> { tx.schedule(java.time.Instant.now().plusSeconds(60),"Publish"); return null; });
+                studio.run(app,author,tx -> { tx.schedule(java.time.Instant.now().plusSeconds(60),"Publish",compiler); return null; });
                 execute(db,"update studio_schedule set due_at=now() where application='schedule'");
                 if (attempt==0) execute(db,"delete from studio_grant where subject='author'");
                 int round = attempt;
-                studio.publishDue(app, () -> {
-                    assertEquals(1,round,"Revoked publisher must be rejected before the provider check");
+                String worker = switch (round) {
+                    case 2 -> "ops-inventory.1/1.1.0";
+                    case 3 -> "ops-extended.1/2.0.0";
+                    default -> compiler;
+                };
+                studio.publishDue(app, worker, (draft, published) -> {
+                    assertEquals("candidate", draft.content());
+                    assertEquals("content", published);
+                    if (round == 4) throw new IllegalArgumentException("Invalid metadata");
+                    assertEquals(1,round,"Invalid publisher or compiler must be rejected before the provider check");
                     throw new IllegalStateException("Provider changed");
                 });
                 if (attempt==0) execute(db,"insert into studio_grant values('author','CONFIGURATOR','first','second')");
                 studio.run(app,author,tx -> {
                     assertEquals(null,tx.scheduledAt());
                     assertEquals(0,tx.draft().reviews().size());
-                    assertEquals(0,tx.versions().size());
+                    assertEquals(1,tx.versions().size());
+                    assertEquals("content",tx.published());
                     assertEquals("scheduleCancelled",tx.history().getFirst().action());
                     return null;
                 });
