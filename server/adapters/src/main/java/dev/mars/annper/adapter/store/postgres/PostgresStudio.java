@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import javax.sql.DataSource;
 
@@ -72,10 +73,8 @@ public final class PostgresStudio implements StudioStore {
         return result;
     }
 
-    private static final String COMPILER = "ops-b3.1/1.1.0";
-
     @Override
-    public void publishDue(ApplicationId application, Runnable verifyProvider) {
+    public void publishDue(ApplicationId application, String compiler, BiConsumer<Draft, String> verify) {
         if (bootstrap.size() < 2) return;
         db.transaction(sql -> {
             if (sql.first("select 1 from studio_schedule where application=? and due_at<=now()",
@@ -92,16 +91,19 @@ public final class PostgresStudio implements StudioStore {
                 var draft = tx.draft();
                 if (draft == null || !draft.generation().equals(scheduled.generation())
                         || !scheduled.digest().equals(draft.digest()) || !Digest.of(draft.content()).value().equals(draft.digest())
-                        || scheduled.base() != tx.revision() || !COMPILER.equals(scheduled.compiler())) {
+                        || scheduled.base() != tx.revision() || !scheduled.compiler().equals(compiler)) {
                     throw new ConcurrentModificationException();
                 }
                 tx.requireReady(draft);
-                verifyProvider.run();
-            } catch (SecurityException | ConcurrentModificationException | IllegalStateException
+                verify.accept(draft, tx.published());
+            } catch (SecurityException | ConcurrentModificationException | IllegalStateException | IllegalArgumentException
                     | dev.mars.annper.values.StoreUnavailable invalid) {
                 tx.cancel();
                 sql.update("delete from studio_review where application=?",application.value());
-                tx.audit("scheduleCancelled", scheduled.digest(), "Recheck failed: " + invalid.getClass().getSimpleName());
+                String reason = scheduled.compiler().equals(compiler)
+                        ? "Recheck failed: " + invalid.getClass().getSimpleName()
+                        : "Catalogue or compiler changed";
+                tx.audit("scheduleCancelled", scheduled.digest(), reason);
                 return null;
             }
             tx.publish(scheduled.reason());
@@ -127,29 +129,47 @@ public final class PostgresStudio implements StudioStore {
             return Set.copyOf(roles);
         }
 
-        public List<Grant> grants() {
-            return sql.query("select * from studio_grant order by subject, authority",
-                    row -> new Grant(row.getString(1), Role.valueOf(row.getString(2)), row.getString(3), row.getString(4)));
+        // Proposals and their append-only audit events commit together under the Studio lock.
+        // A new proposal has a new event ID even when actor, subject, role and reason are identical.
+        private static final String GRANTS = """
+                select g.subject, g.authority, g.proposed_by, g.approved_by, p.id, p.reason
+                from studio_grant g
+                join (select distinct on (detail) detail, actor, id, reason from studio_event
+                      where action='propose' order by detail, id desc) p
+                  on p.detail=g.subject || ' ' || g.authority and p.actor=g.proposed_by
+                """;
+
+        private static Grant readGrant(java.sql.ResultSet row) throws java.sql.SQLException {
+            String approver = row.getString("approved_by");
+            String id = Digest.of(row.getString("id") + (approver == null ? "/pending" : "/active")).value();
+            return new Grant(row.getString("subject"), Role.valueOf(row.getString("authority")),
+                    row.getString("proposed_by"), approver, id, row.getString("reason"));
         }
 
-        public void grant(String action, String subject, Role role) {
+        public List<Grant> grants() {
+            return sql.query(GRANTS + " order by g.subject, g.authority", Tx::readGrant);
+        }
+
+        public void grant(String action, String subject, Role role, String grantId, String reason) {
             if (!admin(actor()) || subject.equals(actor()) || role == Role.ADMIN && bootstrap.contains(subject)) {
                 throw new SecurityException();
+            }
+            if (!action.equals("propose")) {
+                var current = sql.first(GRANTS + " where g.subject=? and g.authority=? for update of g",
+                        Tx::readGrant, subject, role.name()).orElseThrow(ConcurrentModificationException::new);
+                if (!current.grantId().equals(grantId)) throw new ConcurrentModificationException();
+                if (!action.equals("revoke")) {
+                    if (current.approver() != null) throw new ConcurrentModificationException();
+                    if (actor().equals(current.proposer()) || !admin(current.proposer())) throw new SecurityException();
+                }
             }
             int count = switch (action) {
                 case "propose" -> sql.update("""
                         insert into studio_grant(subject,authority,proposed_by) values(?,?,?) on conflict do nothing
                         """, subject, role.name(), actor());
-                case "approveGrant", "rejectGrant" -> {
-                    var proposer = sql.first("""
-                            select proposed_by from studio_grant where subject=? and authority=? and approved_by is null
-                            """, row -> row.getString(1), subject, role.name()).orElseThrow(ConcurrentModificationException::new);
-                    if (actor().equals(proposer) || !admin(proposer)) throw new SecurityException();
-                    yield action.equals("approveGrant")
-                            ? sql.update("update studio_grant set approved_by=? where subject=? and authority=?",
-                                    actor(), subject, role.name())
-                            : sql.update("delete from studio_grant where subject=? and authority=?", subject, role.name());
-                }
+                case "approveGrant" -> sql.update("update studio_grant set approved_by=? where subject=? and authority=?",
+                        actor(), subject, role.name());
+                case "rejectGrant" -> sql.update("delete from studio_grant where subject=? and authority=?", subject, role.name());
                 case "revoke" -> {
                     if (role == Role.CONFIGURATOR) {
                         sql.update("delete from studio_schedule where publisher=?",subject);
@@ -169,6 +189,7 @@ public final class PostgresStudio implements StudioStore {
                 default -> throw new IllegalArgumentException();
             };
             if (count != 1) throw new ConcurrentModificationException();
+            audit(action, subject + " " + role, reason);
         }
 
         public void terminate(String subject) {
@@ -258,14 +279,14 @@ public final class PostgresStudio implements StudioStore {
                     row -> Sql.instant(row,"due_at").toString(), app.value()).orElse(null);
         }
 
-        public void schedule(java.time.Instant when, String reason) {
+        public void schedule(java.time.Instant when, String reason, String compiler) {
             requireReady(draft());
             if (sql.update("""
                     insert into studio_schedule(application,generation,base_revision,digest,publisher,correlation_id,reason,due_at,compiler)
                     select application,generation,base_revision,digest,?,?,?,?,? from studio_draft
                     where application=? and ? > clock_timestamp() on conflict do nothing
                     """, actor(), by.correlation().value(), reason, when.atOffset(java.time.ZoneOffset.UTC),
-                    COMPILER, app.value(), when.atOffset(java.time.ZoneOffset.UTC)) != 1) throw new ConcurrentModificationException();
+                    compiler, app.value(), when.atOffset(java.time.ZoneOffset.UTC)) != 1) throw new ConcurrentModificationException();
         }
 
         public void cancel() {
