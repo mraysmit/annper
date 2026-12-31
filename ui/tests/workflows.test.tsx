@@ -46,7 +46,8 @@ const studioState = () => ({
   subject: 'maker', revision: '2', canPreview: false, roles: ['CONFIGURATOR','ADMIN','SECURITY','SUPPORT','DATABASE'],
   draft: { generation: '3', digest, content: definition, contributors: ['maker'], areas: ['LAYOUT'],
     reviews: [{ area: 'LAYOUT', reviewer: 'reviewer', reason: 'Verified' }] },
-  template: definition, published: definition, grants: [{ subject: 'someone', role: 'SECURITY', proposer: 'other', approver: null }],
+  template: definition, published: definition, grants: [{ subject: 'someone', role: 'SECURITY', proposer: 'other',
+    approver: null, grantId: id, proposalReason: 'Cover team leave' }],
   versions: [{ number: 1, state: 'PUBLISHED', digest }], history: [], scheduledAt: null as string | null,
 })
 type Received = { action?: string; changes?: { action: string; fields: Record<string,unknown> }[]; key?: string }
@@ -85,12 +86,16 @@ let grants: string[] | undefined
 let holdDetail: ((send: () => void) => void) | undefined
 let staleDetail = false
 let badProjection = ''
+let salesOnly = false
+let reads: string[] = []
 const views = () => grants ? [...layout.screens,regions,sales,links] : stockOptions ? [...layout.screens, inventory] : layout.screens
 let server: ReturnType<typeof createServer>
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
 
 beforeEach(async () => {
+  salesOnly = false
+  reads = []
   state = studioState()
   writes = []
   outcome = status = 'COMMITTED'
@@ -113,6 +118,7 @@ beforeEach(async () => {
   server = createServer(async (req, res) => {
     const url = new URL(req.url!, 'http://localhost')
     const path = url.pathname.split('/').slice(3).join('/')
+    if (path.endsWith('/rows')) reads.push(path + (url.searchParams.get('lookup') === 'true' ? ' labels' : ''))
     res.setHeader('Content-Type', 'application/json')
     res.setHeader('X-Correlation-ID', id)
     const send = (data: unknown) => res.end(JSON.stringify(data))
@@ -178,7 +184,7 @@ beforeEach(async () => {
       send({ status: 403, type: 'denied', code: 'denied', title: 'Denied', detail: 'Access revoked', correlationId: id,
         outcome: 'rejected', retryable: false, issues: [] })
     } else if (path === 'session') send({ subject: 'user', locale: 'en-GB', applications: [
-      { id: 'ops', revision: '1', definitionVersion: digest, screens: views().map(s => ({
+      { id: 'ops', revision: '1', definitionVersion: digest, screens: (salesOnly ? [sales] : views()).map(s => ({
         id: s.id, options: s.id === 'inventory' ? stockOptions : s.id === 'associations' ? grants : options })) }] })
     else if (path === 'studio') send(state)
     else if (path === 'hub/layout') send(invalidLayout ? {} : { ...layout, screens: views() })
@@ -208,7 +214,8 @@ beforeEach(async () => {
       if (rows.length && holdStockRead) holdStockRead(() => { send({ rows, next: null }) })
       else send({ rows, next: null })
     }
-    else if (path === 'hub/customers/rows') send({ rows: customers, next: null })
+    else if (path === 'hub/customers/rows') send({ rows: url.searchParams.has('lookup')
+      ? customers.map(({ id, name, active }) => ({ id, name, active })) : customers, next: null })
     else if (path === 'hub/orders/rows') {
       const filter = url.searchParams.get('status')
       send({ rows: url.searchParams.has('id') ? [{ ...orders[0], version: '2', amount: '9.10' }]
@@ -235,6 +242,33 @@ async function workspace() {
   render(<Workspace />)
   await screen.findByText('O1')
 }
+
+test('a Sales-only session ignores unrelated screens and requests no selectors', async () => {
+  grants = ['Refresh']
+  salesOnly = true
+  render(<Workspace />)
+  await screen.findByText('£1,000.05')
+  expect(reads).toEqual(['hub/sales/rows'])
+  expect(screen.queryByText('Customers')).toBeNull()
+})
+
+test('orders load only labels until customer records are opened', async () => {
+  await workspace()
+  expect(reads.sort()).toEqual(['hub/customers/rows labels', 'hub/orders/rows', 'hub/products/rows labels'])
+  click('Customers')
+  await waitFor(() => expect(reads).toContain('hub/customers/rows'))
+  expect(reads).toContain('hub/employees/rows labels')
+})
+
+test('an invalid lookup is rejected before reading the register and can be retried', async () => {
+  badProjection = 'hub/customers/rows'
+  render(<Workspace />)
+  await screen.findByText('Unable to load choices.')
+  expect(reads).not.toContain('hub/orders/rows')
+  badProjection = ''
+  click('Retry')
+  await screen.findByText('O1')
+})
 
 test('late region details cannot replace a newer selection and refresh restores expansion', async () => {
   grants = ['Refresh']
@@ -1074,6 +1108,19 @@ test('Studio user, role and binding changes appear in the candidate and stay unp
   expect(screen.getByText(/Version 1 · PUBLISHED/)).toBeDefined()
   expect(writes).toHaveLength(0)
 })
+
+test.each([['Approve','approveGrant'],['Reject','rejectGrant'],['Revoke','revoke']])(
+  '%s carries the exact proposal shown in the Studio confirmation', async (button, action) => {
+    render(<Studio />)
+    await screen.findByText('Studio access')
+    click('Studio access')
+    click(button)
+    const prompt = within(screen.getByRole('dialog'))
+    expect(prompt.getByText(/Proposed by other · Cover team leave/)).toBeDefined()
+    change('Reason','Checked the proposal')
+    click('Confirm')
+    await waitFor(() => expect(writes[0]).toMatchObject({ action, grantId: id, role: 'SECURITY', subject: 'someone' }))
+  })
 
 test('Studio cancellation sends no grant changes and session termination requires a reason', async () => {
   render(<Studio />)
