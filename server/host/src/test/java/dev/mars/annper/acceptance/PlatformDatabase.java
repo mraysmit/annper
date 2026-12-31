@@ -6,6 +6,7 @@ import java.net.ServerSocket;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** An empty PostgreSQL server for the platform's own data. */
@@ -63,6 +64,22 @@ final class PlatformDatabase implements AutoCloseable {
 
     void restart() {
         server.getDockerClient().startContainerCmd(server.getContainerId()).exec();
+    }
+
+    void enableTls(String certificate, String key) throws IOException, InterruptedException {
+        server.copyFileToContainer(Transferable.of(certificate), "/tmp/server.crt");
+        server.copyFileToContainer(Transferable.of(key, 0600), "/tmp/server.key");
+        var permissions = server.execInContainer("chown", "postgres:postgres", "/tmp/server.key");
+        if (permissions.getExitCode() != 0) throw new IllegalStateException(permissions.getStderr());
+        query("alter system set ssl_cert_file='/tmp/server.crt'");
+        query("alter system set ssl_key_file='/tmp/server.key'");
+        query("alter system set ssl='on'");
+        query("select pg_reload_conf()");
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (!query("show ssl").equals("on")) {
+            if (System.nanoTime() > deadline) throw new IllegalStateException("PostgreSQL did not enable TLS");
+            Thread.sleep(100);
+        }
     }
 
     /** Runs one query inside the server and returns the text of its result. */
