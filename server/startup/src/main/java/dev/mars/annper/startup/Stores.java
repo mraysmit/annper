@@ -17,7 +17,6 @@ import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
 import javax.sql.DataSource;
 import java.util.HashMap;
-import java.util.Map;
 import org.postgresql.ds.PGSimpleDataSource;
 
 /** Chooses the platform store adapter for the engine in {@link Settings}. */
@@ -35,14 +34,12 @@ class Stores {
     }
     @Produces
     @Singleton
-    PostgresHub business(Settings settings) {
+    PostgresHub business(Settings settings, BusinessProcess process) {
         var sources = new HashMap<String, DataSource>();
         settings.business().ifPresent(config -> {
-            if (config.url().equals(settings.store().url()) || config.url().contains("?")
-                    || !config.url().matches("jdbc:postgresql://[a-zA-Z0-9.:-]+/[a-zA-Z0-9_-]+")) {
-                throw new IllegalArgumentException("Use an isolated business database URL without parameters");
-            }
-            Map.of("eu_editor", config.editor(), "eu_reader", config.eu(), "uk_reader", config.uk())
+            if (DatabaseUrls.sameDatabase(settings.store().url(), config.url()))
+                throw new IllegalArgumentException("Use an isolated business database");
+            process.credentials(config)
                     .forEach((name, password) -> {
                         var source = new PGSimpleDataSource();
                         source.setURL(config.url());
