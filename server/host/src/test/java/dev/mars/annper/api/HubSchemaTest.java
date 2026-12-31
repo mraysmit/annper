@@ -1,7 +1,9 @@
 package dev.mars.annper.api;
 
 import static org.junit.jupiter.api.Assertions.*;
-import dev.mars.annper.host.OperationsHub;
+import dev.mars.annper.definition.HubSchema;
+import dev.mars.annper.definition.OperationsHub;
+import dev.mars.annper.definition.PolicyDraft;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.ObjectNode;
