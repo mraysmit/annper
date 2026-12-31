@@ -64,7 +64,7 @@ export function ScreenDesigner({ layout, screens, editable, change, preview }: P
       </div>
       <div className="detail" data-active={pane === 'Edit'}>
         <h3 tabIndex={-1} data-focus="inspector">Screen properties</h3>
-        <label>{screen.id === 'inventory' ? 'Inventory title' : screen.id === 'orders' ? 'Orders title' : 'Customers title'}<input data-focus="title" value={screen.title}
+        <label>{screen.id.charAt(0).toUpperCase() + screen.id.slice(1)} title<input data-focus="title" value={screen.title}
           onChange={e => change(() => { screen.title = e.target.value })} disabled={!editable} maxLength={80} /></label>
         <div className="fieldList">{Object.entries(options).map(([id, flag]) => <label key={id} className="check">
           <input type="checkbox" checked={flag} disabled={!editable}
