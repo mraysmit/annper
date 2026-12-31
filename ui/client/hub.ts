@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { activityHeaders } from './index'
 import type { components } from '../target/generated/annper'
 
 const text = z.string()
@@ -22,7 +23,8 @@ const state = z.object({
   canPreview: z.boolean().default(false),
   scheduledAt: z.iso.datetime().nullish(),
   subject: text, roles: list, revision: text, published: text.nullable(), template: text.nullable(),
-  grants: z.array(z.object({ subject: text, role: text, proposer: text, approver: text.nullable() })),
+  grants: z.array(z.object({ subject: text, role: text, proposer: text, approver: text.nullable(),
+    grantId: text.min(1), proposalReason: text })),
   draft: z.object({
     generation: text, content: text, digest: text, areas: list, contributors: list, reviews: z.array(review),
   }).nullable(),
@@ -45,7 +47,8 @@ async function request<T>(path: string, schema: z.ZodType<T>, body?: object, hea
   const response = await fetch(new URL('/api/v1/' + path, location.origin), {
     method, mode: 'same-origin', credentials: 'same-origin', cache: 'no-store',
     referrerPolicy: 'origin', redirect: 'error',
-    headers: method === 'GET' ? headers : { ...headers, 'Content-Type': 'application/json', 'X-Annper-CSRF': 'change' },
+    headers: { ...headers, ...activityHeaders(),
+      ...(method === 'GET' ? {} : { 'Content-Type': 'application/json', 'X-Annper-CSRF': 'change' }) },
     body: body && JSON.stringify(body),
   })
   const id = z.guid().parse(response.headers.get('X-Correlation-ID'))
@@ -186,6 +189,12 @@ export async function checkSave(dataset: string, batch: Batch) {
   if (matches.length !== 1 || status?.dataset !== dataset) throw new Error('Unconfirmed save')
   return { ...status, rows: [] }
 }
+export async function lookupRows(dataset: string, version: string): Promise<Row[]> {
+  const labels = z.strictObject({ id: text, name: text })
+  const schema = dataset === 'customers' ? labels.extend({ active: z.boolean() }) : labels
+  return z.array(schema).parse(await rows(dataset, version, { lookup: 'true' }))
+}
+
 export async function rows(dataset: string, definitionVersion: string, filters: Record<string, string> = {}) {
   const params = new URLSearchParams({ ...filters, definitionVersion })
   const records: Row[] = []
