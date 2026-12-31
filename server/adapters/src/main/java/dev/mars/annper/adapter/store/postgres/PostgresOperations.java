@@ -97,7 +97,7 @@ public final class PostgresOperations implements OperationStore {
     public java.util.List<Operation> claimChecks() {
         return database.transaction(sql -> sql.query("""
                 with due as (
-                    select id from operation o where application='ops' and scope in ('orders','customers','inventory')
+                    select id from operation o where application='ops' and scope in ('orders','customers','inventory','associations')
                       and outcome in ('COMMITTED','IN_PROGRESS','UNKNOWN') and check_attempts < 8
                       and check_after <= now() and expected_rows is not null
                       and not exists(select from hub_change_event where operation_id=o.id)
@@ -114,14 +114,14 @@ public final class PostgresOperations implements OperationStore {
         database.transaction(sql -> {
             var scope = sql.first("""
                     update operation set check_after='infinity'
-                    where id=? and application='ops' and scope in ('customers','orders','inventory')
+                    where id=? and application='ops' and scope in ('customers','orders','inventory','associations')
                       and outcome='COMMITTED' returning scope
                     """, row -> row.getString(1), id).orElseThrow(IllegalStateException::new);
             if (sql.update("insert into hub_change_event(operation_id) values(?) on conflict do nothing",id) == 1) {
                 // Customer names also appear on the orders grid. Invalidate the dependent projection.
                 sql.update("""
                         insert into hub_generation(dataset,generation)
-                        select dataset,1 from (values ('orders'),('customers'),('inventory')) as d(dataset)
+                        select dataset,1 from (values ('orders'),('customers'),('inventory'),('associations')) as d(dataset)
                         where dataset=? or (dataset='orders' and ?='customers') order by dataset
                         on conflict(dataset) do update set generation=hub_generation.generation+1
                         """, scope, scope);
