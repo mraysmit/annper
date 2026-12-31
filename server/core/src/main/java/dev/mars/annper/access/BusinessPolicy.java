@@ -6,10 +6,49 @@ import java.util.Map;
 import java.util.Set;
 
 /** Server-owned permissions for a catalogue. A displayed command alone grants no business rights. */
-public record BusinessPolicy(Map<String, Dataset> datasets, Set<String> regions) {
+public record BusinessPolicy(Map<String, Dataset> datasets, Set<String> regions,
+                             Map<String, Set<String>> readRoles, Map<String, Lookup> lookups) {
+    public static final Set<String> MUTATIONS = Set.of("New", "Edit", "Delete", "Save", "Add", "Remove");
+
     public BusinessPolicy {
         datasets = Map.copyOf(datasets);
         regions = Set.copyOf(regions);
+        var rules = new HashMap<String, Set<String>>();
+        readRoles.forEach((id, roles) -> rules.put(id, Set.copyOf(roles)));
+        readRoles = Map.copyOf(rules);
+        lookups = Map.copyOf(lookups);
+        if (!datasets.keySet().containsAll(readRoles.keySet())) throw new IllegalArgumentException("Unknown screen");
+        for (var entry : lookups.entrySet()) {
+            var dataset = datasets.get(entry.getKey());
+            if (dataset == null || !dataset.visible.containsAll(entry.getValue().fields)) {
+                throw new IllegalArgumentException("Invalid lookup projection");
+            }
+        }
+    }
+
+    public record Lookup(Set<String> screens, Set<String> fields) {
+        public Lookup {
+            screens = Set.copyOf(screens);
+            fields = Set.copyOf(fields);
+        }
+    }
+
+    /** The catalogue grants eligible roles. The current publication can further restrict their screens. */
+    public boolean canRead(ApplicationPolicy.Membership member, String region, String screen) {
+        if (member == null || region == null || !regions.contains(region) || screen == null
+                || Collections.disjoint(readRoles.getOrDefault(screen, Set.of()), member.activeRoles())) return false;
+        return member.options().getOrDefault(screen, Set.of()).stream()
+                .anyMatch(option -> editor(member, region) || !MUTATIONS.contains(option));
+    }
+
+    public boolean canLookup(ApplicationPolicy.Membership member, String region, String dataset) {
+        var rule = lookups.get(dataset);
+        return rule != null && rule.screens.stream().anyMatch(screen -> canRead(member, region, screen));
+    }
+
+    public ReadScope lookup(ApplicationPolicy.Membership member, String region, String dataset) {
+        if (dataset == null || !canLookup(member, region, dataset)) throw denied();
+        return new ReadScope(dataset, datasets.get(dataset).regional ? region : null, lookups.get(dataset).fields);
     }
 
     public record Dataset(boolean regional, Set<String> visible, Set<String> editorOnly, Set<String> writable,
@@ -49,12 +88,13 @@ public record BusinessPolicy(Map<String, Dataset> datasets, Set<String> regions)
     /** Referenced fields include filter, sort, group and aggregate inputs, even when absent from the result. */
     public ReadScope read(ApplicationPolicy.Membership member, String region, String dataset,
                           Set<String> fields, Set<String> referenced) {
-        var rule = lookup(member, region, dataset);
+        if (!canRead(member, region, dataset)) throw denied();
+        var rule = datasets.get(dataset);
         if (fields == null || fields.isEmpty() || referenced == null) throw denied();
         for (var names : java.util.List.of(fields, referenced)) {
             for (var name : names) {
                 if (name == null || !(rule.visible.contains(name)
-                        || editor(member) && rule.editorOnly.contains(name))) throw denied();
+                        || editor(member, region) && rule.editorOnly.contains(name))) throw denied();
             }
         }
         return new ReadScope(dataset, rule.regional ? region : null, fields);
@@ -64,8 +104,9 @@ public record BusinessPolicy(Map<String, Dataset> datasets, Set<String> regions)
 
     public void checkChange(ApplicationPolicy.Membership member, String region, String dataset,
                             Command command, Set<String> fields) {
-        var rule = lookup(member, region, dataset);
-        if (!editor(member) || rule.writable.isEmpty() || command == null || fields == null
+        if (!canRead(member, region, dataset)) throw denied();
+        var rule = datasets.get(dataset);
+        if (!editor(member, region) || rule.writable.isEmpty() || command == null || fields == null
                 || !rule.writable.containsAll(fields)) throw denied();
         var options = member.options().getOrDefault(dataset, Set.of());
         boolean allowed = switch (command) {
@@ -76,17 +117,9 @@ public record BusinessPolicy(Map<String, Dataset> datasets, Set<String> regions)
         if (!allowed) throw denied();
     }
 
-    private Dataset lookup(ApplicationPolicy.Membership member, String region, String dataset) {
-        if (member == null || region == null || !regions.contains(region) || dataset == null
-                || !datasets.containsKey(dataset) || !(editor(member) || member.activeRoles().contains("reader"))) {
-            throw denied();
-        }
-        return datasets.get(dataset);
-    }
-
-    private static boolean editor(ApplicationPolicy.Membership member) {
+    public static boolean editor(ApplicationPolicy.Membership member, String region) {
         // Mixed assignments retain the reader restriction.
-        return member.activeRoles().contains("editor") && !member.activeRoles().contains("reader");
+        return "EU".equals(region) && member.activeRoles().contains("editor") && !member.activeRoles().contains("reader");
     }
 
     private static SecurityException denied() {
