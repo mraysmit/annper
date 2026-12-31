@@ -20,6 +20,9 @@ public class OperationsHub {
     @org.eclipse.microprofile.config.inject.ConfigProperty(name = "annper.inventory", defaultValue = "false")
     boolean inventory;
 
+    @org.eclipse.microprofile.config.inject.ConfigProperty(name = "annper.extended", defaultValue = "false")
+    boolean extended;
+
     @Produces
     @Singleton
     public ApplicationCatalogue catalogue() {
@@ -35,7 +38,7 @@ public class OperationsHub {
         var base = new ApplicationCatalogue("ops-b3.1", "en-GB", provider, Map.of(
                 "orders", Set.of("New", "Edit", "Save", "Delete", "Refresh", "Filter", "Search", "GroupBy", "Detach"),
                 "customers", Set.of("Previous", "Next", "New", "Save", "Delete", "Refresh", "Detach")), business());
-        if (!inventory) return base;
+        if (!inventory && !extended) return base;
         var bindings = new java.util.HashMap<>(provider.datasets());
         bindings.put("inventory", new Binding(VIEW, "inventory-view", "inventory-table", "id", "version"));
         var capabilities = new java.util.HashMap<>(provider.capabilities());
@@ -46,7 +49,24 @@ public class OperationsHub {
         var datasets = new java.util.HashMap<>(base.business().datasets());
         datasets.put("inventory", new Dataset(true, Set.of("id","version","product","region","warehouse",
                 "onHand","reserved","available","reorderAt","status"), Set.of(), Set.of("available"), false));
-        return new ApplicationCatalogue("ops-inventory.1", base.locale(),
+        if (extended) {
+            for (String id : Set.of("regions", "sales")) {
+                bindings.put(id, new Binding(VIEW, id + "-view", null, "id", "version"));
+                capabilities.put(id, Set.of(Capability.READ_VIEW, Capability.FIELD_PROJECTION, Capability.REGION_SCOPE));
+            }
+            screens.put("regions", Set.of("Refresh", "Detach"));
+            screens.put("sales", Set.of("Refresh", "Detach", "Filter"));
+            datasets.put("regions", new Dataset(true, Set.of("id","version","region","parentId","name",
+                    "type","status","owner","parent","childCount"), Set.of(), Set.of(), false));
+            datasets.put("sales", new Dataset(true, Set.of("id","version","region","month","actual","target"),
+                    Set.of(), Set.of(), false));
+            bindings.put("associations", new Binding(VIEW, "associations-view", "associations-table", "id", "version"));
+            capabilities.put("associations", capabilities.get("inventory"));
+            screens.put("associations", Set.of("Refresh","Detach","Save","Add","Remove"));
+            datasets.put("associations", new Dataset(true, Set.of("id","version","region","customer","product","linked"),
+                    Set.of(), Set.of("linked"), false));
+        }
+        return new ApplicationCatalogue(extended ? "ops-extended.1" : "ops-inventory.1", base.locale(),
                 new ProviderCatalogue(provider.application(), provider.connection(), true, bindings, capabilities),
                 screens, new BusinessPolicy(datasets, base.business().regions()));
     }
