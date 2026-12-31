@@ -1,8 +1,9 @@
 -- Disposable D-010 binding for ops-b3.1. Only the fixture installer owns objects.
 create schema ops;
 grant usage on schema ops to eu_editor, eu_reader, uk_reader;
-grant usage on schema annper_evidence to eu_editor;
-grant select, insert on all tables in schema annper_evidence to eu_editor;
+grant usage on schema annper_evidence to eu_editor, ops_worker;
+grant select on annper_evidence.receipt, annper_evidence.changed_row to eu_editor, ops_worker;
+grant insert on annper_evidence.receipt, annper_evidence.changed_row to eu_editor;
 
 create table ops.product (id bigint primary key, name text not null);
 create table ops.employee (id bigint primary key, name text not null);
@@ -65,7 +66,12 @@ alter table ops.customer enable row level security;
 alter table ops.orders enable row level security;
 create policy editor on ops.customer to eu_editor using (partition_id = 'EU') with check (partition_id = 'EU');
 create policy editor on ops.orders to eu_editor using (partition_id = 'EU') with check (partition_id = 'EU');
-grant select, insert, update on ops.customer, ops.orders to eu_editor;
+grant select, insert(partition_id,version,updated_by,updated_at,name,segment,email,phone,credit_limit,active,account_manager,notes),
+    update(version,updated_by,updated_at,deleted_at,name,segment,email,phone,credit_limit,active,account_manager,notes)
+    on ops.customer to eu_editor;
+grant select, insert(partition_id,version,updated_by,updated_at,customer,product,order_date,amount,status,owner),
+    update(version,updated_by,updated_at,deleted_at,customer,product,order_date,amount,status,owner)
+    on ops.orders to eu_editor;
 
 create view ops.orders_view with (security_barrier = true) as
     select id, partition_id as region, version, updated_at, customer, product, order_date, amount, status, owner
