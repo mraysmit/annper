@@ -33,12 +33,24 @@ public interface Settings {
         boolean preview();
     }
 
+    /** Per host, keyed by the network peer that opened the connection. */
+    Requests requests();
+    interface Requests {
+        @io.smallrye.config.WithDefault("120")
+        int perSecond();
+        @io.smallrye.config.WithDefault("256")
+        int burst();
+        @io.smallrye.config.WithDefault("64")
+        int concurrency();
+    }
+
     Optional<Business> business();
     interface Business {
         String url();
-        String editor();
-        String eu();
-        String uk();
+        Optional<String> editor();
+        Optional<String> eu();
+        Optional<String> uk();
+        Optional<String> receipt();
     }
 
     Optional<java.util.Set<String>> administrators();
