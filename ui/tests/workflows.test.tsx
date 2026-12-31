@@ -4,6 +4,7 @@ import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '
 import { MemoryRouter } from 'react-router-dom'
 import { Shell } from '../components/Shell'
 import { Workspace } from '../workspace/Workspace'
+import { Records } from '../workspace/Records'
 import { Studio } from '../studio/Studio'
 
 declare const jsdom: { reconfigure(options: { url: string }): void }
@@ -74,7 +75,17 @@ const inventory = { id: 'inventory', title: 'Inventory by product', type: 'maste
   fields: [field('warehouse','Warehouse','text'),field('onHand','On hand','integer'),
     field('reserved','Reserved','integer'),field('available','Available','integer'),
     field('reorderAt','Reorder at','integer'),field('status','Status','text')] }
-const views = () => stockOptions ? [...layout.screens, inventory] : layout.screens
+const regions = { id:'regions', type:'treeDetail', title:'Regional hierarchy', criteria:[],
+  fields:[field('name','Region','text'),field('owner','Owner','text')] }
+const sales = { id:'sales',type:'chart',title:'Sales performance',criteria:['period'],
+  fields:[field('month','Month','text'),field('actual','Actual','decimal'),field('target','Target','decimal')] }
+const links = { id:'associations',type:'junction',title:'Customer products',criteria:['customer'],
+  fields:[field('customer','Customer','lookup','customers'),field('product','Product','lookup','products'),field('linked','Assigned','boolean')] }
+let grants: string[] | undefined
+let holdDetail: ((send: () => void) => void) | undefined
+let staleDetail = false
+let badProjection = ''
+const views = () => grants ? [...layout.screens,regions,sales,links] : stockOptions ? [...layout.screens, inventory] : layout.screens
 let server: ReturnType<typeof createServer>
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
@@ -96,6 +107,9 @@ beforeEach(async () => {
   holdStudioRead = undefined
   stockOptions = holdStockRead = undefined
   stock = [depot]
+  grants = holdDetail = undefined
+  staleDetail = false
+  badProjection = ''
   server = createServer(async (req, res) => {
     const url = new URL(req.url!, 'http://localhost')
     const path = url.pathname.split('/').slice(3).join('/')
@@ -165,11 +179,30 @@ beforeEach(async () => {
         outcome: 'rejected', retryable: false, issues: [] })
     } else if (path === 'session') send({ subject: 'user', locale: 'en-GB', applications: [
       { id: 'ops', revision: '1', definitionVersion: digest, screens: views().map(s => ({
-        id: s.id, options: s.id === 'inventory' ? stockOptions : options })) }] })
+        id: s.id, options: s.id === 'inventory' ? stockOptions : s.id === 'associations' ? grants : options })) }] })
     else if (path === 'studio') send(state)
     else if (path === 'hub/layout') send(invalidLayout ? {} : { ...layout, screens: views() })
-    else if (stockOptions && path === 'hub/products/rows') send({ rows: [
+    else if ((stockOptions || grants) && path === 'hub/products/rows') send({ rows: [
       { id: 'P1', name: 'Chair' }, { id: 'P2', name: 'Table' }], next: null })
+    else if (badProjection === path) send({ rows:[{ id:'unexpected' }],next:null })
+    else if (path === 'hub/risks/rows') send({ rows: [
+      { id:'K2',version:'1',title:'Supply delay',rating:'High' }, { id:'K1',version:'1',title:'Asset loss',rating:'Low' }], next:null })
+    else if (path === 'hub/regions/rows') {
+      const key = url.searchParams.get('id')
+      const base = { version: staleDetail && key ? '2' : '1', region:'EU', type:'Region', status:'Active' }
+      const data = [
+        { ...base,id:'R1',name:'Europe',parent:'—',parentId:'',childCount:'2',owner:'Dev' },
+        { ...base,id:'R2',name:'West',parent:'Europe',parentId:'R1',childCount:'0',owner:'Blair' },
+        { ...base,id:'R3',name:'East',parent:'Europe',parentId:'R1',childCount:'0',owner:'Alex' },
+      ]
+      const reply = () => { send({ rows:key ? data.filter(row => row.id === key) : data,next:null }) }
+      if (key === 'R2' && holdDetail) holdDetail(reply)
+      else reply()
+    }
+    else if (path === 'hub/sales/rows') send({ rows:[4,2,3,1].map(i => ({
+      id:'S'+i,version:'1',region:'EU',month:'2026-0'+i,actual:i+'000.05',target:i+'000.75' })),next:null })
+    else if (path === 'hub/associations/rows') send({ rows:[1,2].map(i => ({
+      id:'A1.'+i,version:'1',region:'EU',customer:'C1',product:'P'+i,linked:i===1 })),next:null })
     else if (path === 'hub/inventory/rows') {
       const rows = url.searchParams.get('product') === 'P1' ? stock : []
       if (rows.length && holdStockRead) holdStockRead(() => { send({ rows, next: null }) })
@@ -183,10 +216,10 @@ beforeEach(async () => {
     } else if (path.endsWith('/changes')) {
       saveReference = req.headers['x-correlation-id'] as string
       if (outcome === 'DROP') { res.destroy(); return }
-      send({ outcome, operation: id, rows: [{ id: 'O1', version: '2' }] })
+      send({ outcome, operation: id, rows: [{ id: path === 'hub/risks/changes' ? 'K1' : 'O1', version: '2' }] })
     } else if (path === 'hub/operations') {
       checks++
-      send(status === 'EMPTY' ? [] : [{ operation: id, dataset: stockOptions ? 'inventory' : 'orders', acceptedAt: '2026-12-28T01:00:00Z',
+      send(status === 'EMPTY' ? [] : [{ operation: id, dataset: grants ? 'associations' : stockOptions ? 'inventory' : 'orders', acceptedAt: '2026-12-28T01:00:00Z',
         outcome: status, delivery: 'PENDING' }])
     } else send({ rows: [], next: null })
   })
@@ -202,6 +235,158 @@ async function workspace() {
   render(<Workspace />)
   await screen.findByText('O1')
 }
+
+test('late region details cannot replace a newer selection and refresh restores expansion', async () => {
+  grants = ['Refresh']
+  await workspace()
+  click(regions.title)
+  await screen.findByText('Dev')
+  const root = screen.getByRole('button',{ name:'Europe' })
+  fireEvent.keyDown(root,{ key:'ArrowRight' })
+  expect(document.activeElement?.textContent).toBe('West')
+  fireEvent.keyDown(document.activeElement!,{ key:'ArrowDown' })
+  expect(document.activeElement?.textContent).toBe('East')
+  fireEvent.keyDown(document.activeElement!,{ key:'ArrowUp' })
+  expect(document.activeElement?.textContent).toBe('West')
+  fireEvent.keyDown(document.activeElement!,{ key:'End' })
+  expect(document.activeElement?.textContent).toBe('East')
+  fireEvent.keyDown(document.activeElement!,{ key:'ArrowLeft' })
+  expect(document.activeElement).toBe(root)
+  fireEvent.keyDown(root,{ key:'ArrowLeft' })
+  expect(screen.queryByRole('button',{ name:'West' })).toBeNull()
+  fireEvent.keyDown(root,{ key:'ArrowRight' })
+  fireEvent.keyDown(root,{ key:'Home' })
+  expect(document.activeElement).toBe(root)
+  let release: (() => void) | undefined
+  holdDetail = send => { release = send }
+  click('West')
+  await waitFor(() => expect(release).toBeDefined())
+  click('East')
+  await screen.findByText('Alex')
+  release!()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  expect(screen.queryByText('Blair')).toBeNull()
+  expect(screen.getByText('Alex')).toBeDefined()
+  click('Collapse Europe')
+  await screen.findByText('Dev')
+  click('Refresh')
+  await screen.findByText('Dev')
+  expect(screen.queryByRole('button',{name:'West'})).toBeNull()
+  click('Expand Europe')
+  staleDetail = true
+  click('East')
+  await screen.findByText(/This region changed/)
+  expect(screen.queryByText('Alex')).toBeNull()
+  staleDetail = false
+  click('Refresh')
+  await screen.findByText('Alex')
+})
+
+test.each([
+  [regions.title,'regions','Unable to load the regional hierarchy.','Dev'],
+  [sales.title,'sales','Unable to load sales.','£1,000.05'],
+  [links.title,'associations','Unable to load customer products.','Chair'],
+])('%s rejects an invalid response and can refresh', async (title,dataset,error,expected) => {
+  grants = ['Refresh']
+  badProjection = 'hub/' + dataset + '/rows'
+  await workspace()
+  click(title)
+  await screen.findByText(error)
+  badProjection = ''
+  click('Refresh')
+  await screen.findByText(expected)
+  expect(screen.queryByText(error)).toBeNull()
+})
+
+test('sales periods select the latest months in order with exact penny amounts', async () => {
+  grants = ['Refresh']
+  await workspace()
+  click(sales.title)
+  const table = within(await screen.findByRole('table',{ name:'Actual against target' }))
+  expect(table.getAllByRole('rowheader').map(row => row.textContent)).toEqual(['2026-01','2026-02','2026-03','2026-04'])
+  change('Period','3')
+  expect(table.getAllByRole('rowheader').map(row => row.textContent)).toEqual(['2026-02','2026-03','2026-04'])
+  expect(table.getByText('£4,000.05')).toBeDefined()
+  expect(table.getByText('£4,000.75')).toBeDefined()
+  click('Refresh')
+  await screen.findByText('£2,000.05')
+  expect(screen.queryByText('£1,000.05')).toBeNull()
+})
+
+test.each(['Add','Remove'])('the customer product grid grants only %s', async option => {
+  grants = ['Save',option]
+  await workspace()
+  click(links.title)
+  const chair = await screen.findByLabelText('Assigned · Chair') as HTMLInputElement
+  const table = screen.getByLabelText('Assigned · Table') as HTMLInputElement
+  expect(chair.disabled).toBe(option === 'Add')
+  expect(table.disabled).toBe(option === 'Remove')
+  fireEvent.click(option === 'Add' ? table : chair)
+  click('Save')
+  await screen.findByText(/Customer products saved/)
+  expect(writes[0]?.changes).toEqual([{ action:'UPDATE',id:option === 'Add' ? 'A1.2' : 'A1.1',
+    version:'1',fields:{ linked:option === 'Add' } }])
+})
+
+test('customer product conflict blocks resubmission until the current links are reloaded', async () => {
+  grants = ['Add','Remove','Save','Refresh']
+  await workspace()
+  click(links.title)
+  fireEvent.click(await screen.findByLabelText('Assigned · Chair'))
+  fireEvent.click(screen.getByLabelText('Assigned · Table'))
+  click('Refresh')
+  click('Cancel')
+  outcome = 'CONFLICT'
+  click('Save')
+  await screen.findByText(/Customer products changed/)
+  expect((screen.getByRole('button',{ name:'Save' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(writes[0]?.changes).toHaveLength(2)
+  click('Discard changes')
+  click('Discard')
+  expect((await screen.findByLabelText('Assigned · Chair') as HTMLInputElement).checked).toBe(true)
+  expect(writes).toHaveLength(1)
+})
+
+test('an unconfirmed link batch uses status checks and cannot be submitted twice', async () => {
+  grants = ['Add','Save']
+  await workspace()
+  click(links.title)
+  fireEvent.click(await screen.findByLabelText('Assigned · Table'))
+  outcome = 'DROP'
+  click('Save')
+  await screen.findByText(/Save unconfirmed/)
+  click('Check status')
+  await screen.findByText(/Customer products saved/)
+  expect(writes).toHaveLength(1)
+})
+
+test.each(['reader','manager'])('the separate Risk %s uses the shared grid with their own commands', async role => {
+  const fields = [
+    { id:'id',label:'Risk',type:'key',generated:true },{ id:'title',label:'Risk title',type:'text',generated:false },
+    { id:'rating',label:'Rating',type:'text',generated:false },
+  ].map(item => ({ ...item,required:true,maxLength:120,list:null })) as import('../client/hub').Screen['fields']
+  const risk = { id:'risks',title:'Risk register',type:'grid',criteria:[],fields }
+  render(<Records screen={risk} layout={{ screens:[risk], codes:{}, lookups:{} }} version={digest}
+    locale="en-GB" options={role === 'reader' ? ['Refresh'] : ['Refresh','Edit','Save']}
+    lookups={{}} changed={() => {}} active refreshId={0} />)
+  await screen.findByText('Supply delay')
+  expect(screen.getByText('2 records')).toBeDefined()
+  click('Sort by Risk title')
+  expect(screen.getAllByRole('rowheader').map(row => row.textContent)).toEqual(['K1','K2'])
+  expect(screen.queryByText('Customer')).toBeNull()
+  if (role === 'reader') expect(screen.queryByRole('button',{ name:'Edit' })).toBeNull()
+  else {
+    click('K1')
+    click('Edit')
+    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Risk title'),{ target:{ value:'Asset damage' } })
+    click('Save')
+    await screen.findByText('Saved K1')
+    expect(writes[0]?.changes).toEqual([
+      { action:'UPDATE',id:'K1',version:'1',fields:{ title:'Asset damage' } },
+    ])
+    expect(screen.queryByRole('button',{ name:'Delete' })).toBeNull()
+  }
+})
 
 async function openStock(grants = options) {
   stockOptions = grants
