@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from 'antd'
 import { BookOutlined, LogoutOutlined, RedoOutlined, ReloadOutlined, UndoOutlined } from '@ant-design/icons'
 import { Dialog, EmptyState } from '../components/Controls'
+import { watchActivity } from '../client'
 import { studio, RequestError, type Studio as State, type StudioCommand, type Layout } from '../client/hub'
 import { signOut } from '../client/signOut'
 import { notifyWindows, watchWindows } from '../client/windows'
@@ -32,6 +33,7 @@ function confirmationKey(state: State) {
 }
 
 export function Studio() {
+  useEffect(watchActivity, [])
   const [state, setState] = useState<State>()
   const [notice, inform] = useState('')
   const [error, fail] = useState('')
@@ -86,6 +88,7 @@ export function Studio() {
   const available = [state.template && 'Application', state.roles.includes('ADMIN') && 'Studio access',
     state.roles.includes('SECURITY') && 'Sessions', state.roles.includes('SUPPORT') && 'Audit'].filter((value): value is string => !!value)
   const active = available.includes(tab) ? tab : available[0]
+  const selectedGrant = pending?.body.grantId && state.grants.find(grant => grant.grantId === pending.body.grantId)
   const request: Operation = (title, body) => {
     explain('')
     setWhen('')
@@ -103,7 +106,9 @@ export function Studio() {
         scheduledAt: pending.body.action === 'schedule' ? new Date(when + 'Z').toISOString() : pending.body.scheduledAt })
       setState(result)
       notifyWindows('studio')
-      inform(pending.title + ' completed.')
+      inform(pending.body.action === 'rollback' && result.draft
+        ? 'Restored to a draft. Review access changes before publishing.'
+        : pending.title + ' completed.')
       confirm(undefined)
       fail('')
       refresh(n => n + 1)
@@ -142,6 +147,9 @@ export function Studio() {
     {pending && <Dialog title={pending.title} close={() => { if (!busy) confirm(undefined) }} cancelLabel="Cancel">
       <form className="detail" onSubmit={e => { e.preventDefault(); void execute() }}>
         {pending.body.subject && <p>{pending.body.subject} {pending.body.role && titles[pending.body.role]}</p>}
+        {selectedGrant && <p>Proposed by {selectedGrant.proposer} · {selectedGrant.proposalReason}</p>}
+        {pending.body.action === 'rollback' && <p>Restore version {pending.body.version}, including its users, roles and
+          permissions. Changes to access require Security approval in a new draft. Other rollbacks take effect immediately.</p>}
         {pending.body.digest && <p className="reference">Definition {pending.body.digest}</p>}
         {pending.body.action === 'schedule' && <label>Publish at (UTC)
           <input required type="datetime-local" step="1" value={when} onChange={e => setWhen(e.target.value)} /></label>}
@@ -175,11 +183,11 @@ function Administration({ state, request }: { state: State; request: Operation }
   return <><Target request={request} /><div className="section">
     <h3>Role grants</h3>
     {!state.grants.length ? <p>No grants yet.</p> : <div className="scroll"><table>
-      <thead><tr><th>Subject</th><th>Role</th><th>Proposed by</th><th>Status</th><th>Actions</th></tr></thead>
+      <thead><tr><th>Subject</th><th>Role</th><th>Proposed by</th><th>Proposal reason</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>{state.grants.map(grant => {
-        const target = { subject: grant.subject, role: grant.role as Role }
-        return <tr key={grant.subject + grant.role}><td>{grant.subject}</td><td>{titles[target.role]}</td>
-          <td>{grant.proposer}</td><td>{grant.approver ? 'Active' : 'Pending'}</td>
+        const target = { subject: grant.subject, role: grant.role as Role, grantId: grant.grantId }
+        return <tr key={grant.grantId}><td>{grant.subject}</td><td>{titles[target.role]}</td>
+          <td>{grant.proposer}</td><td>{grant.proposalReason}</td><td>{grant.approver ? 'Active' : 'Pending'}</td>
           <td><div className="toolbar">{grant.subject !== state.subject && <>
             {!grant.approver && grant.proposer !== state.subject && <>
               <Button onClick={() => request('Approve grant', { ...target, action: 'approveGrant' })}>Approve</Button>
