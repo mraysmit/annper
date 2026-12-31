@@ -1,5 +1,7 @@
 package dev.mars.annper.api;
 
+import dev.mars.annper.definition.ApplicationCatalogue;
+import dev.mars.annper.definition.HubSchema;
 import dev.mars.annper.preferences.WorkspaceStore;
 import dev.mars.annper.preferences.WorkspaceStore.Scope;
 import dev.mars.annper.values.Digest;
