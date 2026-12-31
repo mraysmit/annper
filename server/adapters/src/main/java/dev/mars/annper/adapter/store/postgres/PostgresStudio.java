@@ -57,7 +57,7 @@ public final class PostgresStudio implements StudioStore {
                            floor(extract(epoch from (o.settled_at - o.accepted_at))*1000)::bigint as duration_ms,
                            %s as delivery
                     from operation o left join hub_change_event e on e.operation_id=o.id
-                    where o.application=? and o.correlation_id=? and o.scope in ('orders','customers','inventory')
+                    where o.application=? and o.correlation_id=? and o.scope in ('orders','customers','inventory','associations')
                     order by o.accepted_at desc, o.id limit 21
                     """.formatted(PostgresOperations.DELIVERY), row -> new SaveDiagnostic(row.getString("id"),
                             Digest.of(application.value() + "/" + row.getString("subject")).value().substring(0,24),
