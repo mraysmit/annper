@@ -1,5 +1,7 @@
 package dev.mars.annper.api;
 
+import dev.mars.annper.definition.ApplicationCatalogue;
+import dev.mars.annper.definition.HubSchema;
 import dev.mars.annper.changes.BusinessProvider;
 import dev.mars.annper.changes.ChangeSet;
 import dev.mars.annper.changes.HubTargets;
@@ -107,13 +109,22 @@ public class HubResource {
         var actor = current(version);
         var layout = HubSchema.compile(catalogue, HubSchema.JSON.readTree(actor.content()).path("layout"));
         var screens = new ArrayList<HubSchema.Screen>();
+        var codes = new java.util.HashMap<String, List<String>>();
+        var lookups = new java.util.HashMap<String, String>();
+        layout.lookups().forEach((dataset, label) -> {
+            if (catalogue.business().canLookup(actor.member(), actor.region(), dataset)) lookups.put(dataset, label);
+        });
         for (var screen : layout.screens()) {
+            if (!catalogue.business().canRead(actor.member(), actor.region(), screen.id())) continue;
             var names = fields(actor, screen.id());
             catalogue.business().read(actor.member(), actor.region(), screen.id(), names, Set.of());
-            screens.add(new HubSchema.Screen(screen.id(), screen.title(), screen.type(),
-                    screen.fields().stream().filter(f -> names.contains(f.id())).toList(), screen.criteria()));
+            var visible = screen.fields().stream().filter(f -> names.contains(f.id())).toList();
+            for (var field : visible) {
+                if ("code".equals(field.type())) codes.put(field.list(), layout.codes().get(field.list()));
+            }
+            screens.add(new HubSchema.Screen(screen.id(), screen.title(), screen.type(), visible, screen.criteria()));
         }
-        return new HubSchema.Layout(screens, layout.codes(), layout.lookups());
+        return new HubSchema.Layout(screens, codes, lookups);
     }
 
     @GET
@@ -124,9 +135,11 @@ public class HubResource {
                      @QueryParam("status") String status, @QueryParam("search") String search,
                      @QueryParam("region") String region, @QueryParam("customer") String customer,
                      @QueryParam("from") String from, @QueryParam("hideCancelled") boolean hideCancelled,
-                     @QueryParam("product") String product) {
+                     @QueryParam("product") String product, @QueryParam("lookup") boolean lookup) {
         var actor = current(version);
-        var scope = catalogue.business().read(actor.member(), actor.region(), dataset, fields(actor, dataset), Set.of());
+        boolean labels = lookup || dataset.equals("products") || dataset.equals("employees");
+        var scope = labels ? catalogue.business().lookup(actor.member(), actor.region(), dataset)
+                : catalogue.business().read(actor.member(), actor.region(), dataset, fields(actor, dataset), Set.of());
         var allowed = actor.member().options().getOrDefault(dataset, Set.of());
         boolean links = dataset.equals("associations");
         if (links && customer == null) throw new IllegalArgumentException();
@@ -135,9 +148,8 @@ public class HubResource {
                 && !allowed.contains("Filter")) throw new SecurityException();
         var parameters = context.queryParams();
         if (dataset.equals("inventory") != (product != null)) throw new IllegalArgumentException();
-        if (Set.of("inventory","regions","sales","associations").contains(dataset) && allowed.isEmpty())
-            throw new SecurityException();
-        var supported = Set.of("definitionVersion", "after", "id", "status", "search", "region", "customer", "from", "hideCancelled", "product");
+        var supported = labels ? Set.of("definitionVersion", "after", "id", "lookup")
+                : Set.of("definitionVersion", "after", "id", "status", "search", "region", "customer", "from", "hideCancelled", "product");
         for (var name : parameters.names()) {
             if (!supported.contains(name) || parameters.getAll(name).size() != 1) throw new IllegalArgumentException();
         }
@@ -152,9 +164,9 @@ public class HubResource {
         var filter = new HubQueries.Filter(after == null ? 0 : rowKey(dataset, after, customer),
                 id == null ? null : rowKey(dataset, id, customer), status, search, region,
                 customer == null ? null : HubSchema.key("customers", customer), date, hideCancelled,
-                product == null ? null : HubSchema.key("products", product));
+                product == null ? null : HubSchema.key("products", product), labels);
         long start = System.nanoTime();
-        var rows = queries.read(dataset, actor.region(), actor.editor(), filter);
+        var rows = queries.read(dataset, actor.region(), !labels && actor.editor(), filter);
         LOG.infof("Read provider=%s dataset=%s version=%d rows=%d durationMs=%d", catalogue.provider().connection(),
                 dataset, actor.version(), Math.min(100, rows.size()), (System.nanoTime() - start) / 1_000_000);
         return new Page(rows.stream().limit(100).map(scope::project).toList(),
