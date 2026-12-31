@@ -66,7 +66,7 @@ class OperationsHubTest {
             .withDatabaseName("ops").withUsername("installer").withPassword(UUID.randomUUID().toString());
     private PostgresEngine platform;
     private OperationStore operations;
-    private PGSimpleDataSource editor, observer, visitor;
+    private PGSimpleDataSource editor, observer, visitor, worker;
 
     @BeforeAll
     void initialize() throws Exception {
@@ -84,6 +84,7 @@ class OperationsHubTest {
             editor = login(sql, "eu_editor");
             observer = login(sql, "eu_reader");
             visitor = login(sql, "uk_reader");
+            worker = login(sql, "ops_worker");
             sql.execute(new String(fixture.readAllBytes(), StandardCharsets.UTF_8));
         }
     }
@@ -95,6 +96,65 @@ class OperationsHubTest {
         } finally {
             if (platform != null) platform.close();
         }
+    }
+
+    @Test
+    void workerCanVerifyReceiptsWithoutReadingOrChangingBusinessRows() throws SQLException {
+        var hub = new PostgresHub(Map.of("ops_worker", worker));
+        hub.verify();
+        var receipt = hub.target("orders");
+        var changes = new ChangeSet("EU", List.of(new Edit(INSERT, 0, 0, Map.of("customer", 41L, "product", 2L,
+                "amount", BigDecimal.TEN, "orderDate", LocalDate.of(2026, 11, 7), "owner", "Test"))));
+        var submission = new Submission(APP, 1, "orders", UUID.randomUUID(), changes, context("worker-check"));
+        var accepted = assertInstanceOf(Accepted.class, operations.reserve(submission));
+        assertThrows(SecurityException.class, () -> receipt.read("EU", 52));
+        assertThrows(SecurityException.class, () -> receipt.apply(accepted, changes));
+        assertTrue(receipt.receipt(accepted.operation()).isEmpty());
+        var host = new PostgresHub(Map.of("eu_editor", editor, "eu_reader", observer, "uk_reader", visitor));
+        var result = host.target("orders").apply(accepted, changes);
+        assertEquals(COMMITTED, result.outcome());
+        assertEquals(result, receipt.receipt(accepted.operation()).orElseThrow());
+        var key = result.rows().getFirst();
+        assertEquals(COMMITTED, save(ORDERS, "east", "EU", new Edit(DELETE, key.id(), 1, Map.of())).outcome());
+        denied(worker, "select * from ops.orders_view");
+        denied(worker, "select * from ops.customers_query()");
+        denied(worker, "update ops.orders set owner='invalid'");
+        denied(worker, "insert into annper_evidence.receipt default values");
+        denied(worker, "update annper_evidence.changed_row set row_version=1");
+        denied(worker, "delete from annper_evidence.receipt");
+        denied(editor, "update ops.orders set partition_id='EU'");
+        denied(editor, "update annper_evidence.receipt set row_count=1");
+        assertThrows(IllegalArgumentException.class, () -> new PostgresHub(Map.of("ops_worker", worker, "eu_editor", editor)));
+    }
+
+    @Test
+    void bothProcessesRefuseExcessAuthorityMissingGrantsOrInactiveRowSecurity() throws SQLException {
+        var host = new PostgresHub(Map.of("eu_editor",editor,"eu_reader",observer,"uk_reader",visitor));
+        var recovery = new PostgresHub(Map.of("ops_worker", worker));
+        var installer = source(business.getUsername(), business.getPassword());
+        try (var connection = installer.getConnection(); var sql = connection.createStatement()) {
+            for (var change : List.of(
+                    List.of("grant update(owner) on ops.orders to eu_reader", "revoke update(owner) on ops.orders from eu_reader"),
+                    List.of("grant select(credit_limit) on ops.customer to uk_reader", "revoke select(credit_limit) on ops.customer from uk_reader"),
+                    List.of("grant delete on ops.customer to eu_editor", "revoke delete on ops.customer from eu_editor"),
+                    List.of("grant update(id) on ops.orders to eu_editor", "revoke update(id) on ops.orders from eu_editor"),
+                    List.of("grant insert on annper_evidence.changed_row to ops_worker", "revoke insert on annper_evidence.changed_row from ops_worker"),
+                    List.of("revoke select on annper_evidence.receipt from ops_worker", "grant select on annper_evidence.receipt to ops_worker"),
+                    List.of("grant update(row_count) on annper_evidence.receipt to public", "revoke update(row_count) on annper_evidence.receipt from public"),
+                    List.of("alter role eu_editor bypassrls", "alter role eu_editor nobypassrls"),
+                    List.of("grant eu_editor to ops_worker", "revoke eu_editor from ops_worker"),
+                    List.of("alter table ops.orders disable row level security", "alter table ops.orders enable row level security"))) {
+                sql.execute(change.getFirst());
+                try {
+                    assertThrows(IllegalStateException.class, host::verify, change.getFirst());
+                    assertThrows(IllegalStateException.class, recovery::verify, change.getFirst());
+                } finally {
+                    sql.execute(change.getLast());
+                }
+            }
+        }
+        host.verify();
+        recovery.verify();
     }
 
     @Test
@@ -116,6 +176,7 @@ class OperationsHubTest {
             }
             var extended = new PostgresHub(sources, false, true);
             extended.verify();
+            new PostgresHub(Map.of("ops_worker", worker), false, true).verify();
             var all = new Filter(0,null,null,null,null,null,null,false);
             assertThrows(SecurityException.class, () -> stock.read("regions","EU",false,all));
             assertThrows(SecurityException.class, () -> stock.target("associations"));
