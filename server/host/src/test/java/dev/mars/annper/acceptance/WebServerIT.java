@@ -63,11 +63,51 @@ class WebServerIT {
 
     @ParameterizedTest
     @ValueSource(strings = {"/api/v1/health/live", "/api/v1/missing", "/workspace/", "/studio/", "/missing"})
-    void givesEveryResponseItsOwnCorrelationId(String path) throws Exception {
-        var first = correlationId(get(path));
+    void securesAndCorrelatesStaticApiAndErrorResponses(String path) throws Exception {
+        var response = get(path, "X-Forwarded-Proto", "https");
+        var first = correlationId(response);
         var second = correlationId(get(path));
         assertNotEquals(first, second);
         assertEquals(4, UUID.fromString(first).version());
+        var headers = response.headers();
+        assertEquals("nosniff", headers.firstValue("X-Content-Type-Options").orElseThrow());
+        assertEquals("DENY", headers.firstValue("X-Frame-Options").orElseThrow());
+        assertEquals("no-referrer", headers.firstValue("Referrer-Policy").orElseThrow());
+        assertTrue(headers.firstValue("Strict-Transport-Security").isEmpty());
+        assertTrue(headers.firstValue("Permissions-Policy").orElseThrow().contains("camera=()"));
+        var directives = List.of(headers.firstValue("Content-Security-Policy").orElseThrow().split("; "));
+        assertTrue(directives.containsAll(List.of("default-src 'none'", "script-src 'self'", "connect-src 'self'",
+                "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'")));
+    }
+
+    @Test
+    void rateLimitsThePeerAcrossRoutesAndForwardedAddresses(@TempDir Path directory) throws Exception {
+        try (var limited = new Program("host", directory, PlatformDatabase.shared().settings(),
+                "-Dannper.requests.per-second=1", "-Dannper.requests.burst=1")) {
+            var base = limited.awaitAddress();
+            int count = 0;
+            for (String path : List.of("/workspace/", "/studio/", "/api/v1/session", "/auth/login")) {
+                String peer = "192.0.2." + ++count;
+                String id = UUID.randomUUID().toString();
+                var request = HttpRequest.newBuilder(URI.create(base + path)).timeout(Duration.ofSeconds(10))
+                        .header(CORRELATION_ID, id).header("Forwarded", "for=" + peer).header("X-Forwarded-For", peer);
+                var response = client.send(request.build(), BodyHandlers.ofString());
+                if (response.statusCode() != 429) continue;
+                assertTrue(count > 1);
+                assertEquals(id, correlationId(response));
+                assertEquals("1", response.headers().firstValue("Retry-After").orElseThrow());
+                assertEquals("no-store", response.headers().firstValue("Cache-Control").orElseThrow());
+                assertEquals("application/problem+json", response.headers().firstValue("Content-Type").orElseThrow());
+                var problem = JSON.readTree(response.body());
+                assertEquals(id, problem.path("correlationId").asString());
+                assertEquals(429, problem.path("status").asInt());
+                assertEquals("rate-limited", problem.path("code").asString());
+                assertTrue(problem.path("retryable").asBoolean());
+                assertEquals("rejected", problem.path("outcome").asString());
+                return;
+            }
+            throw new AssertionError("Forwarded addresses or routes bypassed the shared request budget");
+        }
     }
 
     @Test
@@ -85,7 +125,7 @@ class WebServerIT {
         var response = get("/api/v1/openapi", "Accept", "application/json");
         assertEquals(200, response.statusCode());
         assertEquals("3.1.0", expected.path("openapi").asString());
-        assertEquals("1.8.0", expected.path("info").path("version").asString());
+        assertEquals("1.9.0", expected.path("info").path("version").asString());
         assertEquals("readSession", expected.path("paths").path("/api/v1/session").path("get").path("operationId").asString());
         assertEquals(expected, JSON.readTree(response.body()), "Published contract differs from the generated client input");
     }
@@ -153,6 +193,16 @@ class WebServerIT {
     @Test
     void enforcesBodySizeAndMediaType() throws Exception {
         checkProblem(post("x".repeat(16385), "application/json"), 413, "request-too-large");
+        for (var version : List.of(HttpClient.Version.HTTP_1_1, HttpClient.Version.HTTP_2)) {
+            var large = HttpRequest.newBuilder(URI.create(address + "/api/v1/studio"))
+                    .version(version).timeout(Duration.ofSeconds(10))
+                    .header("Content-Type", "application/json").expectContinue(true)
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(new byte[4 * 1024 * 1024 + 1]));
+            var response = client.send(large.build(), BodyHandlers.ofString());
+            assertEquals(version, response.version());
+            assertEquals("DENY", response.headers().firstValue("X-Frame-Options").orElseThrow());
+            checkProblem(response, 413, "request-too-large");
+        }
         checkProblem(post("private-value", "text/plain"), 415, "unsupported-media-type");
         checkProblem(get(VALIDATE), 405, "method-not-allowed");
     }
