@@ -18,7 +18,9 @@ import tools.jackson.databind.node.ObjectNode;
 final class HubSchema {
     static final JsonMapper JSON = JsonMapper.builder().build();
     static final String VERSION = "1.1.0";
-    static final Map<String, String> PREFIX = Map.of("orders", "O", "customers", "C", "products", "P", "employees", "E", "inventory", "I");
+    static final Set<String> MUTATIONS = Set.of("New","Edit","Delete","Save","Add","Remove");
+    static final Map<String, String> PREFIX = Map.of("orders", "O", "customers", "C", "products", "P", "employees", "E",
+            "inventory", "I", "regions", "R", "sales", "S", "associations", "A");
     static final Map<String, List<String>> CODES = Map.of("regions", List.of("EU", "UK"),
             "segments", List.of("Retail", "Wholesale"), "order-status", List.of("Draft", "Confirmed", "Cancelled"));
     static final Map<String, String> LOOKUPS = Map.of("customers", "name", "employees", "name", "products", "name");
@@ -58,10 +60,27 @@ final class HubSchema {
             new Field("reorderAt","Reorder at","integer",null,true,true,0),
             new Field("status","Status","text",null,true,true,0)), List.of("product"));
 
+    private static Field display(String id, String label, String type) {
+        return new Field(id,label,type,null,true,true,0);
+    }
+
+    private static final Screen REGIONS = new Screen("regions","Regional hierarchy","treeDetail",List.of(
+            display("name","Region","text"), display("id","Node ID","key"), display("type","Type","text"),
+            display("owner","Owner","text"), display("status","Status","text"), display("parent","Parent","text"),
+            display("childCount","Child nodes","integer")), List.of());
+    private static final Screen ASSOCIATIONS = new Screen("associations","Customer products","junction",List.of(
+            new Field("customer","Customer","lookup","customers",true,true,0),
+            new Field("product","Product","lookup","products",true,true,0),
+            field("linked","Assigned","boolean",null,true,0)), List.of("customer"));
+    private static final Screen SALES = new Screen("sales","Sales performance","chart",List.of(
+            display("month","Month","text"), display("actual","Actual","decimal"),
+            display("target","Target","decimal")), List.of("period"));
+
     private static Layout model(ApplicationCatalogue catalogue) {
         if (!catalogue.screens().containsKey("inventory")) return MODEL;
         var screens = new ArrayList<>(MODEL.screens());
         screens.add(INVENTORY);
+        if (catalogue.screens().containsKey("regions")) screens.addAll(List.of(REGIONS, ASSOCIATIONS, SALES));
         return new Layout(List.copyOf(screens), CODES, LOOKUPS);
     }
 
@@ -92,7 +111,7 @@ final class HubSchema {
                 var grant = target.addObject();
                 grant.putObject("screen").put("application", catalogue.provider().application().value()).put("id", screen.id());
                 var allowed = grant.putArray("options");
-                names.stream().filter(n -> target == editor || !Set.of("New","Edit","Delete","Save").contains(n))
+                names.stream().filter(n -> target == editor || !MUTATIONS.contains(n))
                         .forEach(allowed::add);
             }
         }
@@ -152,8 +171,22 @@ final class HubSchema {
         return new Layout(List.copyOf(compiled), CODES, LOOKUPS);
     }
 
+    record Link(String customer, long product) {}
+
+    static Link link(String id) {
+        if (id == null || !id.matches("A[1-9][0-9]{0,18}[.][1-9][0-9]{0,18}")) throw invalid("/id");
+        int dot = id.indexOf('.');
+        return new Link("C" + key("customers", "C" + id.substring(1,dot)),
+                key("products", "P" + id.substring(dot+1)));
+    }
+
+    static void checkLinkOption(Set<String> options, Map<String,Object> fields) {
+        if (!(fields.get("linked") instanceof Boolean add)) throw invalid("/fields/linked");
+        if (!options.contains(add ? "Add" : "Remove")) throw new SecurityException();
+    }
+
     static long key(String dataset, String value) {
-        if (value == null || !value.matches("[OCPEI][1-9][0-9]{0,18}") || !value.startsWith(PREFIX.get(dataset))) {
+        if (value == null || !value.matches("[OCPEIRSA][1-9][0-9]{0,18}") || !value.startsWith(PREFIX.get(dataset))) {
             throw invalid("/id");
         }
         try { return Long.parseLong(value.substring(1)); }
@@ -161,7 +194,7 @@ final class HubSchema {
     }
 
     static Map<String, Object> values(String dataset, Map<String, Object> raw, boolean insert) {
-        var model = dataset.equals("inventory") ? INVENTORY :
+        var model = dataset.equals("inventory") ? INVENTORY : dataset.equals("associations") ? ASSOCIATIONS :
                 MODEL.screens.stream().filter(s -> s.id.equals(dataset)).findFirst().orElseThrow(SecurityException::new);
         var values = new LinkedHashMap<String, Object>();
         for (var field : model.fields) {
