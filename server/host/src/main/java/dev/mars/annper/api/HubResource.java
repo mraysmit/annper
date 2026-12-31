@@ -56,7 +56,7 @@ public class HubResource {
             }
         }
         if ((key == null) != (dataset == null) || id != null && key != null
-                || dataset != null && !Set.of("orders", "customers", "inventory").contains(dataset)) {
+                || dataset != null && !Set.of("orders", "customers", "inventory", "associations").contains(dataset)) {
             throw new IllegalArgumentException();
         }
         var matches = id != null ? operations.find(UUID.fromString(id)).stream()
@@ -64,7 +64,7 @@ public class HubResource {
                 : operations.recent(subject, application).stream();
         return matches.filter(op -> op.submission().by().subject().equals(subject)
                         && op.submission().application().equals(application)
-                        && Set.of("orders", "customers", "inventory").contains(op.submission().scope()))
+                        && Set.of("orders", "customers", "inventory", "associations").contains(op.submission().scope()))
                 .map(this::status).toList();
     }
 
@@ -128,17 +128,20 @@ public class HubResource {
         var actor = current(version);
         var scope = catalogue.business().read(actor.member(), actor.region(), dataset, fields(actor, dataset), Set.of());
         var allowed = actor.member().options().getOrDefault(dataset, Set.of());
+        boolean links = dataset.equals("associations");
+        if (links && customer == null) throw new IllegalArgumentException();
         if (search != null && !allowed.contains("Search")
-                || (status != null || customer != null || region != null || from != null || hideCancelled)
+                || (status != null || customer != null && !links || region != null || from != null || hideCancelled)
                 && !allowed.contains("Filter")) throw new SecurityException();
         var parameters = context.queryParams();
         if (dataset.equals("inventory") != (product != null)) throw new IllegalArgumentException();
-        if (dataset.equals("inventory") && allowed.isEmpty()) throw new SecurityException();
+        if (Set.of("inventory","regions","sales","associations").contains(dataset) && allowed.isEmpty())
+            throw new SecurityException();
         var supported = Set.of("definitionVersion", "after", "id", "status", "search", "region", "customer", "from", "hideCancelled", "product");
         for (var name : parameters.names()) {
             if (!supported.contains(name) || parameters.getAll(name).size() != 1) throw new IllegalArgumentException();
         }
-        if (!dataset.equals("orders") && (status != null || search != null || customer != null || region != null
+        if (!dataset.equals("orders") && (status != null || search != null || customer != null && !links || region != null
                 || from != null || hideCancelled)) throw new IllegalArgumentException();
         if (status != null && !HubSchema.CODES.get("order-status").contains(status)
                 || region != null && !HubSchema.CODES.get("regions").contains(region)
@@ -146,8 +149,8 @@ public class HubResource {
         LocalDate date;
         try { date = from == null ? null : LocalDate.parse(from); }
         catch (java.time.DateTimeException invalid) { throw new IllegalArgumentException(); }
-        var filter = new HubQueries.Filter(after == null ? 0 : HubSchema.key(dataset, after),
-                id == null ? null : HubSchema.key(dataset, id), status, search, region,
+        var filter = new HubQueries.Filter(after == null ? 0 : rowKey(dataset, after, customer),
+                id == null ? null : rowKey(dataset, id, customer), status, search, region,
                 customer == null ? null : HubSchema.key("customers", customer), date, hideCancelled,
                 product == null ? null : HubSchema.key("products", product));
         long start = System.nanoTime();
@@ -156,6 +159,13 @@ public class HubResource {
                 dataset, actor.version(), Math.min(100, rows.size()), (System.nanoTime() - start) / 1_000_000);
         return new Page(rows.stream().limit(100).map(scope::project).toList(),
                 rows.size() > 100 ? (String) rows.get(99).get("id") : null);
+    }
+
+    private static long rowKey(String dataset, String id, String customer) {
+        if (!dataset.equals("associations")) return HubSchema.key(dataset, id);
+        var link = HubSchema.link(id);
+        if (!link.customer().equals(customer)) throw new IllegalArgumentException();
+        return link.product();
     }
 
     @POST
@@ -172,16 +182,25 @@ public class HubResource {
         String partition = actor.region();
         if (body.product != null) partition += "/P" + HubSchema.key("products", body.product);
         var edits = new ArrayList<ChangeSet.Edit>();
+        boolean links = dataset.equals("associations");
+        String customer = null;
         for (var edit : body.changes) {
             if (edit == null || edit.action == null || edit.fields == null) throw new IllegalArgumentException();
             var action = ChangeSet.Action.valueOf(edit.action);
-            if (body.product != null && action != ChangeSet.Action.UPDATE) throw new SecurityException();
+            if ((body.product != null || links) && action != ChangeSet.Action.UPDATE) throw new SecurityException();
+            if (links) {
+                if (customer == null) {
+                    customer = HubSchema.link(edit.id).customer();
+                    partition += "/" + customer;
+                }
+                HubSchema.checkLinkOption(actor.member().options().getOrDefault(dataset, Set.of()), edit.fields);
+            }
             boolean insert = action == ChangeSet.Action.INSERT;
             if (insert ? edit.id != null || edit.version != null
                     : edit.version == null || !edit.version.matches("[1-9][0-9]{0,18}")) throw new IllegalArgumentException();
             catalogue.business().checkChange(actor.member(), actor.region(), dataset,
                     dev.mars.annper.access.BusinessPolicy.Command.valueOf(edit.action), edit.fields.keySet());
-            edits.add(new ChangeSet.Edit(action, insert ? 0 : HubSchema.key(dataset, edit.id),
+            edits.add(new ChangeSet.Edit(action, insert ? 0 : rowKey(dataset, edit.id, customer),
                     insert ? 0 : Long.parseLong(edit.version), HubSchema.values(dataset, edit.fields, insert)));
         }
         var batch = new ChangeSet(partition, edits);
@@ -207,7 +226,8 @@ public class HubResource {
             };
         } else throw new ConcurrentModificationException();
         if (operation.outcome() != result.outcome()) operations.settle(operation.id(), result.outcome());
+        var prefix = links ? "A" + customer.substring(1) + "." : HubSchema.PREFIX.get(dataset);
         return new Result(operation.id().toString(), result.outcome().name(), result.rows().stream()
-                .map(row -> new SavedRow(HubSchema.PREFIX.get(dataset) + row.id(), Long.toString(row.version()))).toList());
+                .map(row -> new SavedRow(prefix + row.id(), Long.toString(row.version()))).toList());
     }
 }
