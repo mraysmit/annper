@@ -20,7 +20,9 @@ import javax.sql.DataSource;
 public final class PostgresHub implements HubQueries, HubTargets {
     private final Map<String, DataSource> sources;
     private final boolean inventory;
+    private final boolean extended;
     private static final Map<String, PostgresTable> TABLES = Map.of(
+            "associations", new PostgresTable("ops","customer_product",Map.of("linked",new Column("linked",BOOLEAN))),
             "inventory", new PostgresTable("ops", "stock", Map.of("available", new Column("available", INT64))),
             "orders", new PostgresTable("ops", "orders", Map.of(
                     "customer", new Column("customer", INT64), "product", new Column("product", INT64),
@@ -37,8 +39,13 @@ public final class PostgresHub implements HubQueries, HubTargets {
     }
 
     public PostgresHub(Map<String, DataSource> sources, boolean inventory) {
+        this(sources, inventory, false);
+    }
+
+    public PostgresHub(Map<String, DataSource> sources, boolean inventory, boolean extended) {
         this.sources = Map.copyOf(sources);
-        this.inventory = inventory;
+        this.inventory = inventory || extended;
+        this.extended = extended;
     }
 
     private DataSource source(String role) {
@@ -49,7 +56,8 @@ public final class PostgresHub implements HubQueries, HubTargets {
 
     @Override
     public BusinessProvider target(String dataset) {
-        if (!TABLES.containsKey(dataset) || dataset.equals("inventory") && !inventory) throw new SecurityException();
+        if (!TABLES.containsKey(dataset) || dataset.equals("inventory") && !inventory
+                || dataset.equals("associations") && !extended) throw new SecurityException();
         return new PostgresProvider(source("eu_editor"), new ApplicationId("ops"), dataset, TABLES.get(dataset));
     }
 
@@ -58,6 +66,24 @@ public final class PostgresHub implements HubQueries, HubTargets {
         for (var role : List.of("eu_editor", "eu_reader", "uk_reader")) {
             try (var connection = source(role).getConnection(); var check = connection.createStatement()) {
                 check.setQueryTimeout(10);
+                if (extended) {
+                    try (var grants = check.executeQuery("""
+                            select has_table_privilege('ops.regions_view','SELECT')
+                               and has_table_privilege('ops.sales_view','SELECT')
+                               and has_table_privilege('ops.associations_view','SELECT'),
+                               has_table_privilege('ops.customer_product','SELECT'),
+                               has_table_privilege('ops.customer_product','DELETE,TRUNCATE')
+                               or has_any_column_privilege('ops.customer_product','INSERT')
+                               or exists (
+                                 select 1 from pg_attribute where attrelid='ops.customer_product'::regclass
+                                 and attnum>0 and not attisdropped and has_column_privilege('ops.customer_product',attname,'UPDATE') <>
+                                   (session_user='eu_editor' and attname in ('linked','version','updated_at','updated_by'))
+                               )
+                            """)) {
+                        if (!grants.next() || !grants.getBoolean(1) || grants.getBoolean(2) != role.equals("eu_editor")
+                                || grants.getBoolean(3)) throw new IllegalStateException("Incompatible relationship grants");
+                    }
+                }
                 if (inventory) {
                     try (var grants = check.executeQuery("""
                             select has_table_privilege('ops.inventory_view','SELECT'),
@@ -110,7 +136,18 @@ public final class PostgresHub implements HubQueries, HubTargets {
     public List<Map<String, Object>> read(String dataset, String region, boolean editor, Filter f) {
         if (!"EU".equals(region) && !"UK".equals(region) || editor && !"EU".equals(region)) throw new SecurityException();
         String role = editor ? "eu_editor" : "EU".equals(region) ? "eu_reader" : "uk_reader";
+        if (!extended && java.util.Set.of("regions","sales","associations").contains(dataset)) throw new SecurityException();
         String query = switch (dataset) {
+            case "regions" -> """
+                    select id,version,region,name,kind as type,owner_name as owner,status,
+                           parent_id as "parentId",parent,child_count as "childCount"
+                    from ops.regions_view where region=?
+                    """;
+            case "sales" -> "select id,version,region,month,actual,target from ops.sales_view where region=?";
+            case "associations" -> {
+                if (f.customer()==null) throw new SecurityException();
+                yield "select id,version,region,customer,product,linked from ops.associations_view where region=? and customer=?";
+            }
             case "inventory" -> {
                 if (!inventory || f.product() == null) throw new SecurityException();
                 yield """
@@ -134,7 +171,8 @@ public final class PostgresHub implements HubQueries, HubTargets {
             default -> throw new SecurityException();
         };
         var args = new ArrayList<Object>();
-        if (TABLES.containsKey(dataset)) args.add(region);
+        if (TABLES.containsKey(dataset) || dataset.equals("regions") || dataset.equals("sales")) args.add(region);
+        if (dataset.equals("associations")) args.add(f.customer());
         if (dataset.equals("inventory")) args.add(f.product());
         if (dataset.equals("orders")) {
             if (f.status() != null) { query += " and status = ?"; args.add(f.status()); }
@@ -162,11 +200,12 @@ public final class PostgresHub implements HubQueries, HubTargets {
                     for (int i = 1; i <= schema.getColumnCount(); i++) {
                         var name = schema.getColumnLabel(i);
                         Object value = switch (name) {
-                            case "id" -> dataset.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + rows.getString(i);
+                            case "id" -> dataset.equals("associations") ? "A" + f.customer() + "." + rows.getString(i)
+                                    : dataset.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + rows.getString(i);
                             case "customer" -> "C" + rows.getString(i);
                             case "product" -> "P" + rows.getString(i);
                             case "accountManager" -> "E" + rows.getString(i);
-                            case "active" -> rows.getBoolean(i);
+                            case "active", "linked" -> rows.getBoolean(i);
                             case "updatedAt" -> rows.getObject(i, OffsetDateTime.class).toInstant().toString();
                             default -> rows.getString(i);
                         };
