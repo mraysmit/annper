@@ -78,6 +78,15 @@ class ModuleRulesTest {
     }
 
     @Test
+    void rejectsDatabaseAndApiDependenciesInSharedCompiler() throws IOException {
+        add("dev.mars.annper.api", "Orders", "public class Orders {}");
+        add("dev.mars.annper.definition", "Bad",
+                "class Bad { java.sql.Connection database; dev.mars.annper.api.Orders resource; }");
+        assertEquals(List.of("definition must not use dev.mars.annper.api.Orders (in dev.mars.annper.definition.Bad)",
+                "definition must not use java.sql.Connection (in dev.mars.annper.definition.Bad)"), violations());
+    }
+
+    @Test
     void rejectsTheApiInTheWorker() throws IOException {
         add("dev.mars.annper.api", "Orders", "public class Orders {}");
         add("dev.mars.annper.worker", "Bad", "class Bad { dev.mars.annper.api.Orders orders; }");
