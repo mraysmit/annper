@@ -108,6 +108,9 @@
           },
           "scheduledAt" : {
             "type" : "string"
+          },
+          "grantId" : {
+            "type" : "string"
           }
         }
       },
@@ -250,6 +253,12 @@
             "type" : "string"
           },
           "approver" : {
+            "type" : "string"
+          },
+          "grantId" : {
+            "type" : "string"
+          },
+          "proposalReason" : {
             "type" : "string"
           }
         }
@@ -868,6 +877,12 @@
             "type" : "string"
           }
         }, {
+          "name" : "lookup",
+          "in" : "query",
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
           "name" : "product",
           "in" : "query",
           "schema" : {
@@ -1346,6 +1361,6 @@
   },
   "info" : {
     "title" : "annper",
-    "version" : "1.8.0"
+    "version" : "1.9.0"
   }
 }
