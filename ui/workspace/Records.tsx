@@ -53,7 +53,7 @@ export function Records({ screen, layout, lookups, version, options, locale, act
   const editable = screen.fields.filter(field => !field.generated)
   const matches = picker && draft ? choices(picker, draft)?.filter(row =>
     (row.id + ' ' + row.name).toLocaleLowerCase(locale).includes(query.trim().toLocaleLowerCase(locale))) : []
-  const label = grid ? 'order' : 'customer'
+  const label = screen.id === 'orders' ? 'order' : screen.id === 'customers' ? 'customer' : 'record'
   const submitLabel = draft?.pending ? 'Check status' : draft?.action === 'DELETE' ? 'Delete' : 'Save'
   useEffect(() => {
     if (!active || preference.loading) return
@@ -216,7 +216,7 @@ export function Records({ screen, layout, lookups, version, options, locale, act
       {loading ? <p role="status">Loading records…</p> : !current ? <p role="status">No records found.</p> :
         <div className="toolbar">
           {!grid && allowed('Previous') && <Button disabled={index === 0} onClick={() => select(String(display[index - 1]?.id))}>Previous</Button>}
-          <span className="quiet" role="status" aria-atomic="true">{grid ? data.length.toLocaleString(locale) + (data.length === 1 ? ' order' : ' orders')
+          <span className="quiet" role="status" aria-atomic="true">{grid ? data.length.toLocaleString(locale) + ' ' + label + (data.length === 1 ? '' : 's')
             : (index + 1).toLocaleString(locale) + ' of ' + data.length.toLocaleString(locale)}</span>
           {grid && <Button onClick={() => tableBody.current?.querySelector('button')?.focus()}>Skip to rows</Button>}
           {!grid && allowed('Next') && <Button disabled={index + 1 >= data.length} onClick={() => select(String(display[index + 1]?.id))}>Next</Button>}
