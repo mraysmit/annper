@@ -85,24 +85,38 @@ public abstract class StoreConformance {
         var first = stores.sessions();
         var second = engine.open().sessions();
         var key = Digest.of(UUID.randomUUID().toString());
+        var subject = Digest.of("one");
         first.create(key, "opaque-state", Duration.ofMinutes(1), Duration.ofHours(1));
-        assertEquals(Optional.of("opaque-state"), second.resume(key));
+        assertEquals(Optional.of("opaque-state"), second.lookup(key));
+        assertFalse(second.renew(key, subject));
+        assertTrue(first.bind(key, subject));
+        assertFalse(second.renew(key, Digest.of("other")));
+        assertTrue(second.renew(key, subject));
         assertThrows(IllegalStateException.class,
                 () -> second.create(key, "replacement", Duration.ofMinutes(1), Duration.ofHours(1)));
-        assertEquals(Optional.of("opaque-state"), first.resume(key));
+        assertEquals(Optional.of("opaque-state"), first.lookup(key));
         second.revoke(key);
-        assertTrue(first.resume(key).isEmpty());
+        assertTrue(first.lookup(key).isEmpty());
+        assertFalse(first.renew(key, subject));
         first.revoke(key);
-        assertTrue(second.resume(key).isEmpty());
+        assertTrue(second.lookup(key).isEmpty());
     }
 
     @Test
-    void idleSessionsFailEvenBeforeCleanup() throws InterruptedException {
+    void backgroundChecksCannotKeepAnIdleSessionAlive() throws InterruptedException {
         var sessions = stores.sessions();
         var key = Digest.of(UUID.randomUUID().toString());
-        sessions.create(key, "idle", Duration.ofMillis(30), Duration.ofHours(1));
-        Thread.sleep(80);
-        assertTrue(sessions.resume(key).isEmpty());
+        var subject = Digest.of("one");
+        sessions.create(key, "idle", Duration.ofMillis(600), Duration.ofHours(1));
+        assertTrue(sessions.bind(key, subject));
+        long start = System.nanoTime();
+        while (sessions.lookup(key).isPresent() && sessions.belongsTo(key, subject)) {
+            assertTrue(Duration.ofNanos(System.nanoTime() - start).toSeconds() < 3);
+            Thread.sleep(50);
+        }
+        assertTrue(sessions.lookup(key).isEmpty());
+        assertFalse(sessions.belongsTo(key, subject));
+        assertFalse(sessions.renew(key, subject));
         assertTrue(sessions.removeExpired() >= 1);
         assertEquals(0, sessions.removeExpired());
     }
@@ -114,12 +128,15 @@ public abstract class StoreConformance {
         assertThrows(IllegalArgumentException.class,
                 () -> sessions.create(key, "state", Duration.ofSeconds(2), Duration.ofSeconds(1)));
         sessions.create(key, "active", Duration.ofMillis(600), Duration.ofMillis(900));
+        var subject = Digest.of("one");
+        assertTrue(sessions.bind(key, subject));
         long start = System.nanoTime();
-        while (sessions.resume(key).isPresent()) {
+        while (sessions.renew(key, subject)) {
             assertTrue(Duration.ofNanos(System.nanoTime() - start).toSeconds() < 4);
             Thread.sleep(50);
         }
         assertTrue(Duration.ofNanos(System.nanoTime() - start).toMillis() >= 750);
+        assertTrue(sessions.lookup(key).isEmpty());
         sessions.removeExpired();
     }
 
@@ -535,8 +552,8 @@ public abstract class StoreConformance {
         var job = enqueue(application, "report-l", 1);
 
         var restored = engine.restoreBackup();
-        assertTrue(restored.sessions().resume(handle).isEmpty(), "restoring a backup must not restore sign-in");
-        assertTrue(stores.sessions().resume(handle).isPresent());
+        assertTrue(restored.sessions().lookup(handle).isEmpty(), "restoring a backup must not restore sign-in");
+        assertTrue(stores.sessions().lookup(handle).isPresent());
         stores.sessions().revoke(handle);
         enqueue(application, "report-l", 1);
 
