@@ -10,7 +10,6 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.enums.ParameterIn;
 import org.eclipse.microprofile.openapi.annotations.headers.Header;
@@ -54,11 +53,10 @@ public class SessionResource {
             if (current.isEmpty()) return problems.noApplication();
             var published = current.orElseThrow();
             boolean legacy = !HubSchema.JSON.readTree(published.content()).has("layout");
-            var mutations = Set.of("Edit", "Save", "New", "Delete");
             var screens = published.member().options().entrySet().stream()
                     .filter(entry -> !entry.getValue().isEmpty()).sorted(Map.Entry.comparingByKey())
                     .map(entry -> new ScreenView(entry.getKey(), entry.getValue().stream()
-                            .filter(name -> legacy || published.editor() || !mutations.contains(name)).sorted().toList()))
+                            .filter(name -> legacy || published.editor() || !HubSchema.MUTATIONS.contains(name)).sorted().toList()))
                     .filter(screen -> !screen.options().isEmpty()).toList();
             var view = new ApplicationView(application.value(), published.digest().value(),
                     Long.toString(published.revision()), screens);
