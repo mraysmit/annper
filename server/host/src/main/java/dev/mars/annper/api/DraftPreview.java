@@ -1,5 +1,8 @@
 package dev.mars.annper.api;
 
+import dev.mars.annper.definition.ApplicationCatalogue;
+import dev.mars.annper.definition.HubSchema;
+import dev.mars.annper.definition.PolicyDraft;
 import dev.mars.annper.authoring.StudioStore;
 import dev.mars.annper.values.SubjectId;
 import java.util.ConcurrentModificationException;
@@ -35,7 +38,9 @@ final class DraftPreview {
         user.putArray("roles").addObject().put("application", catalogue.provider().application().value())
                 .put("id", request.role());
         var member = PolicyDraft.compileDefinition(catalogue, root.toString()).members().get(sample);
-        if (member == null) return new StudioResource.PreviewResult(request, false, List.of(), List.of(), List.of());
+        if (!catalogue.business().canRead(member, "EU", screen.id())) {
+            return new StudioResource.PreviewResult(request, false, List.of(), List.of(), List.of());
+        }
         var rule = catalogue.business().datasets().get(screen.id());
         var names = new HashSet<>(rule.visible());
         if (member.activeRoles().contains("editor")) names.addAll(rule.editorOnly());
