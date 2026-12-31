@@ -1,5 +1,7 @@
 package dev.mars.annper.api;
 
+import dev.mars.annper.definition.ApplicationCatalogue;
+import dev.mars.annper.definition.PolicyDraft;
 import dev.mars.annper.access.ApplicationPolicy.Membership;
 import dev.mars.annper.access.BusinessPolicy.Command;
 import dev.mars.annper.access.BusinessPolicy.ReadScope;
@@ -31,18 +33,22 @@ class PublishedAccess {
     static class BrowserBinding implements Binding {
         @Inject dev.mars.annper.access.SessionStore sessions;
         @Inject io.vertx.ext.web.RoutingContext http;
+        @Inject MutationGuard guard;
 
         @Override
         public boolean verified(SubjectId subject) {
             var cookie = http.request().getCookie("q_session");
-            return cookie != null && sessions.belongsTo(Digest.of(cookie.getValue()), Digest.of(subject.value()));
+            if (cookie == null) return false;
+            var handle = Digest.of(cookie.getValue());
+            var owner = Digest.of(subject.value());
+            return guard.userActivity() ? sessions.renew(handle, owner) : sessions.belongsTo(handle, owner);
         }
     }
 
     record Access(SubjectId subject, String region, Membership member, Digest digest, long revision,
                   int version, String content) {
         boolean editor() {
-            return "EU".equals(region) && member.activeRoles().contains("editor") && !member.activeRoles().contains("reader");
+            return dev.mars.annper.access.BusinessPolicy.editor(member, region);
         }
         @Override public String toString() { return "PublishedAccess[version=" + version + "]"; }
     }
