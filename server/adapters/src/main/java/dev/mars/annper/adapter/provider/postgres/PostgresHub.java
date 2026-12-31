@@ -19,6 +19,7 @@ import javax.sql.DataSource;
 /** D-010. SQL identifiers and database identities never come from a draft or browser. */
 public final class PostgresHub implements HubQueries, HubTargets {
     private final Map<String, DataSource> sources;
+    private final boolean worker;
     private final boolean inventory;
     private final boolean extended;
     private static final Map<String, PostgresTable> TABLES = Map.of(
@@ -44,6 +45,8 @@ public final class PostgresHub implements HubQueries, HubTargets {
 
     public PostgresHub(Map<String, DataSource> sources, boolean inventory, boolean extended) {
         this.sources = Map.copyOf(sources);
+        this.worker = sources.containsKey("ops_worker");
+        if (worker && sources.size() != 1) throw new IllegalArgumentException("Mixed business credentials");
         this.inventory = inventory || extended;
         this.extended = extended;
     }
@@ -58,74 +61,16 @@ public final class PostgresHub implements HubQueries, HubTargets {
     public BusinessProvider target(String dataset) {
         if (!TABLES.containsKey(dataset) || dataset.equals("inventory") && !inventory
                 || dataset.equals("associations") && !extended) throw new SecurityException();
-        return new PostgresProvider(source("eu_editor"), new ApplicationId("ops"), dataset, TABLES.get(dataset));
+        var app = new ApplicationId("ops");
+        if (worker) return PostgresProvider.receipts(source("ops_worker"), app, dataset);
+        return new PostgresProvider(source("eu_editor"), app, dataset, TABLES.get(dataset));
     }
 
     @Override
     public void verify() {
-        for (var role : List.of("eu_editor", "eu_reader", "uk_reader")) {
-            try (var connection = source(role).getConnection(); var check = connection.createStatement()) {
-                check.setQueryTimeout(10);
-                if (extended) {
-                    try (var grants = check.executeQuery("""
-                            select has_table_privilege('ops.regions_view','SELECT')
-                               and has_table_privilege('ops.sales_view','SELECT')
-                               and has_table_privilege('ops.associations_view','SELECT'),
-                               has_table_privilege('ops.customer_product','SELECT'),
-                               has_table_privilege('ops.customer_product','DELETE,TRUNCATE')
-                               or has_any_column_privilege('ops.customer_product','INSERT')
-                               or exists (
-                                 select 1 from pg_attribute where attrelid='ops.customer_product'::regclass
-                                 and attnum>0 and not attisdropped and has_column_privilege('ops.customer_product',attname,'UPDATE') <>
-                                   (session_user='eu_editor' and attname in ('linked','version','updated_at','updated_by'))
-                               )
-                            """)) {
-                        if (!grants.next() || !grants.getBoolean(1) || grants.getBoolean(2) != role.equals("eu_editor")
-                                || grants.getBoolean(3)) throw new IllegalStateException("Incompatible relationship grants");
-                    }
-                }
-                if (inventory) {
-                    try (var grants = check.executeQuery("""
-                            select has_table_privilege('ops.inventory_view','SELECT'),
-                              has_table_privilege('ops.stock','SELECT'),
-                              has_table_privilege('ops.stock','DELETE,TRUNCATE')
-                              or has_any_column_privilege('ops.stock','INSERT')
-                              or exists (
-                                select 1 from pg_attribute
-                                where attrelid='ops.stock'::regclass and attnum>0 and not attisdropped
-                                and has_column_privilege('ops.stock',attname,'UPDATE') <>
-                                  (session_user='eu_editor' and attname in ('available','version','updated_at','updated_by'))
-                              )
-                            """)) {
-                        if (!grants.next() || !grants.getBoolean(1) || grants.getBoolean(2) != role.equals("eu_editor")
-                                || grants.getBoolean(3)) throw new IllegalStateException("Incompatible stock grants");
-                    }
-                }
-                try (var result = check.executeQuery("""
-                        select session_user, to_regclass('public.publication') is null,
-                          has_table_privilege('ops.orders_view','SELECT') and
-                          has_table_privilege('ops.employees_view','SELECT') and
-                          has_table_privilege('ops.products_view','SELECT') and
-                          has_function_privilege('ops.customers_query()','EXECUTE'),
-                          has_table_privilege('ops.orders','UPDATE,INSERT,DELETE') or
-                          has_table_privilege('ops.customer','UPDATE,INSERT,DELETE')
-                        """)) {
-                    if (!result.next() || !role.equals(result.getString(1)) || !result.getBoolean(2)
-                            || !result.getBoolean(3) || result.getBoolean(4) != role.equals("eu_editor")) {
-                        throw new IllegalStateException("Incompatible business grants");
-                    }
-                }
-                if (role.equals("eu_editor")) {
-                    for (String table : List.of("ops.orders", "ops.customer", "annper_evidence.receipt", "annper_evidence.changed_row")) {
-                        try (var result = check.executeQuery("select has_table_privilege('" + table + "','INSERT'),"
-                                + "has_table_privilege('" + table + "','SELECT'),has_table_privilege('" + table + "','UPDATE')")) {
-                            if (!result.next() || !result.getBoolean(1) || !result.getBoolean(2)
-                                    || result.getBoolean(3) != table.startsWith("ops.")) {
-                                throw new IllegalStateException("Missing business grant");
-                            }
-                        }
-                    }
-                }
+        for (var role : worker ? List.of("ops_worker") : List.of("eu_editor", "eu_reader", "uk_reader")) {
+            try (var connection = source(role).getConnection()) {
+                BusinessGrants.verify(connection, role, inventory, extended);
             } catch (SQLException failure) {
                 throw new StoreUnavailable(failure);
             }
@@ -134,6 +79,7 @@ public final class PostgresHub implements HubQueries, HubTargets {
 
     @Override
     public List<Map<String, Object>> read(String dataset, String region, boolean editor, Filter f) {
+        if (worker) throw new SecurityException("Worker cannot read business rows");
         if (!"EU".equals(region) && !"UK".equals(region) || editor && !"EU".equals(region)) throw new SecurityException();
         String role = editor ? "eu_editor" : "EU".equals(region) ? "eu_reader" : "uk_reader";
         if (!extended && java.util.Set.of("regions","sales","associations").contains(dataset)) throw new SecurityException();
@@ -160,7 +106,11 @@ public final class PostgresHub implements HubQueries, HubTargets {
                            status, owner, updated_at as "updatedAt"
                     from ops.orders_view where region = ?
                     """;
-            case "customers" -> """
+            case "customers" -> f.lookup() ? """
+                    select (r->>'id')::bigint as id, r->>'region' as region,
+                           r->>'name' as name, (r->>'active')::boolean as active
+                    from ops.customers_query() as t(r) where r->>'region' = ?
+                    """ : """
                     select (r->>'id')::bigint as id, r->>'version' as version, r->>'region' as region,
                            r->>'name' as name, r->>'segment' as segment, r->>'email' as email, r->>'phone' as phone,
                            (r->>'active')::boolean as active, r->>'account_manager' as "accountManager", r->>'notes' as notes
