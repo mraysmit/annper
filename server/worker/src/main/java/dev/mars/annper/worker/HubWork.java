@@ -3,9 +3,10 @@ package dev.mars.annper.worker;
 import dev.mars.annper.authoring.StudioStore;
 import dev.mars.annper.changes.HubTargets;
 import dev.mars.annper.changes.OperationStore;
+import dev.mars.annper.definition.ApplicationCatalogue;
+import dev.mars.annper.definition.DefinitionReview;
 import dev.mars.annper.query.HubQueries;
 import dev.mars.annper.startup.Settings;
-import dev.mars.annper.values.ApplicationId;
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.event.Observes;
@@ -25,13 +26,16 @@ class HubWork {
     private final HubTargets targets;
     private final HubQueries queries;
     private final Settings settings;
+    private final ApplicationCatalogue catalogue;
 
-    HubWork(OperationStore operations, StudioStore studio, HubTargets targets, HubQueries queries, Settings settings) {
+    HubWork(OperationStore operations, StudioStore studio, HubTargets targets, HubQueries queries, Settings settings,
+            ApplicationCatalogue catalogue) {
         this.operations = operations;
         this.studio = studio;
         this.targets = targets;
         this.queries = queries;
         this.settings = settings;
+        this.catalogue = catalogue;
     }
 
     void start(@Observes StartupEvent event) {
@@ -88,7 +92,10 @@ class HubWork {
 
     private void publish() {
         try {
-            studio.publishDue(new ApplicationId("ops"), queries::verify);
+            studio.publishDue(catalogue.provider().application(), catalogue.compilerIdentity(), (draft, published) -> {
+                DefinitionReview.verify(catalogue, draft, published);
+                queries.verify();
+            });
         } catch (RuntimeException failure) {
             LOG.warnf("Cannot process scheduled publication (%s)", failure.getClass().getSimpleName());
         }
