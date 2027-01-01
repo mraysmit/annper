@@ -10,6 +10,7 @@ export function Sales({ screen, version, active, options, locale, refreshId, rea
   const [period, select] = useState('all')
   const [error, fail] = useState(false)
   const [revision, refresh] = useState(0)
+  const loaded = useRef(0)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { if (active) heading.current?.focus() }, [active])
   useEffect(() => {
@@ -17,7 +18,10 @@ export function Sales({ screen, version, active, options, locale, refreshId, rea
     let live = true
     show(undefined)
     fail(false)
-    salesRows(version).then(items => { if (live) show(items) }).catch(() => { if (live) fail(true) })
+    const requested = revision + refreshId
+    salesRows(version, requested !== loaded.current).then(items => {
+      if (live) { loaded.current = requested; show(items) }
+    }).catch(() => { if (live) fail(true) })
     return () => { live = false }
   }, [active,version,revision,refreshId])
   const visible = period === 'all' ? data : data?.slice(-Number(period))
