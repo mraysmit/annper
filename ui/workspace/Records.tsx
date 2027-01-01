@@ -12,19 +12,41 @@ export type RecordsProps = {
   locale: string; active: boolean; refreshId: number
   changed: (saved?: boolean) => void
   reattach?: () => void
+  refused?: (reason: RequestError) => void
+  suspended?: boolean
+  blocked?: boolean
 }
 type Field = Screen['fields'][number]
 type Action = 'INSERT' | 'UPDATE' | 'DELETE'
-type Draft = { action: Action; original: Row; values: Row; latest?: Row; pending?: Batch; reference?: string }
+type Draft = {
+  action: Action; original: Row; values: Row; version: string; shape: string; revalidate?: boolean
+  conflict?: boolean; latest?: Row; pending?: Batch; reference?: string
+}
 type Filters = Record<string, string>
 
 const criteria: Record<string, string> = {
   search: 'Search', region: 'Region', customer: 'Customer', from: 'From date', status: 'Status', hideCancelled: 'Hide cancelled',
 }
 
-export function Records({ screen, layout, lookups, version, options, locale, active, refreshId, changed, reattach }: RecordsProps) {
+function editValues(fields: Field[], row?: Row) {
+  const values: Row = {}
+  for (const field of fields) {
+    values[field.id] = row?.[field.id] ?? (field.id === 'active' ? true : field.id === 'status' ? 'Draft' : null)
+  }
+  return values
+}
+
+function focusReview(heading: HTMLHeadingElement | null) {
+  heading?.focus()
+}
+
+export function Records({ screen, layout, lookups, version, options, locale, active, refreshId, changed, reattach,
+  refused, suspended, blocked }: RecordsProps) {
   const heading = useRef<HTMLHeadingElement>(null)
   const tableBody = useRef<HTMLTableSectionElement>(null)
+  const mounted = useRef(false)
+  const previous = useRef(0)
+  const form = useRef<HTMLFormElement>(null)
   const [sort, setSort] = useState<Sort>()
   const { format, order } = useMemo(() => displayFormat(locale, lookups), [locale, lookups])
   const [data, setData] = useState<Row[]>([])
@@ -32,17 +54,20 @@ export function Records({ screen, layout, lookups, version, options, locale, act
   const [showFilters, toggle] = useState(false)
   const [refresh, reload] = useState(0)
   const [draft, setDraft] = useState<Draft>()
+  const [reviewError, failReview] = useState('')
+  const [closed, closePending] = useState(false)
   const [picker, pick] = useState<Field>()
   const [query, search] = useState('')
   const [discard, askDiscard] = useState(false)
   const [error, setError] = useState('')
+  const [readError, failRead] = useState('')
   const [notice, setNotice] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [group, setGroup] = useState(false)
   const grid = screen.type === 'grid'
   const allowed = (name: string) => options.includes(name)
-  const preference = useFilters(version, active && grid && allowed('Filter'))
+  const preference = useFilters(version, active && !suspended && grid && allowed('Filter'), refused)
   const { filters, apply } = preference
   const display = useMemo(() => order(data, group, sort), [order, data, group, sort])
   const dirty = !!draft && (draft.action === 'INSERT' || Object.entries(draft.values)
@@ -50,37 +75,91 @@ export function Records({ screen, layout, lookups, version, options, locale, act
   useDraftProtection(dirty || busy || !!draft?.pending)
   const index = Math.max(0, display.findIndex(row => row.id === selected))
   const current = display[index]
-  const editable = screen.fields.filter(field => !field.generated)
+  const editable = useMemo(() => screen.fields.filter(field => !field.generated), [screen])
+  // Captions and layout order do not affect the submitted change. Field rules and choice sets do.
+  const shape = JSON.stringify(editable.map(f => [f.id, f.type, f.list, f.required, f.maxLength,
+    f.list && (layout.codes[f.list] ?? layout.lookups[f.list])]).sort())
+  const checking = !!draft && !draft.pending && (draft.version !== version || draft.conflict && !draft.latest)
+  const locked = !!blocked || !!draft?.pending
   const matches = picker && draft ? choices(picker, draft)?.filter(row =>
     (row.id + ' ' + row.name).toLocaleLowerCase(locale).includes(query.trim().toLocaleLowerCase(locale))) : []
   const label = screen.id === 'orders' ? 'order' : screen.id === 'customers' ? 'customer' : 'record'
   const submitLabel = draft?.pending ? 'Check status' : draft?.action === 'DELETE' ? 'Delete' : 'Save'
   useEffect(() => {
-    if (!active || preference.loading) return
-    let alive = true
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+  useEffect(() => {
+    setData([])
     setLoading(true)
-    setError('')
-    rows(screen.id, version, filters).then(result => {
+    setSort(undefined)
+    toggle(false)
+    pick(undefined)
+    search('')
+    askDiscard(false)
+    failReview('')
+  }, [version])
+  useEffect(() => {
+    if (!active || suspended || preference.loading) return
+    let alive = true
+    const force = previous.current !== refreshId
+    previous.current = refreshId
+    setLoading(true)
+    failRead('')
+    rows(screen.id, version, filters, force).then(result => {
       if (alive) setData(result)
     }).catch(reason => {
-      if (alive) { setData([]); setError(reason instanceof RequestError ? reason.message : 'Unable to read records.') }
+      if (!alive) return
+      if (reason instanceof RequestError) refused?.(reason)
+      setData([])
+      failRead(reason instanceof RequestError ? reason.message : 'Unable to read records.')
     }).finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
-  }, [version, screen.id, refresh, filters, active, refreshId, preference.loading])
+  }, [version, screen.id, refresh, filters, active, refreshId, preference.loading, suspended, refused])
+
+  // A publication can change row scope without changing the list of available commands.
+  // Never infer access from a cached list or expose an old row while this check is outstanding.
+  useEffect(() => {
+    if (!draft || !checking || busy || suspended || reviewError || !active) return
+    let alive = true
+    const id = String(draft.original.id)
+    const verify = draft.action === 'INSERT' ? Promise.resolve([]) : rows(screen.id, version, { id }, true)
+    verify.then(items => {
+      if (!alive) return
+      const latest = items[0]
+      if (draft.action !== 'INSERT' && (items.length !== 1 || !latest || latest.id !== id || !latest.version)) {
+        setDraft(undefined)
+        setError('This record is no longer available.')
+        reload(n => n + 1)
+        return
+      }
+      const conflict = draft.conflict || (latest && latest.version !== draft.original.version)
+      const values = editValues(editable, latest)
+      for (const field of editable) {
+        if (Object.hasOwn(draft.values, field.id)) values[field.id] = draft.values[field.id]!
+      }
+      setDraft({ ...draft, version, shape, values,
+        revalidate: draft.revalidate || draft.shape !== shape,
+        conflict, latest: conflict ? latest : undefined })
+    }).catch(reason => {
+      if (!alive) return
+      if (reason instanceof RequestError) refused?.(reason)
+      failReview(reason instanceof RequestError ? reason.message : 'Unable to check the current record.')
+    })
+    return () => { alive = false }
+  }, [draft, checking, busy, suspended, reviewError, active, screen.id, version, editable, shape, refused])
 
   function start(action: Action, row?: Row) {
+    if (locked || draft) return
     setError('')
     setNotice('')
-    const values: Row = {}
-    for (const field of editable) {
-      values[field.id] = row?.[field.id] ?? (field.id === 'active' ? true : field.id === 'status' ? 'Draft' : null)
-    }
-    setDraft({ action, original: row ?? {}, values })
+    failReview('')
+    setDraft({ action, original: row ?? {}, values: editValues(editable, row), version, shape })
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (!draft || busy || draft.latest) return
+    if (!draft || busy || checking || draft.latest || (!draft.pending && (blocked || draft.revalidate))) return
     const { original, values, action } = draft
     const fields = action === 'DELETE' ? {} : Object.fromEntries(Object.entries(values)
       .filter(([key, value]) => action === 'INSERT' || value !== original[key]))
@@ -94,13 +173,12 @@ export function Records({ screen, layout, lookups, version, options, locale, act
     setError('')
     try {
       const result = draft.pending ? await checkSave(screen.id, batch) : await saveRows(screen.id, batch, reference)
+      if (!mounted.current) return
       if (result.outcome === 'UNKNOWN' || result.outcome === 'IN_PROGRESS') {
         setDraft({ ...draft, pending: batch, reference })
         setError('Outcome unknown. Check the original request before changing this record. Correlation ID ' + reference)
       } else if (result.outcome === 'CONFLICT') {
-        const latest = (await rows(screen.id, version, { id: String(original.id) }))[0]
-        if (!latest) { setDraft(undefined); reload(n => n + 1); setError('This record is no longer available.'); return }
-        setDraft({ ...draft, latest, pending: undefined })
+        setDraft({ ...draft, conflict: true, pending: undefined })
       } else if (result.outcome !== 'COMMITTED') {
         setDraft({ ...draft, pending: undefined })
         setError('The change was not saved. Check your entries. Correlation ID ' + reference)
@@ -112,14 +190,16 @@ export function Records({ screen, layout, lookups, version, options, locale, act
         changed(true)
       }
     } catch (reason) {
+      if (!mounted.current) return
       if (reason instanceof RequestError && reason.status < 500) {
         setError(reason.message)
-        if ([401, 403, 409].includes(reason.status)) location.reload()
+        refused?.(reason)
+        if (reason.status === 409 && !draft.pending) setDraft({ ...draft, revalidate: true })
       } else {
         setDraft({ ...draft, pending: batch, reference })
         setError('Unable to confirm the outcome. Check the original request. Correlation ID ' + reference)
       }
-    } finally { setBusy(false) }
+    } finally { if (mounted.current) setBusy(false) }
   }
 
   function choices(field: Field, edit: Draft) {
@@ -165,6 +245,21 @@ export function Records({ screen, layout, lookups, version, options, locale, act
     select('')
   }
 
+  function revalidate(edit: Draft) {
+    if (!form.current?.reportValidity()) return
+    const invalid = editable.find(field => {
+      const value = String(edit.values[field.id] ?? '')
+      const codes = layout.codes[field.list ?? '']
+      const lookup = choices(field, edit)
+      return (field.maxLength > 0 && value.length > field.maxLength) ||
+        (!!value && (codes && !codes.includes(value) || lookup && !lookup.some(item => item.id === value)))
+    })
+    if (invalid) { setError('Check ' + invalid.label + ' against the current definition.'); return }
+    setError('')
+    setDraft({ ...edit, revalidate: false })
+  }
+
+  if (suspended || !active) return null
   return <>
     <div className="section">
       <div className="toolbar"><h3 ref={heading} tabIndex={-1}>{screen.title}</h3>
@@ -175,12 +270,15 @@ export function Records({ screen, layout, lookups, version, options, locale, act
         {reattach ? <Button onClick={() => { reattach(); heading.current?.focus() }}>Reattach</Button>
           : allowed('Detach') && <a href={'/workspace/?screen=' + encodeURIComponent(screen.id) + '&detached=1'}
             target="_blank" rel="noopener noreferrer">Detach</a>}
-        {allowed('New') && allowed('Save') && <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={() => start('INSERT')}>New</Button>}
-        {allowed('Save') && (!grid || allowed('Edit')) && <Button icon={<EditOutlined aria-hidden />} disabled={!current || loading}
+        {allowed('New') && allowed('Save') && <Button type="primary" disabled={locked} icon={<PlusOutlined aria-hidden />} onClick={() => start('INSERT')}>New</Button>}
+        {allowed('Save') && (!grid || allowed('Edit')) && <Button icon={<EditOutlined aria-hidden />} disabled={locked || !current || loading}
           onClick={() => start('UPDATE', current)}>Edit</Button>}
-        {allowed('Delete') && <Button danger icon={<DeleteOutlined aria-hidden />} disabled={!current || loading}
+        {allowed('Delete') && <Button danger icon={<DeleteOutlined aria-hidden />} disabled={locked || !current || loading}
           onClick={() => start('DELETE', current)}>Delete</Button>}
       </div>
+      {blocked && !draft?.pending && <p role="status">Check Recent operations before making another change.</p>}
+      {closed && draft?.pending && <div role="alert">Save unconfirmed. Correlation ID {draft.reference}{' '}
+        <Button onClick={() => closePending(false)}>Review save</Button></div>}
       {!showFilters && Object.keys(filters).length > 0 && <div className="toolbar criteria">
         {Object.entries(filters).map(([name, value]) => {
           const caption = name === 'customer' ? lookups.customers?.find(row => row.id === value)?.name ?? value : value
@@ -211,9 +309,10 @@ export function Records({ screen, layout, lookups, version, options, locale, act
       {preference.error && <div role="alert">{preference.error}
         <Button onClick={preference.check}>Check saved filters</Button></div>}
       {preference.notice && <p role="status">{preference.notice}</p>}
+      {readError && <div role="alert">{readError} <Button onClick={() => changed()}>Retry</Button></div>}
       {!draft && error && <p role="alert">{error}</p>}
       {notice && <p role="status" className="notice">{notice}</p>}
-      {loading ? <p role="status">Loading records…</p> : !current ? <p role="status">No records found.</p> :
+      {loading ? <p role="status">Loading records…</p> : readError ? null : !current ? <p role="status">No records found.</p> :
         <div className="toolbar">
           {!grid && allowed('Previous') && <Button disabled={index === 0} onClick={() => select(String(display[index - 1]?.id))}>Previous</Button>}
           <span className="quiet" role="status" aria-atomic="true">{grid ? data.length.toLocaleString(locale) + ' ' + label + (data.length === 1 ? '' : 's')
@@ -247,32 +346,37 @@ export function Records({ screen, layout, lookups, version, options, locale, act
             : <td key={field.id} className={field.type === 'decimal' ? 'amount' : ''}>{format(field, row)}</td>)}
         </tr>)}</tbody></table>
     </div>}
-    {draft && <Dialog title={({ INSERT: 'New ', UPDATE: 'Edit ', DELETE: 'Delete ' })[draft.action] + label}
+    {draft && !closed && <Dialog title={({ INSERT: 'New ', UPDATE: 'Edit ', DELETE: 'Delete ' })[draft.action] + label}
       close={() => {
         if (busy) return
-        if (draft.latest) { setDraft({ ...draft, latest: undefined }); return }
-        if (!draft.pending && dirty) { askDiscard(true); return }
-        if (draft.pending) setNotice('Save unconfirmed. Check Recent operations before submitting another change.')
+        if (draft.latest) { setDraft({ ...draft, conflict: false, latest: undefined }); return }
+        if (draft.pending) { closePending(true); return }
+        if (dirty) { askDiscard(true); return }
         setDraft(undefined)
         setError('')
       }} cancelLabel={draft.pending ? 'Close draft' : 'Cancel'}>
       {error && <p role="alert">{error}</p>}
-      {draft.latest ? <>
-        <h3>This record has changed</h3>
+      {checking ? reviewError ? <div role="alert">{reviewError} <Button onClick={() => failReview('')}>Retry</Button></div>
+        : <p role="status">Checking the current record…</p> : draft.latest ? <>
+        <h3 tabIndex={-1} ref={focusReview}>This record has changed</h3>
         <div className="scroll"><table><thead><tr><th>Field</th><th>Original</th><th>Latest</th><th>Mine</th></tr></thead>
           <tbody>{editable.map(f => <tr key={f.id}><td>{f.label}</td><td>{format(f, draft.original)}</td>
             <td>{format(f, draft.latest!)}</td><td>{format(f, draft.values)}</td></tr>)}</tbody></table></div>
-        <div className="toolbar"><Button onClick={() => { setDraft(undefined); reload(n => n + 1) }}>Use latest</Button>
+        <div className="toolbar"><Button onClick={() => { setDraft(undefined); changed() }}>Use latest</Button>
           <Button onClick={() => {
             const latest = draft.latest!
             const values = { ...draft.values }
             editable.forEach(f => { if (values[f.id] === draft.original[f.id]) values[f.id] = latest[f.id] ?? null })
-            setDraft({ ...draft, original: latest, values, latest: undefined })
+            setDraft({ ...draft, original: latest, values, conflict: false, latest: undefined })
           }}>Use mine</Button></div>
-      </> : <form onSubmit={submit} className="detail">
-        {draft.action === 'DELETE' ? <p>Delete {draft.original.id}? This change cannot be undone.</p>
+      </> : <form onSubmit={submit} ref={form} className="detail">
+        {draft.revalidate && !draft.pending && <p role="alert">The definition changed. Revalidate your entries or discard this draft.</p>}
+        {draft.pending && draft.version !== version ? null : draft.action === 'DELETE'
+          ? <p>Delete {draft.original.id}? This change cannot be undone.</p>
           : <fieldset className="formGrid" disabled={busy || !!draft.pending}>{editable.map(field => control(field, draft))}</fieldset>}
-        <div className="formActions"><Button type="primary" htmlType="submit" danger={draft.action === 'DELETE'}
+        <div className="formActions">
+          {draft.revalidate && !draft.pending && <Button onClick={() => revalidate(draft)}>Revalidate</Button>}
+          <Button type="primary" htmlType="submit" danger={draft.action === 'DELETE'} disabled={!draft.pending && (blocked || draft.revalidate)}
           aria-label={submitLabel} aria-busy={busy} loading={busy}>{submitLabel}</Button></div>
       </form>}
     </Dialog>}
