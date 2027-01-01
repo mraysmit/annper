@@ -14,6 +14,7 @@ import dev.mars.annper.values.Digest;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.ConcurrentModificationException;
@@ -23,6 +24,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.eclipse.microprofile.openapi.annotations.Operation;
+import org.eclipse.microprofile.openapi.annotations.headers.Header;
+import org.eclipse.microprofile.openapi.annotations.media.Content;
+import org.eclipse.microprofile.openapi.annotations.media.Schema;
+import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 
 @Path("/api/v1/hub")
 @Produces(MediaType.APPLICATION_JSON)
@@ -31,6 +36,7 @@ public class HubResource {
     @Inject PublishedAccess access;
     @Inject ApplicationCatalogue catalogue;
     @Inject HubQueries queries;
+    @Inject HubReadCache cache;
     @Inject HubTargets targets;
     @Inject OperationStore operations;
     @Inject MutationGuard guard;
@@ -102,11 +108,36 @@ public class HubResource {
         return Set.copyOf(names);
     }
 
+    private HubReadCache.Authority authority(PublishedAccess.Access actor) {
+        var cookie = context.request().getCookie("q_session");
+        if (cookie == null) throw new SecurityException();
+        return HubReadCache.Authority.of(Digest.of(cookie.getValue()), actor, catalogue);
+    }
+
     @GET
     @Path("layout")
     @Operation(operationId = "hubLayout")
-    public HubSchema.Layout layout(@QueryParam("definitionVersion") String version) {
+    @APIResponse(responseCode = "200", description = "Authorized layout",
+            headers = @Header(name = "ETag", schema = @Schema(implementation = String.class)),
+            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = HubSchema.Layout.class)))
+    @APIResponse(responseCode = "304", description = "Authorized layout unchanged",
+            headers = @Header(name = "ETag", schema = @Schema(implementation = String.class)))
+    public Response layout(@QueryParam("definitionVersion") String version, @QueryParam("refresh") boolean refresh,
+                           @HeaderParam("If-None-Match") String condition) {
         var actor = current(version);
+        validateQuery(Set.of("definitionVersion", "refresh"));
+        return cache.layout(authority(actor), refresh, () -> projectLayout(actor)).response(condition);
+    }
+
+    private void validateQuery(Set<String> supported) {
+        var parameters = context.queryParams();
+        for (var name : parameters.names()) {
+            if (!supported.contains(name) || parameters.getAll(name).size() != 1) throw new IllegalArgumentException();
+            if (name.equals("refresh") && !Set.of("true", "false").contains(parameters.get(name))) throw new IllegalArgumentException();
+        }
+    }
+
+    private HubSchema.Layout projectLayout(PublishedAccess.Access actor) {
         var layout = HubSchema.compile(catalogue, HubSchema.JSON.readTree(actor.content()).path("layout"));
         var screens = new ArrayList<HubSchema.Screen>();
         var codes = new java.util.HashMap<String, List<String>>();
@@ -124,18 +155,24 @@ public class HubResource {
             }
             screens.add(new HubSchema.Screen(screen.id(), screen.title(), screen.type(), visible, screen.criteria()));
         }
-        return new HubSchema.Layout(screens, codes, lookups);
+        return new HubSchema.Layout(List.copyOf(screens), Map.copyOf(codes), Map.copyOf(lookups));
     }
 
     @GET
     @Path("{dataset}/rows")
     @Operation(operationId = "hubRows")
-    public Page read(@PathParam("dataset") String dataset, @QueryParam("definitionVersion") String version,
+    @APIResponse(responseCode = "200", description = "Authorized page of at most 50 rows",
+            headers = @Header(name = "ETag", schema = @Schema(implementation = String.class)),
+            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = Page.class)))
+    @APIResponse(responseCode = "304", description = "Authorized page unchanged",
+            headers = @Header(name = "ETag", schema = @Schema(implementation = String.class)))
+    public Response read(@PathParam("dataset") String dataset, @QueryParam("definitionVersion") String version,
                      @QueryParam("after") String after, @QueryParam("id") String id,
                      @QueryParam("status") String status, @QueryParam("search") String search,
                      @QueryParam("region") String region, @QueryParam("customer") String customer,
                      @QueryParam("from") String from, @QueryParam("hideCancelled") boolean hideCancelled,
-                     @QueryParam("product") String product, @QueryParam("lookup") boolean lookup) {
+                     @QueryParam("product") String product, @QueryParam("lookup") boolean lookup,
+                     @QueryParam("refresh") boolean refresh, @HeaderParam("If-None-Match") String condition) {
         var actor = current(version);
         boolean labels = lookup || dataset.equals("products") || dataset.equals("employees");
         var scope = labels ? catalogue.business().lookup(actor.member(), actor.region(), dataset)
@@ -146,13 +183,10 @@ public class HubResource {
         if (search != null && !allowed.contains("Search")
                 || (status != null || customer != null && !links || region != null || from != null || hideCancelled)
                 && !allowed.contains("Filter")) throw new SecurityException();
-        var parameters = context.queryParams();
         if (dataset.equals("inventory") != (product != null)) throw new IllegalArgumentException();
-        var supported = labels ? Set.of("definitionVersion", "after", "id", "lookup")
-                : Set.of("definitionVersion", "after", "id", "status", "search", "region", "customer", "from", "hideCancelled", "product");
-        for (var name : parameters.names()) {
-            if (!supported.contains(name) || parameters.getAll(name).size() != 1) throw new IllegalArgumentException();
-        }
+        var supported = labels ? Set.of("definitionVersion", "after", "id", "lookup", "refresh")
+                : Set.of("definitionVersion", "after", "id", "status", "search", "region", "customer", "from", "hideCancelled", "product", "refresh");
+        validateQuery(supported);
         if (!dataset.equals("orders") && (status != null || search != null || customer != null && !links || region != null
                 || from != null || hideCancelled)) throw new IllegalArgumentException();
         if (status != null && !HubSchema.CODES.get("order-status").contains(status)
@@ -166,11 +200,15 @@ public class HubResource {
                 customer == null ? null : HubSchema.key("customers", customer), date, hideCancelled,
                 product == null ? null : HubSchema.key("products", product), labels);
         long start = System.nanoTime();
-        var rows = queries.read(dataset, actor.region(), !labels && actor.editor(), filter);
-        LOG.infof("Read provider=%s dataset=%s version=%d rows=%d durationMs=%d", catalogue.provider().connection(),
-                dataset, actor.version(), Math.min(100, rows.size()), (System.nanoTime() - start) / 1_000_000);
-        return new Page(rows.stream().limit(100).map(scope::project).toList(),
-                rows.size() > 100 ? (String) rows.get(99).get("id") : null);
+        var result = cache.page(authority(actor), scope, filter, refresh, () -> operations.hubGeneration(dataset), () -> {
+            var rows = queries.read(dataset, actor.region(), !labels && actor.editor(), filter);
+            var projected = rows.stream().limit(HubQueries.PAGE_SIZE).map(scope::project).toList();
+            return new Page(projected, rows.size() > HubQueries.PAGE_SIZE ? (String) projected.getLast().get("id") : null);
+        });
+        LOG.infof("Read provider=%s dataset=%s version=%d rows=%d cache=%s durationMs=%d", catalogue.provider().connection(),
+                dataset, actor.version(), ((Page) result.body()).rows().size(), result.hit() ? "hit" : result.tag() == null ? "bypass" : "load",
+                (System.nanoTime() - start) / 1_000_000);
+        return result.response(condition);
     }
 
     private static long rowKey(String dataset, String id, String customer) {
