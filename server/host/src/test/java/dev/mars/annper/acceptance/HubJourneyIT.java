@@ -58,7 +58,7 @@ class HubJourneyIT {
         exercise(root, Profile.EXTENDED);
     }
 
-    enum Profile { JOURNEY, INVENTORY, EXTENDED, CHANGES, CLEANUP }
+    enum Profile { JOURNEY, INVENTORY, EXTENDED, CHANGES, READS, CLEANUP }
 
     void exercise(Path root, Profile profileRun) throws Exception {
         String secret = UUID.randomUUID().toString();
@@ -85,6 +85,7 @@ class HubJourneyIT {
             case JOURNEY, INVENTORY -> List.of();
             case EXTENDED -> List.of("adder","remover","salesonly","ordersonly");
             case CHANGES -> InteractiveChangeProfile.editors();
+            case READS -> List.of("readerprofile");
             case CLEANUP -> List.of("soak");
         };
         identities.addAll(editors);
@@ -172,6 +173,10 @@ class HubJourneyIT {
                     }
                     if (profileRun == Profile.CHANGES) {
                         InteractiveChangeProfile.measure(origin, key, tlsPassword, platform, business, host, this::login);
+                        return;
+                    }
+                    if (profileRun == Profile.READS) {
+                        InteractiveReadProfile.measure(origin, key, tlsPassword, platform, business, login("readerprofile"));
                         return;
                     }
                     assertTrue(host.output().contains("Support lookup failed before audit commit"));
@@ -434,7 +439,15 @@ class HubJourneyIT {
         assertEquals("11", business.query("select count(*) from annper_evidence.receipt"));
 
         var maker = login("maker");
+        click(second,"Edit");
+        second.locator("dialog").getByLabel("Notes").fill("Still editing");
         call(maker,STUDIO,command("rollback",call(maker,STUDIO,null,200)).put("version",1),200);
+        second.evaluate("() => window.dispatchEvent(new Event('focus'))");
+        second.locator("button.tab").filter(new Locator.FilterOptions().setHasText("Order register EU")).waitFor();
+        second.locator("dialog").getByLabel("Notes").waitFor();
+        assertEquals("Still editing",second.locator("dialog").getByLabel("Notes").inputValue());
+        assertEquals("0606|Keep this change",business.query("select phone,notes from ops.customer where id=41"));
+        second.close();
         assertFalse(call(maker,STUDIO,null,200).path("canPreview").asBoolean());
         call(maker, STUDIO + "/preview", Map.of(), 403);
         editor.reload();
@@ -443,13 +456,39 @@ class HubJourneyIT {
         checkDisplays.accept(editor, maker);
         checkPaging(editor, business, version);
         checkMissingReceipt(editor, platform, business);
-        checkPermissionApproval(maker);
-        platform.query("""
-                begin;
-                update publication set revision=revision+1 where application='ops';
-                update definition_state set state='WITHDRAWN' where application='ops' and state='PUBLISHED';
-                commit
-                """);
+        var rollback = checkPermissionApproval(maker);
+        String stale = HUB+"layout?definitionVersion="+version;
+        call(editor,stale,null,409);
+        var active = call(editor,SESSION,null,200).at("/applications/0");
+        assertFalse(active.path("screens").valueStream().filter(s -> s.path("id").asString().equals("orders"))
+                .findFirst().orElseThrow().path("options").toString().contains("Save"));
+        String activeDigest = active.path("definitionVersion").asString();
+        call(editor,HUB+"orders/changes",batch(activeDigest,"UPDATE","O51","3",Map.of("owner","Denied")),403);
+        String layout = HUB+"layout?definitionVersion="+activeDigest;
+        var tag = conditional(editor,layout,"",200).tag();
+        var approved = reviewDraft(rollback);
+        var queued = call(maker,STUDIO,command("schedule",approved).put("scheduledAt",
+                java.time.Instant.now().plusSeconds(600).toString()),200);
+        int number = queued.path("versions").valueStream().filter(v -> v.path("state").asString().equals("PUBLISHED"))
+                .findFirst().orElseThrow().path("number").asInt();
+        var withdraw = command("withdraw",queued).put("version",number);
+        call(maker,STUDIO,withdraw,409);
+        withdraw.put("scheduledAt",queued.path("scheduledAt").asString());
+        call(maker,STUDIO,withdraw.deepCopy().put("version",number+1),409);
+        call(visitor,STUDIO,withdraw,403);
+        maker.navigate(origin+"/studio/");
+        click(maker,"Versions");
+        approveDialog(maker,"Withdraw");
+        call(maker,STUDIO,withdraw,409);
+        var withdrawn = call(maker,STUDIO,null,200);
+        assertTrue(withdrawn.path("published").isNull());
+        assertTrue(withdrawn.path("scheduledAt").isNull());
+        assertEquals(queued.at("/draft/content"),withdrawn.at("/draft/content"));
+        assertNotEquals(queued.at("/draft/generation"),withdrawn.at("/draft/generation"));
+        assertEquals(0,withdrawn.at("/draft/reviews").size());
+        assertEquals(3,withdrawn.at("/draft/areas").size());
+        call(maker,STUDIO,command("publish",withdrawn),403);
+        conditional(editor,layout,tag,403);
         call(editor,SESSION,null,403);
         call(editor,HUB+"customers/rows?definitionVersion="+version,null,403);
         editor.reload();
@@ -460,6 +499,29 @@ class HubJourneyIT {
         var anonymous = browser.newPage();
         anonymous.navigate(origin + "/workspace/");
         call(anonymous,path,null,401);
+        var restored = reviewDraft(withdrawn);
+        call(maker, STUDIO, command("publish",restored),200);
+        assertEquals(version,call(editor,SESSION,null,200).at("/applications/0/definitionVersion").asString());
+        assertEquals("0606|Keep this change", business.query("select phone,notes from ops.customer where id=41"));
+        assertEquals(status,call(editor,path,null,200).get(0));
+        // Republishing must not regrant the support role revoked earlier in this journey.
+        var support = login("support");
+        call(support,STUDIO,null,403);
+        support.close();
+        assertEquals("1",platform.query("""
+                select count(*) from studio_event where action='withdraw' and actor='%s'
+                    and reason='Browser rehearsal' and detail='ops version %d %s'
+                """.formatted(subjects.get("maker"),number,activeDigest)));
+    }
+
+    private JsonNode reviewDraft(JsonNode state) {
+        for (var area : state.at("/draft/areas")) {
+            var role = area.asString();
+            var reviewer = login(role.equals("SECURITY") ? "policy" : role.toLowerCase(java.util.Locale.ROOT));
+            state = call(reviewer,STUDIO,command("review",state).put("area",role),200);
+            reviewer.close();
+        }
+        return state;
     }
 
     private void checkAccessibility(BrowserContext profile, Page editor, Page maker, String display) {
@@ -477,8 +539,12 @@ class HubJourneyIT {
                 boolean workspace = source == editor;
                 page.navigate(origin + (workspace ? "/workspace/" : "/studio/"));
                 page.waitForFunction("scale => Math.abs(devicePixelRatio * 100 - scale) < 0.01", scale);
-                if (workspace) page.getByText("Harbour Mill").first().waitFor();
-                else page.getByLabel("Orders title").waitFor();
+                if (workspace) {
+                    page.getByText("Harbour Mill").first().waitFor();
+                    // The startup status check can finish after the rows arrive. Scan the enabled editor controls.
+                    com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat(page.getByRole(AriaRole.BUTTON,
+                            new Page.GetByRoleOptions().setName("Delete").setExact(true))).isEnabled();
+                } else page.getByLabel("Orders title").waitFor();
                 capture(page, (workspace ? "orders-" : "studio-") + display + "-" + scale);
                 ShellChecks.scan(page);
                 if (scale == 200) {
@@ -542,9 +608,14 @@ class HubJourneyIT {
                 """);
         String path = HUB+"orders/rows?definitionVersion="+version+"&search=PagingCheck";
         var first = call(editor,path,null,200);
-        assertEquals(100,first.path("rows").size());
+        assertEquals(50,first.path("rows").size());
         var cursor = first.path("next").asString();
-        assertEquals(first.at("/rows/99/id").asString(),cursor);
+        assertEquals(first.at("/rows/49/id").asString(),cursor);
+        var middle = call(editor,path+"&after="+cursor,null,200);
+        assertEquals(50,middle.path("rows").size());
+        assertNotEquals(cursor,middle.at("/rows/0/id").asString());
+        cursor = middle.path("next").asString();
+        assertEquals(middle.at("/rows/49/id").asString(),cursor);
         var last = call(editor,path+"&after="+cursor,null,200);
         assertEquals(1,last.path("rows").size());
         assertNotEquals(cursor,last.at("/rows/0/id").asString());
@@ -568,7 +639,7 @@ class HubJourneyIT {
         assertEquals("11", business.query("select count(*) from annper_evidence.receipt"));
     }
 
-    private void checkPermissionApproval(Page maker) {
+    private JsonNode checkPermissionApproval(Page maker) {
         var state = call(maker, STUDIO, command("create",call(maker,STUDIO,null,200)),200);
         var definition = JSON.readTree(state.at("/draft/content").asString());
         for (var screen : definition.at("/policy/screens")) {
@@ -590,6 +661,7 @@ class HubJourneyIT {
         assertEquals(published.path("revision"),rollback.path("revision"));
         assertEquals(published.path("published"),rollback.path("published"));
         assertTrue(rollback.at("/draft/areas").toString().contains("SECURITY"));
+        return rollback;
     }
 
     private Page login(String name) {
@@ -604,6 +676,27 @@ class HubJourneyIT {
         page.locator("#kc-login").click();
         page.waitForURL(origin+"/workspace/");
         return page;
+    }
+
+    private record Read(String tag, String body) {}
+
+    private static Read conditional(Page page, String path, String tag, int expected) {
+        var reply = (List<?>)page.evaluate("""
+                async ([url,tag]) => {
+                  const result = await fetch(url,{cache:'no-store', headers:tag ? {'If-None-Match':tag} : {}})
+                  return [result.status, result.headers.get('ETag') || '', await result.text(),
+                          result.headers.get('X-Correlation-ID'),result.headers.get('Cache-Control')]
+                }
+                """,List.of(path,tag));
+        assertEquals(expected,reply.getFirst(),path);
+        assertNotNull(UUID.fromString(reply.get(3).toString()));
+        assertTrue(reply.get(4).toString().contains("no-store"));
+        var response = new Read(reply.get(1).toString(),reply.get(2).toString());
+        if (expected == 304) {
+            assertEquals(tag,response.tag());
+            assertEquals("",response.body());
+        } else if (!tag.isEmpty()) assertNotEquals(tag,response.tag());
+        return response;
     }
 
     private static JsonNode call(Page page, String path, Object body, int expected) {
@@ -805,6 +898,29 @@ class HubJourneyIT {
         Page east = login("east", browser.newContext().newPage()), visitor = login("visitor");
         east.getByText("£1,420.05").waitFor();
         east.getByText("Harbour Mill").first().waitFor();
+        String publishedDigest = call(east,SESSION,null,200).at("/applications/0/definitionVersion").asString();
+        String customers = HUB+"customers/rows?definitionVersion="+publishedDigest;
+        String layout = HUB+"layout?definitionVersion="+publishedDigest;
+        var layoutTag = conditional(east,layout,"",200).tag();
+        assertFalse(layoutTag.isBlank());
+        conditional(east,layout,layoutTag,304);
+        assertFalse(conditional(visitor,layout,layoutTag,200).body().contains("creditLimit"));
+        conditional(east,layout.replace(publishedDigest,"0".repeat(64)),layoutTag,409);
+        var firstRead = conditional(east,customers,"",200);
+        assertTrue(firstRead.body().contains("creditLimit"));
+        assertFalse(firstRead.tag().isBlank());
+        conditional(east,customers,firstRead.tag(),304);
+        assertFalse(conditional(visitor,customers,firstRead.tag(),200).body().contains("creditLimit"));
+        assertFalse(conditional(east,customers+"&lookup=true",firstRead.tag(),200).body().contains("creditLimit"));
+        var fresh = conditional(east,customers+"&refresh=true",firstRead.tag(),200);
+        assertFalse(fresh.tag().isBlank());
+        conditional(east,customers,fresh.tag(),304);
+        var orderPath = HUB+"orders/rows?definitionVersion="+publishedDigest;
+        var orderTag = conditional(east,orderPath,"",200).tag();
+        assertFalse(orderTag.isBlank());
+        conditional(east,orderPath,orderTag,304);
+        conditional(east,orderPath+"&status=Confirmed",orderTag,200);
+        assertEquals("O51",call(east,orderPath+"&search=Harbour%20Mill",null,200).at("/rows/0/id").asString());
         capture(east, "orders");
         click(east,"Filter");
         east.getByRole(AriaRole.SEARCH).getByLabel("Status").selectOption("Confirmed");
@@ -831,6 +947,11 @@ class HubJourneyIT {
         east.locator("dialog").getByLabel("Phone").fill("0202");
         click(east,"Save");
         east.getByText("Saved C41").waitFor();
+        // The worker is stopped. Bypass both the changed dataset and its dependants until delivery.
+        var changed = conditional(east,customers,fresh.tag(),200);
+        assertTrue(changed.body().contains("0202"));
+        assertTrue(changed.tag().isEmpty());
+        assertTrue(conditional(east,orderPath,orderTag,200).tag().isEmpty());
         detached.waitForFunction("() => [...document.querySelectorAll('input[readonly]')].some(i => i.value === '0202')");
         click(detached, "Reattach");
         assertTrue(!detached.url().contains("detached="));
@@ -908,6 +1029,7 @@ class HubJourneyIT {
         assertEquals("7",business.query("select count(*) from annper_evidence.receipt"));
         checkDiagnostics(platform, east, security);
         call(security,STUDIO,command("terminate",null).put("subject",subjects.get("east")),200);
+        conditional(east,layout,layoutTag,401);
         call(east,SESSION,null,401);
         var logout = (String) visitor.evaluate("""
                 async () => (await (await fetch('/auth/logout',{method:'POST',referrerPolicy:'origin',
