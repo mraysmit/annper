@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { activityHeaders } from './index'
+import { clearRepresentations, conditionalRead, setReadScope } from './representations'
 import type { components } from '../target/generated/annper'
 
 const text = z.string()
@@ -21,6 +22,8 @@ const result = z.object({
 const review = z.object({ area: text, reviewer: text, reason: text })
 const state = z.object({
   canPreview: z.boolean().default(false),
+  impact: z.object({ addedUsers: z.number().int().nonnegative(), removedUsers: z.number().int().nonnegative(),
+    changedUsers: z.number().int().nonnegative() }).nullish(),
   scheduledAt: z.iso.datetime().nullish(),
   subject: text, roles: list, revision: text, published: text.nullable(), template: text.nullable(),
   grants: z.array(z.object({ subject: text, role: text, proposer: text, approver: text.nullable(),
@@ -43,22 +46,32 @@ export class RequestError extends Error {
 }
 
 async function request<T>(path: string, schema: z.ZodType<T>, body?: object, headers: Record<string, string> = {},
-  method = body ? 'POST' : 'GET') {
+  method = body ? 'POST' : 'GET', read?: ReturnType<typeof conditionalRead>) {
   const response = await fetch(new URL('/api/v1/' + path, location.origin), {
     method, mode: 'same-origin', credentials: 'same-origin', cache: 'no-store',
     referrerPolicy: 'origin', redirect: 'error',
-    headers: { ...headers, ...activityHeaders(),
+    headers: { ...headers, ...read?.headers, ...activityHeaders(),
       ...(method === 'GET' ? {} : { 'Content-Type': 'application/json', 'X-Annper-CSRF': 'change' }) },
     body: body && JSON.stringify(body),
   })
+  if (response.status === 401 || response.status === 403) setReadScope()
+  if (response.status === 409) clearRepresentations()
   const id = z.guid().parse(response.headers.get('X-Correlation-ID'))
+  const tag = response.headers.get('ETag')
+  if (response.status === 304 && read) return schema.parse(read.read(tag))
   const data: unknown = await response.json()
   if (!response.ok) {
     const problem = z.object({ status: z.literal(response.status), correlationId: z.literal(id),
       detail: text, issues: z.array(z.object({ path: text })) }).parse(data)
     throw new RequestError(response.status, [problem.detail, problem.issues[0]?.path, 'Reference ' + id].filter(Boolean).join(' '))
   }
-  return schema.parse(data)
+  const parsed = schema.parse(data)
+  read?.store(tag, data)
+  return parsed
+}
+
+function readHub<T>(path: string, schema: z.ZodType<T>, refresh: boolean) {
+  return request(refresh ? path + '&refresh=true' : path, schema, undefined, {}, 'GET', conditionalRead(path, refresh))
 }
 
 export const studio = (cmd?: StudioCommand) => request('studio', state, cmd)
@@ -118,10 +131,16 @@ export const inbox = (definitionVersion: string) =>
 export const acknowledge = (definitionVersion: string, id: string) =>
   request('messages/' + z.guid().parse(id) + '/acknowledgement?' + new URLSearchParams({ definitionVersion }),
     z.object({ id: z.literal(id) }), {}, {}, 'POST')
-export const getLayout = (definitionVersion: string) =>
-  request('hub/layout?' + new URLSearchParams({ definitionVersion }), layout)
-export const saveRows = (dataset: string, batch: Batch, reference: string = crypto.randomUUID()) =>
-  request('hub/' + encodeURIComponent(dataset) + '/changes', result, batch, { 'X-Correlation-ID': reference })
+export const getLayout = (definitionVersion: string, refresh = false) =>
+  readHub('hub/layout?' + new URLSearchParams({ definitionVersion }), layout, refresh)
+export async function saveRows(dataset: string, batch: Batch, reference: string = crypto.randomUUID()) {
+  clearRepresentations()
+  try {
+    return await request('hub/' + encodeURIComponent(dataset) + '/changes', result, batch, { 'X-Correlation-ID': reference })
+  } finally {
+    clearRepresentations()
+  }
+}
 
 const statuses = z.array(z.object({
   delivery: z.enum(['PENDING', 'DELIVERED', 'ATTENTION', 'NONE']).optional(),
@@ -142,8 +161,8 @@ const scoped = { region: z.enum(['EU','UK']), version: text.regex(/^[1-9]\d*$/) 
 const regionNode = z.strictObject({ ...scoped, id: text.regex(/^R[1-9]\d*$/), parentId: text.regex(/^(R[1-9]\d*)?$/),
   name: text.min(1), type: text, status: text, owner: text, parent: text, childCount: count })
 export type RegionNode = z.infer<typeof regionNode>
-export async function regionRows(version: string, id?: string) {
-  const data = z.array(regionNode).parse(await rows('regions', version, id ? { id } : {}))
+export async function regionRows(version: string, id?: string, refresh = false) {
+  const data = z.array(regionNode).parse(await rows('regions', version, id ? { id } : {}, refresh))
   if (id && (data.length !== 1 || data[0]?.id !== id)) throw new Error('Unexpected region detail')
   const seen = new Set<string>()
   for (const item of data) {
@@ -158,8 +177,8 @@ const money = text.regex(/^(0|[1-9]\d{0,11})\.\d{2}$/)
 const sale = z.strictObject({ ...scoped, id: text.regex(/^S[1-9]\d*$/), month: text.regex(/^\d{4}-(0[1-9]|1[0-2])$/),
   actual: money, target: money })
 export type Sale = z.infer<typeof sale>
-export async function salesRows(version: string) {
-  const data = z.array(sale).parse(await rows('sales', version))
+export async function salesRows(version: string, refresh = false) {
+  const data = z.array(sale).parse(await rows('sales', version, {}, refresh))
   if (new Set(data.map(item => item.month)).size !== data.length || data.some(item => item.region !== data[0]?.region))
     throw new Error('Unexpected sales data')
   return data.sort((a,b) => a.month.localeCompare(b.month))
@@ -189,18 +208,18 @@ export async function checkSave(dataset: string, batch: Batch) {
   if (matches.length !== 1 || status?.dataset !== dataset) throw new Error('Unconfirmed save')
   return { ...status, rows: [] }
 }
-export async function lookupRows(dataset: string, version: string): Promise<Row[]> {
+export async function lookupRows(dataset: string, version: string, refresh = false): Promise<Row[]> {
   const labels = z.strictObject({ id: text, name: text })
   const schema = dataset === 'customers' ? labels.extend({ active: z.boolean() }) : labels
-  return z.array(schema).parse(await rows(dataset, version, { lookup: 'true' }))
+  return z.array(schema).parse(await rows(dataset, version, { lookup: 'true' }, refresh))
 }
 
-export async function rows(dataset: string, definitionVersion: string, filters: Record<string, string> = {}) {
+export async function rows(dataset: string, definitionVersion: string, filters: Record<string, string> = {}, refresh = false) {
   const params = new URLSearchParams({ ...filters, definitionVersion })
   const records: Row[] = []
   const seen = new Set<string>()
   for (;;) {
-    const answer = await request('hub/' + encodeURIComponent(dataset) + '/rows?' + params, page)
+    const answer = await readHub('hub/' + encodeURIComponent(dataset) + '/rows?' + params, page, refresh)
     records.push(...answer.rows)
     if (!answer.next) return records
     if (seen.has(answer.next)) throw new Error('Invalid page cursor')
