@@ -11,6 +11,7 @@ import java.util.ConcurrentModificationException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -98,12 +99,10 @@ public final class PostgresStudio implements StudioStore {
                 verify.accept(draft, tx.published());
             } catch (SecurityException | ConcurrentModificationException | IllegalStateException | IllegalArgumentException
                     | dev.mars.annper.values.StoreUnavailable invalid) {
-                tx.cancel();
-                sql.update("delete from studio_review where application=?",application.value());
                 String reason = scheduled.compiler().equals(compiler)
                         ? "Recheck failed: " + invalid.getClass().getSimpleName()
                         : "Catalogue or compiler changed";
-                tx.audit("scheduleCancelled", scheduled.digest(), reason);
+                tx.invalidateReviews(scheduled.generation() + " " + scheduled.digest(), reason);
                 return null;
             }
             tx.publish(scheduled.reason());
@@ -258,6 +257,16 @@ public final class PostgresStudio implements StudioStore {
                     """, area, actor(), reason, app.value()) != 1) throw new ConcurrentModificationException();
         }
 
+        public void invalidateReviews(String reference, String reason) {
+            boolean cancelled = sql.update("delete from studio_schedule where application=?", app.value()) != 0;
+            int reviews = sql.update("delete from studio_review where application=?", app.value());
+            if (cancelled || reviews != 0) {
+                // A confirmation opened before the failed check must not be replayed after recovery.
+                sql.update("update studio_draft set generation=nextval('studio_generation') where application=?", app.value());
+            }
+            audit(cancelled ? "scheduleCancelled" : "validationFailed", reference, reason);
+        }
+
         private Publication publication() {
             long revision = revision();
             var states = new HashMap<Integer, PublicationState>();
@@ -266,7 +275,7 @@ public final class PostgresStudio implements StudioStore {
         }
 
         private void requireReady(Draft draft) {
-            if (!roles().contains(Role.CONFIGURATOR) || draft.areas().isEmpty()
+            if (!roles().contains(Role.CONFIGURATOR) || draft.areas().isEmpty() || !ALL_AREAS.containsAll(draft.areas())
                     || draft.reviews().size() != draft.areas().size()
                     || draft.reviews().stream().anyMatch(r -> !draft.areas().contains(r.area())
                             || draft.contributors().contains(r.reviewer()) || actor().equals(r.reviewer()))) {
@@ -304,10 +313,39 @@ public final class PostgresStudio implements StudioStore {
             sql.update("delete from studio_draft where application=?", app.value());
         }
 
-        public void rollback(int version, String reason) {
-            if (!roles().contains(Role.CONFIGURATOR) || draft() != null) throw new SecurityException();
-            if (!PostgresReleases.save(sql, publication().rollBackTo(version), reason, by)) {
+        public void rollback(int version, String scheduledAt, String reason) {
+            changePublication(version, scheduledAt, reason, false);
+        }
+
+        public void withdraw(int version, String scheduledAt, String reason) {
+            changePublication(version, scheduledAt, reason, true);
+        }
+
+        private void changePublication(int version, String expectedSchedule, String reason, boolean withdraw) {
+            if (!roles().contains(Role.CONFIGURATOR)) throw new SecurityException();
+            var current = publication();
+            var pending = draft();
+            if (current.active().isEmpty() || !Objects.equals(expectedSchedule, scheduledAt())
+                    || current.versions().get(version) != (withdraw ? PublicationState.PUBLISHED : PublicationState.SUPERSEDED)
+                    || !withdraw && pending != null && expectedSchedule == null) {
                 throw new ConcurrentModificationException();
+            }
+            // Never make an emergency stop depend on the availability of the business database.
+            String recovery = pending == null ? published() : pending.content();
+            var changed = withdraw ? current.withdraw(version) : current.rollBackTo(version);
+            if (!PostgresReleases.save(sql, changed, reason, by)) {
+                throw new ConcurrentModificationException();
+            }
+            if (expectedSchedule != null) {
+                audit("scheduleCancelled", pending.generation() + " " + pending.digest() + " " + expectedSchedule,
+                        "Version " + current.active().orElseThrow() + " withdrawn");
+            }
+            if (withdraw || pending != null) {
+                // A new base needs a new generation. Replacing the draft also removes its approvals and schedule.
+                var contributors = new HashSet<String>();
+                if (pending != null) contributors.addAll(pending.contributors());
+                contributors.add(actor());
+                replace(recovery, ALL_AREAS, contributors);
             }
         }
 
