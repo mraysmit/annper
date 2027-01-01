@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { setReadScope } from './representations.ts'
 import type { paths } from '../target/generated/annper'
 
 const path = '/api/v1/values/validate'
@@ -22,6 +23,7 @@ export function watchActivity() {
   for (const type of events) window.addEventListener(type, input, { capture: true, passive: true })
   return () => {
     lastInput = undefined
+    setReadScope()
     for (const type of events) window.removeEventListener(type, input, true)
   }
 }
@@ -109,14 +111,21 @@ export function readSession(response: Response): Promise<SessionResult> {
 
 /** Display options only. The browser cannot select a subject or provide grants. */
 export async function getSession(): Promise<SessionResult> {
-  return readSession(await fetch(new URL(sessionPath, location.origin), {
-    headers: { Accept: 'application/json, application/problem+json', ...activityHeaders() },
-    mode: 'same-origin',
-    referrerPolicy: 'origin',
-    credentials: 'same-origin',
-    redirect: 'error',
-    cache: 'no-store',
-  }))
+  try {
+    const result = await readSession(await fetch(new URL(sessionPath, location.origin), {
+      headers: { Accept: 'application/json, application/problem+json', ...activityHeaders() },
+      mode: 'same-origin',
+      referrerPolicy: 'origin',
+      credentials: 'same-origin',
+      redirect: 'error',
+      cache: 'no-store',
+    }))
+    setReadScope(result.ok ? JSON.stringify(result.session) : undefined)
+    return result
+  } catch (error) {
+    setReadScope()
+    throw error
+  }
 }
 
 /** This check has no business side effects. Preserve decimal scale and calendar dates exactly as entered. */
