@@ -44,6 +44,7 @@ const definition = JSON.stringify({ layout, connection: 'ops-db', datasets: { or
     screens: layout.screens.map(s => ({ id: s.id, options: { Refresh: true, Delete: true } })) } })
 const studioState = () => ({
   subject: 'maker', revision: '2', canPreview: false, roles: ['CONFIGURATOR','ADMIN','SECURITY','SUPPORT','DATABASE'],
+  impact: { addedUsers: 0, removedUsers: 0, changedUsers: 0 },
   draft: { generation: '3', digest, content: definition, contributors: ['maker'], areas: ['LAYOUT'],
     reviews: [{ area: 'LAYOUT', reviewer: 'reviewer', reason: 'Verified' }] },
   template: definition, published: definition, grants: [{ subject: 'someone', role: 'SECURITY', proposer: 'other',
@@ -65,6 +66,15 @@ let supportReply: 'match' | 'none' | 'unsafe' | 'deny' = 'match'
 let previewReply: 'ok' | 'inactive' | 'stale' | 'denied' | 'unsafe' = 'ok'
 let saveReference: string | undefined
 let checks = 0
+let publication = digest
+let register = layout.screens[0]!
+let latestOrder = { ...orders[0]!, version: '2', amount: '9.10' }
+let latestCustomer = customers[0]!
+let missingOrder = false
+let failedRead = 0
+let denySave = 0
+let holdOrderRead: ((send: () => void) => void) | undefined
+let refreshed: string[] = []
 let studioFailure = 0
 let holdStudioRead: ((send: () => void) => void) | undefined
 let stockOptions: string[] | undefined
@@ -108,6 +118,14 @@ beforeEach(async () => {
   previewReply = 'ok'
   saveReference = undefined
   checks = 0
+  publication = digest
+  register = layout.screens[0]!
+  latestOrder = { ...orders[0]!, version: '2', amount: '9.10' }
+  latestCustomer = customers[0]!
+  missingOrder = false
+  failedRead = denySave = 0
+  holdOrderRead = undefined
+  refreshed = []
   studioFailure = 0
   holdStudioRead = undefined
   stockOptions = holdStockRead = undefined
@@ -118,6 +136,7 @@ beforeEach(async () => {
   server = createServer(async (req, res) => {
     const url = new URL(req.url!, 'http://localhost')
     const path = url.pathname.split('/').slice(3).join('/')
+    if (url.searchParams.get('refresh') === 'true') refreshed.push(path)
     if (path.endsWith('/rows')) reads.push(path + (url.searchParams.get('lookup') === 'true' ? ' labels' : ''))
     res.setHeader('Content-Type', 'application/json')
     res.setHeader('X-Correlation-ID', id)
@@ -184,10 +203,10 @@ beforeEach(async () => {
       send({ status: 403, type: 'denied', code: 'denied', title: 'Denied', detail: 'Access revoked', correlationId: id,
         outcome: 'rejected', retryable: false, issues: [] })
     } else if (path === 'session') send({ subject: 'user', locale: 'en-GB', applications: [
-      { id: 'ops', revision: '1', definitionVersion: digest, screens: (salesOnly ? [sales] : views()).map(s => ({
+      { id: 'ops', revision: '1', definitionVersion: publication, screens: (salesOnly ? [sales] : views()).map(s => ({
         id: s.id, options: s.id === 'inventory' ? stockOptions : s.id === 'associations' ? grants : options })) }] })
     else if (path === 'studio') send(state)
-    else if (path === 'hub/layout') send(invalidLayout ? {} : { ...layout, screens: views() })
+    else if (path === 'hub/layout') send(invalidLayout ? {} : { ...layout, screens: views().map(s => s.id === 'orders' ? register : s) })
     else if ((stockOptions || grants) && path === 'hub/products/rows') send({ rows: [
       { id: 'P1', name: 'Chair' }, { id: 'P2', name: 'Table' }], next: null })
     else if (badProjection === path) send({ rows:[{ id:'unexpected' }],next:null })
@@ -215,17 +234,28 @@ beforeEach(async () => {
       else send({ rows, next: null })
     }
     else if (path === 'hub/customers/rows') send({ rows: url.searchParams.has('lookup')
-      ? customers.map(({ id, name, active }) => ({ id, name, active })) : customers, next: null })
+      ? customers.map(({ id, name, active }) => ({ id, name, active })) : url.searchParams.has('id') ? [latestCustomer] : customers, next: null })
     else if (path === 'hub/orders/rows') {
+      if (failedRead) {
+        res.writeHead(failedRead, { 'Content-Type': 'application/problem+json' })
+        return send({ status: failedRead, correlationId: id, detail: 'Records unavailable', issues: [] })
+      }
       const filter = url.searchParams.get('status')
-      send({ rows: url.searchParams.has('id') ? [{ ...orders[0], version: '2', amount: '9.10' }]
-        : orders.filter(o => (!filter || filter === o.status) && !url.searchParams.has('search')), next: null })
+      const records = url.searchParams.has('id') ? missingOrder ? [] : [latestOrder]
+        : orders.filter(o => (!filter || filter === o.status) && !url.searchParams.has('search'))
+      const reply = () => { send({ rows: records, next: null }) }
+      if (holdOrderRead) holdOrderRead(reply)
+      else reply()
     } else if (path.endsWith('/changes')) {
       saveReference = req.headers['x-correlation-id'] as string
+      if (denySave) {
+        res.writeHead(denySave, { 'Content-Type': 'application/problem+json' })
+        return send({ status: denySave, correlationId: id, detail: 'Change refused', issues: [] })
+      }
       if (outcome === 'DROP') { res.destroy(); return }
       send({ outcome, operation: id, rows: [{ id: path === 'hub/risks/changes' ? 'K1' : 'O1', version: '2' }] })
     } else if (path === 'hub/operations') {
-      checks++
+      if (req.headers['x-annper-request-key']) checks++
       send(status === 'EMPTY' ? [] : [{ operation: id, dataset: grants ? 'associations' : stockOptions ? 'inventory' : 'orders', acceptedAt: '2026-12-28T01:00:00Z',
         outcome: status, delivery: 'PENDING' }])
     } else send({ rows: [], next: null })
@@ -312,8 +342,10 @@ test('late region details cannot replace a newer selection and refresh restores 
   await screen.findByText(/This region changed/)
   expect(screen.queryByText('Alex')).toBeNull()
   staleDetail = false
+  refreshed = []
   click('Refresh')
   await screen.findByText('Alex')
+  expect(refreshed.filter(path => path === 'hub/regions/rows')).toHaveLength(2)
 })
 
 test.each([
@@ -329,6 +361,7 @@ test.each([
   badProjection = ''
   click('Refresh')
   await screen.findByText(expected)
+  if (dataset !== 'associations') expect(refreshed).toContain('hub/' + dataset + '/rows')
   expect(screen.queryByText(error)).toBeNull()
 })
 
@@ -795,6 +828,191 @@ test('retry after invalid layout and discard protected values when access change
   expect(screen.queryByText('Amber')).toBeNull()
   click('Recent operations')
   await screen.findByText('Committed')
+})
+
+function publishOrders() {
+  publication = 'b'.repeat(64)
+  register = { ...register, title: 'Daily orders' }
+  fireEvent.focus(window)
+}
+
+test('a caption change preserves a dirty order and submits only under the newly checked definition', async () => {
+  await workspace()
+  click('Edit')
+  change('Amount', '29.05')
+  latestOrder = orders[0]!
+  publishOrders()
+  await screen.findByRole('heading', { name: 'Daily orders' })
+  await screen.findByDisplayValue('29.05')
+  expect(refreshed).toContain('hub/orders/rows')
+  click('Save')
+  await screen.findByText('Saved O1')
+  expect(writes).toEqual([expect.objectContaining({ definitionVersion: publication, changes: [
+    { action: 'UPDATE', id: 'O1', version: '1', fields: { amount: '29.05' } },
+  ] })])
+  await waitFor(() => expect(refreshed).toEqual(expect.arrayContaining([
+    'hub/layout','hub/customers/rows','hub/products/rows','hub/orders/rows',
+  ])))
+})
+
+test('a customer draft survives publication and a concurrent edit requires explicit conflict review', async () => {
+  await workspace()
+  click('Customers')
+  await screen.findByDisplayValue('Amber')
+  click('Edit')
+  const dialog = within(screen.getByRole('dialog'))
+  fireEvent.change(dialog.getByLabelText('Phone'), { target: { value: '0202' } })
+  latestCustomer = { ...customers[0]!, version: '3', name: 'Harbour' }
+  publishOrders()
+  const title = await screen.findByText('This record has changed')
+  expect(document.activeElement).toBe(title)
+  fireEvent.keyDown(title, { key: 'Enter' })
+  expect(writes).toHaveLength(0)
+  click('Use mine')
+  const current = within(screen.getByRole('dialog'))
+  expect(current.getByDisplayValue('Harbour')).toBeDefined()
+  expect(current.getByDisplayValue('0202')).toBeDefined()
+  latestCustomer = { ...latestCustomer, version: '4', phone: '0303' }
+  outcome = 'CONFLICT'
+  click('Save')
+  await screen.findByText('This record has changed')
+  expect(writes[0]).toMatchObject({ definitionVersion: publication, changes: [
+    { action: 'UPDATE', id: 'C1', version: '3', fields: { phone: '0202' } },
+  ] })
+  expect(screen.getByText('0303')).toBeDefined()
+  click('Use latest')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(writes).toHaveLength(1)
+})
+
+test('a changed form constraint requires correction and revalidation before an explicit save', async () => {
+  await workspace()
+  click('Edit')
+  change('Amount','123.45')
+  latestOrder = orders[0]!
+  register = { ...register, fields: register.fields.map(f => f.id === 'amount' ? { ...f, maxLength: 5 } : f) }
+  publishOrders()
+  await screen.findByText(/Revalidate your entries/)
+  expect((screen.getByRole('button', { name:'Save' }) as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.submit(screen.getByLabelText('Amount').closest('form')!)
+  click('Revalidate')
+  await screen.findByText(/Check Amount/)
+  change('Amount','42.15')
+  click('Revalidate')
+  expect(writes).toHaveLength(0)
+  click('Save')
+  await screen.findByText('Saved O1')
+  expect(writes[0]).toMatchObject({ definitionVersion: publication })
+})
+
+test('revoking a row during publication discards the protected order draft', async () => {
+  await workspace()
+  click('Edit')
+  change('Amount','71.04')
+  missingOrder = true
+  publishOrders()
+  await screen.findByText(/no longer available/)
+  expect(screen.queryByDisplayValue('71.04')).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(writes).toHaveLength(0)
+})
+
+test('a connection interruption hides a permitted draft and reconnecting does not submit it', async () => {
+  await workspace()
+  click('Edit')
+  change('Amount', '75.25')
+  fireEvent(window, new Event('offline'))
+  await screen.findByText(/Connection interrupted/)
+  expect(screen.queryByDisplayValue('75.25')).toBeNull()
+  expect(screen.queryByRole('button', { name:'Save' })).toBeNull()
+  fireEvent(window, new Event('online'))
+  await screen.findByDisplayValue('75.25')
+  expect(writes).toHaveLength(0)
+})
+
+test.each([401,403])('a %i during Save clears the form and the register immediately', async status => {
+  await workspace()
+  click('Edit')
+  change('Amount','41.50')
+  denySave = status
+  click('Save')
+  await screen.findByText(/Change refused/)
+  expect(screen.queryByDisplayValue('41.50')).toBeNull()
+  expect(screen.queryByText('O1')).toBeNull()
+  expect(screen.getByText(status === 401 ? 'Sign in' : 'Sign out')).toBeDefined()
+})
+
+test('a failed conflict read can be retried without treating the rejected write as an unknown outcome', async () => {
+  await workspace()
+  click('Edit')
+  change('Amount','6.20')
+  outcome = 'CONFLICT'
+  failedRead = 503
+  click('Save')
+  await screen.findByText(/Records unavailable/)
+  expect(screen.queryByText('Check status')).toBeNull()
+  failedRead = 0
+  click('Retry')
+  await screen.findByText('This record has changed')
+  click('Use mine')
+  expect(screen.getByDisplayValue('6.20')).toBeDefined()
+  expect(writes).toHaveLength(1)
+})
+
+test('closing an unconfirmed save keeps its original identity and prevents another edit', async () => {
+  await workspace()
+  click('Edit')
+  change('Amount','6.20')
+  outcome = 'DROP'
+  click('Save')
+  await screen.findByText(/Unable to confirm/)
+  click('Close draft')
+  expect((screen.getByRole('button', { name:'Edit' }) as HTMLButtonElement).disabled).toBe(true)
+  click('Review save')
+  click('Check status')
+  await screen.findByText(/Change confirmed/)
+  expect(writes).toHaveLength(1)
+  expect(checks).toBe(1)
+})
+
+test('returning users may work on unrelated records while their earlier save is unresolved', async () => {
+  status = 'UNKNOWN'
+  await workspace()
+  expect((screen.getByRole('button', { name:'New' }) as HTMLButtonElement).disabled).toBe(true)
+  click('Customers')
+  await screen.findByDisplayValue('Amber')
+  expect((screen.getByRole('button', { name:'New' }) as HTMLButtonElement).disabled).toBe(false)
+  click('Orders')
+  click('Recent operations')
+  await screen.findByText('Unconfirmed')
+  status = 'FAILED'
+  click('Check status')
+  await screen.findByText('Failed')
+  fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable:true }))
+  expect((screen.getByRole('button', { name:'New' }) as HTMLButtonElement).disabled).toBe(false)
+  expect(writes).toHaveLength(0)
+})
+
+test('a delayed response cannot replace a newer filter result and a failed refresh can be retried', async () => {
+  await workspace()
+  let release: (() => void) | undefined
+  holdOrderRead = send => { release = send }
+  click('Refresh')
+  await waitFor(() => expect(release).toBeDefined())
+  holdOrderRead = undefined
+  click('Filter')
+  change('Status','Confirmed')
+  click('Apply')
+  await screen.findByText('1 order')
+  release!()
+  failedRead = 503
+  click('Refresh')
+  await screen.findByText(/Records unavailable/)
+  expect(screen.queryByText('No records found.')).toBeNull()
+  failedRead = 0
+  click('Retry')
+  await screen.findByText('1 order')
+  expect(screen.queryByText('O1')).toBeNull()
 })
 
 test('support lookup clears old results and rejects invalid IDs, unsafe replies and revoked access', async () => {
