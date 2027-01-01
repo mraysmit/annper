@@ -266,10 +266,10 @@ from the actual host processes before the tests stop them.
 
 ### Rehearse deployment and rollback
 
-During development the check covers startup, restart and recovery from a
-rejected configuration on the same baseline. Cross-version upgrades and rollback are deferred until a
-release needs to preserve an earlier database. Earlier reviews describe
-the checks that ran with the previous schema history.
+The development check covers startup, restart, rejection of an invalid
+configuration and restoration of a PostgreSQL snapshot. Supply a second
+verified build to exercise software rollback on the unchanged V1 schema.
+The check uses disposable services and leaves the developer's databases alone.
 
 Run the [release check](scripts/release/Test-Release.ps1) in PowerShell 7.4 or
 later on Windows with Maven 3.9.11, JDK 25, Git, tar and Docker Compose v2
@@ -308,8 +308,10 @@ listening. It then restores the candidate and the original configuration.
 Each successful start must serve both UI pages, expose the expected API,
 pass all three health checks and register a fresh worker. The rehearsal
 also verifies every packaged file, a pending operation with its receipt,
-a saved filter and a message acknowledgement. Compose removes the
-temporary services and volumes at the end.
+a saved filter and a message acknowledgement. The last step restores a
+platform snapshot into a new database and repeats these checks against
+that copy. The original business receipts remain on the other server.
+Compose removes the temporary services and volumes at the end.
 
 Look in the printed `artifacts/d1-…/` directory for source archives,
 both builds, checksums, logs, test reports
@@ -321,10 +323,21 @@ replace the path below with the printed directory.
 ./scripts/release/Test-Deployment.ps1 -Run 'artifacts/d1-<run>'
 ```
 
+For software rollback, add `-PreviousRun 'artifacts/d1-<older-run>'` to
+either command. Use only a trusted local rehearsal. The script checks both
+manifests, requires the previous API version to be lower, and compares the
+Java image, PostgreSQL image and SQL resources inside both pairs of
+packages. It starts the older pair and returns to the candidate on the
+same data before testing snapshot recovery. This procedure does not
+support downgrading a schema.
+
 In the deployment JSON Lines file, `healthyMs` measures elapsed time from
 the start of package verification through the health checks.
-`totalRecoveryMs` includes shutdown, configuration rejection, restart and
-the final data checks. If startup fails, inspect the private project log
+The `configurationRollback` record measures shutdown, rejection, restart
+and the final data checks. The `snapshotRecovery` record measures from
+shutdown to verified service on the restored copy. Its `snapshotAgeMs`
+includes the dump. A single fresh snapshot cannot establish a continuous
+backup interval. If startup fails, inspect the private project log
 and the rejected host log for the setting name. Compare the manifest
 before restoring the last verified package and configuration. If receipts
 disagree, preserve both databases and investigate by operation ID.
@@ -344,8 +357,11 @@ Fifty test editors sign in with independent sessions. After one
 warm-up round, each of ten rounds starts 40 single-order reads and ten
 100-row updates together. Writers rotate between sessions and use disjoint
 rows. The nearest-rank p95 includes HTTPS transport and the full response.
-It must be at most two seconds. These short reads exercise the specified
-mix. The large read profile requires a separate test.
+It must be at most two seconds. The test also checks that p99 for reads
+stays within five seconds. After the mixed workload, the same candidate
+runs one warm-up and 20 measured pairs of 100 inserts and 100 logical
+deletes. The harness checks generated IDs, versions and receipts outside
+each timed interval. The insert and delete measurements use a single editor.
 
 The test checks response versions, correlation IDs, platform outcomes,
 receipts and the final business rows. It also delays the last update of
@@ -354,6 +370,15 @@ with no receipt and no partial changes. Keep the private `profile-*.json`
 and log together. The JSON identifies the candidate and the test sources.
 Round zero is excluded from the percentiles. The HTTPS health and database
 round trips include server processing time.
+
+Use `./scripts/release/Test-ChangeProfile.ps1 -Run 'artifacts/d1-<run>' -Reads`
+for the large selection. It traverses 10,000 authorized orders and
+excludes a UK record inside the key range. Each of the 200 pages has
+three measurements. The first loads from PostgreSQL, the second returns
+the same data from the host cache and the third verifies the ETag over
+HTTPS. The report separates latency per page from the sum of the page
+times. The measurements use the real order fields and do not establish
+performance for a 100-column screen.
 
 ### Test cleanup after failed changes
 
@@ -410,7 +435,16 @@ reads and batches for the [optional stock catalogue](#inventory-by-product).
 The 1.9.0 development candidate adds `lookup=true` to row requests and
 exposes the proposal reason and `grantId` to administrators. Approve,
 reject and revoke must echo the current grant ID. A missing or superseded
-ID returns HTTP 409. Deploy the matching host, worker and UI together.
+ID returns HTTP 409.
+
+The 1.10.0 development candidate adds user impact in Studio, application
+withdrawal and conditional reads. Order and customer pages contain up
+to 50 rows. For row and layout requests, `If-None-Match` may return
+HTTP 304 only after the server confirms the current session, publication
+and permitted projection. Use `refresh=true` to request a fresh response.
+The client keeps at most 32 responses in memory per window and always
+contacts the server before reuse. Sign-out and permission loss clear
+those responses. Deploy the matching host, worker and UI together.
 Release approval for the candidate versions under ADR-023 remains open.
 The validation endpoint checks wire types without
 reading or saving business data.
@@ -460,6 +494,22 @@ and cannot invoke commands. Preview has no provider credentials and
 executes no business query. Each successful request records the actor,
 generation, digest, screen and role in Studio audit history. An edit
 clears the sample. Refresh Studio if another author saved a new draft.
+
+### Withdraw and restore Operations Hub
+
+As a configurator, open **Studio → Versions** and choose **Withdraw** on
+the active version. Check the environment, application, version and
+digest. Enter the reason and confirm. A change to the draft, schedule or
+publication while the dialog is open invalidates the confirmation.
+
+Withdrawal cancels any queued activation. It preserves the current draft
+or creates one from the withdrawn version. New business reads and writes
+stop. Users can still see their own save outcomes in **Recent operations**.
+Verify the draft contents before restoring access. The saved draft may
+include edits beyond the version just withdrawn. Obtain fresh layout,
+connection and security reviews, then publish and verify the version in
+a separate Workspace session. Earlier committed business changes remain
+in place.
 
 ### Find a save in Studio
 
@@ -687,6 +737,7 @@ evidence for the applicable requirements and [delivery gates](docs/controlled/an
 
 | Review | Evidence and scope |
 |---|---|
+| [1 January 2027 · Operations Hub acceptance](docs/reviews/2027-01-01-operations-hub-acceptance.md) | API 1.10.0 evidence for the 14 cases, withdrawal, conditional reads, recovery and outstanding owner checks. |
 | [1 January 2027 · API 1.9.0 rehearsal](docs/reviews/2027-01-01-api-1.9.0-rehearsal.md) | Repeat builds, verified database TLS, configuration rollback, 50-editor performance, cleanup after failed changes and offline release checks. |
 | [28–29 December · Worker and test coverage](docs/reviews/2026-12-28-worker.md) | Save recovery, scheduled publication, UI and API coverage, and signed-in accessibility checks. |
 | [27 December · Operations Hub](docs/reviews/2026-12-27-operations.md) | Studio publication, Workspace queries, changes and recovery after interrupted saves. |
