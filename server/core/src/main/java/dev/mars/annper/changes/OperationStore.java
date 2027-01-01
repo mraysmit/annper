@@ -38,6 +38,9 @@ public interface OperationStore {
     /** Deliver local invalidation exactly once for a separately proven, settled commit. */
     void deliver(UUID id);
 
+    /** Empty while a relevant transaction may have committed without a delivered invalidation. */
+    java.util.OptionalLong hubGeneration(String dataset);
+
     enum Delivery { PENDING, DELIVERED, ATTENTION, NONE }
     Delivery delivery(UUID id);
 }
