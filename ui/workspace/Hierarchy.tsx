@@ -12,6 +12,8 @@ export function Hierarchy({ screen, version, active, options, refreshId, reattac
   const [detail, show] = useState<RegionNode>()
   const [error, fail] = useState('')
   const [revision, refresh] = useState(0)
+  const loaded = useRef(0)
+  const refreshDetail = useRef(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const buttons = useRef(new Map<string, HTMLButtonElement>())
   useEffect(() => { if (active) heading.current?.focus() }, [active])
@@ -21,8 +23,12 @@ export function Hierarchy({ screen, version, active, options, refreshId, reattac
     setNodes(undefined)
     show(undefined)
     fail('')
-    regionRows(version).then(data => {
+    const requested = revision + refreshId
+    const force = loaded.current !== requested
+    regionRows(version,undefined,force).then(data => {
       if (!live) return
+      loaded.current = requested
+      refreshDetail.current = force
       setNodes(data)
       select(old => data.some(node => node.id === old) ? old : data[0]?.id ?? '')
       collapse(old => new Set(data.filter(node => old.has(node.id)).map(node => node.id)))
@@ -36,8 +42,9 @@ export function Hierarchy({ screen, version, active, options, refreshId, reattac
     let live = true
     show(undefined)
     fail('')
-    regionRows(version,current.id).then(([item]) => {
+    regionRows(version,current.id,refreshDetail.current).then(([item]) => {
       if (!live) return
+      refreshDetail.current = false
       if (!item || item.version !== current.version || item.parentId !== current.parentId || item.region !== current.region)
         fail('This region changed. Refresh the hierarchy.')
       else show(item)
