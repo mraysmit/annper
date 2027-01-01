@@ -3,6 +3,7 @@ package dev.mars.annper.api;
 import dev.mars.annper.definition.ApplicationCatalogue;
 import dev.mars.annper.definition.DefinitionReview;
 import dev.mars.annper.definition.HubSchema;
+import dev.mars.annper.definition.PolicyDraft;
 import dev.mars.annper.authoring.StudioStore;
 import dev.mars.annper.authoring.StudioStore.Role;
 import dev.mars.annper.authoring.StudioStore.Transaction;
@@ -18,6 +19,7 @@ import java.util.ConcurrentModificationException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.eclipse.microprofile.openapi.annotations.Operation;
@@ -38,7 +40,24 @@ public class StudioResource {
     public record State(String subject, Set<Role> roles, List<StudioStore.Grant> grants,
                         String revision, StudioStore.Draft draft, String published, String template,
                         List<StudioStore.Version> versions, List<StudioStore.Event> history, String scheduledAt,
-                        boolean canPreview) {}
+                        boolean canPreview, Impact impact) {}
+
+    /** The membership comparison includes active roles, screen switches and per-user overrides. */
+    public record Impact(int addedUsers, int removedUsers, int changedUsers) {
+        static Impact compare(ApplicationCatalogue catalogue, String published, String candidate) {
+            var after = PolicyDraft.compileDefinition(catalogue, candidate).members();
+            if (published == null) return new Impact(after.size(), 0, 0);
+            var before = PolicyDraft.compileDefinition(catalogue, published).members();
+            int common = 0, changed = 0;
+            for (var user : after.entrySet()) {
+                var previous = before.get(user.getKey());
+                if (previous == null) continue;
+                common++;
+                if (!previous.equals(user.getValue())) changed++;
+            }
+            return new Impact(after.size() - common, before.size() - common, changed);
+        }
+    }
     public record Command(String action, String reason, String subject, Role role, String generation,
                           String digest, String revision, String area, String document, Integer version, String scheduledAt,
                           String grantId) {}
@@ -99,12 +118,23 @@ public class StudioResource {
             case ADMIN, SUPPORT, INTEGRATION -> false;
             default -> true;
         });
+        String revision = Long.toString(tx.revision());
+        var draft = author ? tx.draft() : null;
+        String published = author ? tx.published() : null;
+        Impact impact = null;
+        if (draft != null) {
+            try {
+                impact = Impact.compare(catalogue, published, draft.content());
+            } catch (IllegalArgumentException invalid) {
+                // An incompatible draft must remain available for correction or emergency withdrawal.
+            }
+        }
         return new State(subject.value(), roles, roles.contains(Role.ADMIN) ? tx.grants() : List.of(),
-                Long.toString(tx.revision()), author ? tx.draft() : null, author ? tx.published() : null,
+                revision, draft, published,
                 author ? HubSchema.template(catalogue).toString() : null,
                 author || roles.contains(Role.SUPPORT) ? tx.versions() : List.of(),
                 roles.contains(Role.SUPPORT) ? tx.history() : List.of(), author ? tx.scheduledAt() : null,
-                previewEnabled && roles.contains(Role.CONFIGURATOR));
+                previewEnabled && roles.contains(Role.CONFIGURATOR), impact);
     }
 
     @POST
@@ -114,7 +144,8 @@ public class StudioResource {
         var by = guard.check(access.subject());
         if (command == null || command.action == null || command.reason == null
                 || command.reason.isBlank() || command.reason.length() > 500) throw new IllegalArgumentException();
-        return store.run(catalogue.provider().application(), by, tx -> {
+        record Outcome(State state, RuntimeException failure) {}
+        var result = store.run(catalogue.provider().application(), by, tx -> {
             switch (command.action) {
                 case "propose", "approveGrant", "rejectGrant", "revoke" -> {
                     if (command.role == null || command.subject == null) throw new IllegalArgumentException();
@@ -126,36 +157,44 @@ public class StudioResource {
                     tx.terminate(new SubjectId(command.subject).value());
                     tx.audit(command.action, command.subject, command.reason);
                 }
-                default -> tx.audit(command.action, edit(tx, command, by.subject()), command.reason);
+                default -> {
+                    try {
+                        tx.audit(command.action, edit(tx, command, by.subject()), command.reason);
+                    } catch (FailedRecheck failed) {
+                        tx.invalidateReviews(command.generation + " " + command.digest,
+                                "Recheck failed: " + failed.cause.getClass().getSimpleName());
+                        return new Outcome(null, failed.cause);
+                    }
+                }
             }
-            return state(tx, by.subject());
+            return new Outcome(state(tx, by.subject()), null);
         });
+        // Commit expired approvals, schedule cancellation and the audit event before reporting the failed check.
+        if (result.failure() != null) throw result.failure();
+        return result.state();
+    }
+
+    private static final class FailedRecheck extends RuntimeException {
+        private final RuntimeException cause;
+        FailedRecheck(RuntimeException cause) {
+            super(cause);
+            this.cause = cause;
+        }
     }
 
     private String edit(Transaction tx, Command command, SubjectId actor) {
+        boolean release = command.action.equals("withdraw") || command.action.equals("rollback");
+        var roles = tx.roles();
+        if (release && !roles.contains(Role.CONFIGURATOR)) throw new SecurityException();
         if (!Long.toString(tx.revision()).equals(command.revision)) throw new ConcurrentModificationException();
         var draft = tx.draft();
-        var roles = tx.roles();
+        if (!Objects.equals(draft == null ? null : draft.generation(), command.generation)
+                || !Objects.equals(draft == null ? null : draft.digest(), command.digest)) {
+            throw new ConcurrentModificationException();
+        }
+        if (release) return changePublication(tx, command, actor, draft);
         if (draft == null) {
-            if (command.generation != null || command.digest != null) throw new ConcurrentModificationException();
             if (!roles.contains(Role.CONFIGURATOR)) throw new SecurityException();
-            if (command.action.equals("rollback") && command.version != null) {
-                var version = releases.version(catalogue.provider().application(), command.version)
-                        .orElseThrow(ConcurrentModificationException::new);
-                if (tx.versions().stream().noneMatch(v -> v.number() == command.version && v.state().equals("SUPERSEDED"))) {
-                    throw new ConcurrentModificationException();
-                }
-                var restored = definitions.compile(version.content());
-                if (!restored.digest().equals(version.digest())) throw new SecurityException();
-                var areas = DefinitionReview.required(catalogue, tx.published(), restored);
-                if (areas.contains("SECURITY")) {
-                    tx.replace(restored.content(), areas, Set.of(actor.value()));
-                    return "Review required for version " + command.version + " " + version.digest().value();
-                }
-                provider.verify();
-                tx.rollback(command.version, command.reason);
-                return version.digest().value();
-            }
             if (!command.action.equals("create")) throw new ConcurrentModificationException();
             var previous = tx.published();
             boolean initial = previous == null;
@@ -163,9 +202,6 @@ public class StudioResource {
             var compiled = definitions.compile(source);
             tx.replace(compiled.content(), DefinitionReview.required(catalogue, previous, compiled), Set.of(actor.value()));
             return compiled.digest().value();
-        }
-        if (!draft.generation().equals(command.generation) || !draft.digest().equals(command.digest)) {
-            throw new ConcurrentModificationException();
         }
         String reference = draft.generation() + " " + draft.digest();
         if (command.action.equals("save")) {
@@ -206,15 +242,32 @@ public class StudioResource {
             return reference + " " + command.scheduledAt;
         }
         if (!Set.of("review", "publish", "validate", "schedule").contains(command.action)) throw new IllegalArgumentException();
-        DefinitionReview.verify(catalogue, draft, tx.published());
-        if (command.action.equals("review")) {
-            if (command.area == null || !draft.areas().contains(command.area)) throw new SecurityException();
+        if (command.version != null && (command.action.equals("publish") || command.action.equals("schedule"))
+                && command.version != tx.versions().stream().mapToInt(StudioStore.Version::number).max().orElse(0) + 1) {
+            throw new ConcurrentModificationException();
+        }
+        boolean review = command.action.equals("review");
+        if (review) {
+            if (command.area == null || !StudioStore.ALL_AREAS.contains(command.area) || !draft.areas().contains(command.area)
+                    || !roles.contains(Role.valueOf("REVIEW_" + command.area)) || draft.contributors().contains(actor.value())) {
+                throw new SecurityException();
+            }
+        } else if (!roles.contains(Role.CONFIGURATOR)) {
+            throw new SecurityException();
+        }
+        if (tx.scheduledAt() != null && !command.action.equals("validate")) throw new ConcurrentModificationException();
+        var published = tx.published();
+        try {
+            DefinitionReview.verify(catalogue, draft, published);
+            provider.verify();
+        } catch (SecurityException | IllegalStateException | IllegalArgumentException
+                | dev.mars.annper.values.StoreUnavailable invalid) {
+            throw new FailedRecheck(invalid);
+        }
+        if (review) {
             tx.review(command.area, command.reason);
             return reference + " " + command.area;
         }
-        if (!roles.contains(Role.CONFIGURATOR)) throw new SecurityException();
-        if (tx.scheduledAt() != null && !command.action.equals("validate")) throw new ConcurrentModificationException();
-        provider.verify();
         if (command.action.equals("schedule")) {
             if (command.scheduledAt == null) throw new IllegalArgumentException();
             try {
@@ -225,6 +278,38 @@ public class StudioResource {
             return reference + " " + command.scheduledAt;
         }
         if (command.action.equals("publish")) tx.publish(command.reason);
+        return reference;
+    }
+
+    private String changePublication(Transaction tx, Command command, SubjectId actor, StudioStore.Draft draft) {
+        if (command.version == null || !Objects.equals(command.scheduledAt, tx.scheduledAt())) {
+            throw new ConcurrentModificationException();
+        }
+        var target = tx.versions().stream().filter(v -> v.number() == command.version)
+                .findFirst().orElseThrow(ConcurrentModificationException::new);
+        String reference = catalogue.provider().application().value() + " version " + target.number() + " " + target.digest();
+        if (command.action.equals("withdraw")) {
+            if (!target.state().equals("PUBLISHED")) throw new ConcurrentModificationException();
+            tx.withdraw(command.version, command.scheduledAt, command.reason);
+            return reference;
+        }
+        if (!target.state().equals("SUPERSEDED") || draft != null && command.scheduledAt == null) {
+            throw new ConcurrentModificationException();
+        }
+        var version = releases.version(catalogue.provider().application(), command.version)
+                .orElseThrow(ConcurrentModificationException::new);
+        var restored = definitions.compile(version.content());
+        if (!restored.digest().equals(version.digest()) || !restored.content().equals(version.content())) {
+            throw new SecurityException();
+        }
+        var areas = DefinitionReview.required(catalogue, tx.published(), restored);
+        if (areas.contains("SECURITY")) {
+            if (draft != null) throw new ConcurrentModificationException();
+            tx.replace(restored.content(), areas, Set.of(actor.value()));
+            return "Review required for " + reference;
+        }
+        provider.verify();
+        tx.rollback(command.version, command.scheduledAt, command.reason);
         return reference;
     }
 }
