@@ -137,6 +137,22 @@ public final class PostgresOperations implements OperationStore {
                 """;
 
     @Override
+    public java.util.OptionalLong hubGeneration(String dataset) {
+        // A single snapshot covers the provider-commit gap, receipt recovery and worker delivery.
+        // In particular, check_attempts reaching its limit does not make an uncertain write safe.
+        return database.transaction(sql -> sql.first("""
+                select coalesce((select generation from hub_generation where dataset=?),0)
+                where not exists (
+                    select from operation o
+                    where o.application='ops' and (o.scope=? or (o.scope='customers' and ?='orders'))
+                      and o.outcome in ('IN_PROGRESS','UNKNOWN','COMMITTED')
+                      and not exists (select from hub_change_event e where e.operation_id=o.id)
+                )
+                """, row -> java.util.OptionalLong.of(row.getLong(1)), dataset, dataset, dataset)
+                .orElseGet(java.util.OptionalLong::empty));
+    }
+
+    @Override
     public Delivery delivery(UUID id) {
         return database.transaction(sql -> sql.first("select " + DELIVERY + """
                 from operation o left join hub_change_event e on e.operation_id=o.id where o.id=?
