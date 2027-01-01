@@ -1,7 +1,9 @@
 import { notifyWindows } from './windows'
+import { setReadScope } from './representations'
 
 /** Both shells default to no-referrer. Supply only the origin for the host's logout check. */
 export async function signOut(provider = false) {
+  setReadScope()
   const response = await fetch(new URL('/auth/logout', location.origin), {
     method: 'POST',
     mode: 'same-origin',
