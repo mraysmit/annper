@@ -89,8 +89,13 @@ class PostgresStoreTest extends StoreConformance {
     void unresolvedWorkEscalatesAndDuplicateDeliveryAdvancesOnlyOnce() throws Exception {
         var app = publish("ops");
         var operations = engine.open().operations();
+        var reader = engine.open().operations();
+        assertEquals(0, reader.hubGeneration("orders").orElseThrow());
         var submission = new Submission(app,1,"customers",UUID.randomUUID(),Digest.of("sample"),1,author);
         var id = ((Reservation.Accepted) operations.reserveCurrent(submission,1)).operation().id();
+        assertEquals(java.util.OptionalLong.empty(), reader.hubGeneration("orders"));
+        assertEquals(java.util.OptionalLong.empty(), reader.hubGeneration("customers"));
+        assertEquals(0, reader.hubGeneration("inventory").orElseThrow());
         assertThrows(IllegalStateException.class, () -> operations.deliver(id));
         try (var connection = engine.source().getConnection()) {
             for (int attempt=0; attempt<8; attempt++) {
@@ -100,9 +105,14 @@ class PostgresStoreTest extends StoreConformance {
             }
             assertEquals("ATTENTION",operations.delivery(id).name());
             assertEquals("IN_PROGRESS",operations.find(id).orElseThrow().outcome().name());
+            operations.settle(id,dev.mars.annper.changes.Outcome.UNKNOWN);
+            assertEquals(java.util.OptionalLong.empty(), reader.hubGeneration("orders"));
             operations.settle(id,dev.mars.annper.changes.Outcome.COMMITTED);
+            assertEquals(java.util.OptionalLong.empty(), reader.hubGeneration("orders"));
             operations.deliver(id);
             operations.deliver(id);
+            assertEquals(1, reader.hubGeneration("orders").orElseThrow());
+            assertEquals(1, reader.hubGeneration("customers").orElseThrow());
             assertEquals("DELIVERED",operations.delivery(id).name());
             try (var statement = connection.createStatement();
                  var rows = statement.executeQuery("select count(*),sum(generation) from hub_generation")) {
