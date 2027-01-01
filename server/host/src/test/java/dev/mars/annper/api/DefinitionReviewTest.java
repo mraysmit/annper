@@ -52,6 +52,18 @@ class DefinitionReviewTest {
     }
 
     @Test
+    void studioReportsEffectiveMembershipImpactIncludingScreenChangesAndInactiveUsers() {
+        var source = withUser("editor", null);
+        String before = source.toString();
+        assertEquals(new StudioResource.Impact(1, 0, 0), StudioResource.Impact.compare(base, null, before));
+        assertEquals(new StudioResource.Impact(0, 0, 0), StudioResource.Impact.compare(base, before, before));
+        ((ObjectNode) source.at("/policy/screens/0/options")).put("Save", false);
+        assertEquals(new StudioResource.Impact(0, 0, 1), StudioResource.Impact.compare(base, before, source.toString()));
+        ((ObjectNode) source.at("/policy/users/0")).put("active", false);
+        assertEquals(new StudioResource.Impact(0, 1, 0), StudioResource.Impact.compare(base, before, source.toString()));
+    }
+
+    @Test
     void revalidationUsesTheConfiguredCatalogueAndExactCandidate() {
         var inventory = OperationsHub.catalogue(true, false);
         var extended = OperationsHub.catalogue(false, true);
