@@ -641,10 +641,17 @@ The combined JaCoCo report measured 618 of 632 lines and 573 of 646
 branches in the host API package. Shared definition classes now belong
 to the startup module and are outside that percentage.
 
-SettingsIT verified database certificates and process-specific credentials
-on disposable PostgreSQL instances. The deployment script's restart and
-restore rehearsal used the previously verified API 1.6.0 distribution.
-Repeat that rehearsal on a release candidate before deployment.
+The [1 January 2027 rehearsal](reviews/2027-01-01-api-1.9.0-rehearsal.md)
+used API 1.9.0 from commit `78556c8`. Both clean builds matched across
+271 files. The candidate passed 191 Java tests, 104 UI tests and 10
+contract checks in one verification run with no skips. SettingsIT
+verified certificates and process-specific credentials on disposable
+PostgreSQL instances. Recovery after the host rejected an invalid
+configuration took 15.985 seconds, including the stored data checks.
+The 50-editor change profile met the two-second target at 614.742 ms
+for the 95th percentile. All 1,000 forced failures rolled back cleanly.
+The review records the offline scan coverage and the limits of this
+same-baseline rehearsal.
 
 **Remaining acceptance work.** Verify the deployed issuer and business
 objects with their owners. Agree on
