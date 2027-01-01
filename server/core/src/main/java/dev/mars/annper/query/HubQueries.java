@@ -6,6 +6,8 @@ import java.util.Map;
 
 /** The host supplies the authenticated partition and the approved projection. */
 public interface HubQueries {
+    int PAGE_SIZE = 50;
+
     record Filter(long after, Long id, String status, String search, String region, Long customer,
                   LocalDate from, boolean hideCancelled, Long product, boolean lookup) {
         public Filter(long after, Long id, String status, String search, String region, Long customer,
