@@ -158,6 +158,20 @@ class OperationsHubTest {
     }
 
     @Test
+    void searchesOnlyScopedCustomerNamesAndOrderIdsBeforePaging() {
+        var hub = new PostgresHub(Map.of("eu_reader", observer, "uk_reader", visitor));
+        var name = new Filter(0, null, null, "aRCHive MiLL", null, null, null, false);
+        var id = new Filter(0, null, null, "o52", null, null, null, false);
+        for (var filter : List.of(name, id)) {
+            assertEquals(List.of("O52"), hub.read("orders", "EU", false, filter).stream()
+                    .map(row -> row.get("id")).toList());
+            assertTrue(hub.read("orders", "UK", false, filter).isEmpty());
+        }
+        var scoped = new Filter(0, null, "Draft", "archive", null, null, null, false);
+        assertTrue(hub.read("orders", "EU", false, scoped).isEmpty());
+    }
+
+    @Test
     void inventoryRequiresExplicitConfigurationAndLimitedDatabaseGrants() throws Exception {
         var installer = source(business.getUsername(), business.getPassword());
         var sources = Map.<String, javax.sql.DataSource>of("eu_editor",editor,"eu_reader",observer,"uk_reader",visitor);
