@@ -4,9 +4,9 @@
 
 Do not edit, move, delete, refactor, regenerate or migrate prototype files. Keep formatters, dependency installation, build output and test updates away from them. Use observed behavior to write independent production code and tests. Do not import or package prototype code, assets or fixtures.
 
-**Version 1.27 · Production delivery plan · Updated 28 December 2026**
+**Version 1.28 · Production delivery plan · Updated 1 January 2027**
 
-**Current work.** [Gate C passed](controlled/annper-migration-master.md#gate-c--architecture-approved) and the [readiness review](reviews/2026-12-27-gate-c.md) records Phase 3 acceptance. D7 covers [recovery after interrupted saves](reviews/2026-12-27-operations.md#recover-a-save). Gate D remains open.
+**Current work.** [Gate C passed](controlled/annper-migration-master.md#gate-c--architecture-approved) and the [readiness review](reviews/2026-12-27-gate-c.md) records approval to start Phase 3. The Operations Hub team is verifying D4–D9, including withdrawal, recovery after interrupted saves, scoped reads, accessible editing and rollback. Gate D remains open.
 
 The [controlled document register](controlled/annper-document-control.md#3-document-register) governs scope, precedence and approvals. Gates A and B passed on 21 December 2026. Mark Raysmith approved the technology and the start of production code on 23 December 2026 in [ADR-012](controlled/annper-architecture-decisions.md#adr-012--production-technology-and-start-of-production-code) and [ADR-013](controlled/annper-architecture-decisions.md#adr-013--postgresql-as-the-first-database).
 
@@ -653,10 +653,33 @@ for the 95th percentile. All 1,000 forced failures rolled back cleanly.
 The review records the offline scan coverage and the limits of this
 same-baseline rehearsal.
 
-**Remaining acceptance work.** Verify the deployed issuer and business
-objects with their owners. Agree on
-operational recovery authority and retention, and finish the remaining
-accessibility, failure and load cases before Gate D.
+**Operations Hub API 1.10.0 · development candidate.** Studio shows how a
+draft affects access, confirms the target environment and version, and
+can withdraw a published version. The host checks the publication,
+draft and schedule together. It keeps the withdrawn definition out of
+new requests and requires fresh independent review before republishing.
+An authorized user can still check the outcome of earlier saves.
+
+Workspace checks the current session before displaying changes. Orders
+and customers retain compatible edits after a caption change. Changes to
+field rules require revalidation. Lost permissions clear protected state.
+The API serves 50-row pages and rechecks access on conditional reads.
+Writes without confirmed delivery bypass the affected cache entries.
+
+The [Operations Hub acceptance record](reviews/2027-01-01-operations-hub-acceptance.md)
+maps the 14 cases to automated checks and the outstanding owner reviews.
+The 1.10.0 run passed 204 Java tests, 123 UI tests and 10 contract checks.
+The 50-editor workload measured a 414.099 ms p95 for 100-row updates.
+Separate insert and delete batches passed the two-second target. The
+rehearsal rolled back to 1.9.0 on V1 and restored a platform snapshot into
+a new database. The large selection covered 10,000 orders with ten fields.
+
+**Remaining acceptance work.** Verify the deployed issuer, ingress and
+business objects with their owners. Agree on operational recovery
+authority and retention. Complete the manual speech and independent
+security reviews, and record the disposition of any remaining case gaps
+before Gate D. The measurements above do not establish performance for
+100-column datasets or continuous production recovery.
 
 This plan applies the [functional specification](controlled/annper-functional-specification.md), [web system design](controlled/annper-modern-web-system-design.md), [architecture decisions](controlled/annper-architecture-decisions.md) and [migration gates](controlled/annper-migration-master.md) to the requested three-layer architecture. The [first slice backlog](IMPLEMENTATION_PLAN.md#operations-hub-backlog) details D1–D9. This plan changes no controlled decision or approval status.
 
@@ -1054,7 +1077,7 @@ For each move, identify the source range, its replacement module, a public behav
 **Lead** Metadata, release and operations · **Depends on** M05, D3 for compiler, M13 for UI integration · **Evidence** S1–S8, WDES-001, 007, 019, 022, 024
 
 - [ ] Run structural and semantic checks, canonicalization, dependency analysis and impact comparison on immutable inputs. Return paths and reasons. Stage import and reject invalid or cross-application references without changing the draft. Prove a late validation result cannot enable Publish.
-- [ ] Implement digest-bound independent reviews under the approved policy, contributor checks, atomic activation, audit, rollback and withdrawal. Retain valid reviews after identical successful checks. Invalidate on edit. Distinguish publication from live platform grant approval.
+- [x] Implement digest-bound independent reviews under the approved policy, contributor checks, atomic activation, audit, rollback and withdrawal. Retain valid reviews after identical successful checks. Invalidate on edit. Distinguish publication from live platform grant approval. The [PostgreSQL publication tests](../server/adapters/src/test/java/dev/mars/annper/adapter/store/postgres/PostgresStudioTest.java) exercise competing activations, withdrawal and review eligibility for Operations Hub.
 - [x] For E3, move scheduled work to a durable worker. Close all browsers, advance an injected clock and race two workers. Repeat with an edited candidate and a revoked reviewer or scheduler. Record the result and recheck on restart.
 - [ ] **Pass when** identical inputs compile identically, unsafe candidates never execute, only an eligible candidate activates once, and Workspace observes the new version through its normal authorized load. Withdrawal stops new execution and preserves permitted status recovery.
 
