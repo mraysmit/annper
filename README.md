@@ -687,6 +687,7 @@ evidence for the applicable requirements and [delivery gates](docs/controlled/an
 
 | Review | Evidence and scope |
 |---|---|
+| [1 January 2027 · API 1.9.0 rehearsal](docs/reviews/2027-01-01-api-1.9.0-rehearsal.md) | Repeat builds, verified database TLS, configuration rollback, 50-editor performance, cleanup after failed changes and offline release checks. |
 | [28–29 December · Worker and test coverage](docs/reviews/2026-12-28-worker.md) | Save recovery, scheduled publication, UI and API coverage, and signed-in accessibility checks. |
 | [27 December · Operations Hub](docs/reviews/2026-12-27-operations.md) | Studio publication, Workspace queries, changes and recovery after interrupted saves. |
 | [27 December · Sessions and access drafts](docs/reviews/2026-12-27-sessions.md) | Two-host sign-in, logout and session storage checks, draft parsing and limits of the local provider. |
