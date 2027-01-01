@@ -1,7 +1,9 @@
 #Requires -Version 7.4
 # Run separately from packaging so the performance sample does not include a competing build.
-[CmdletBinding()]
-param([Parameter(Mandatory)][string]$Run, [switch]$Cleanup)
+[CmdletBinding(DefaultParameterSetName='Changes')]
+param([Parameter(Mandatory)][string]$Run,
+    [Parameter(ParameterSetName='Cleanup')][switch]$Cleanup,
+    [Parameter(ParameterSetName='Reads')][switch]$Reads)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -14,8 +16,8 @@ if (Compare-Object (Get-Content "$Run/verified.sha256") $actual -CaseSensitive -
 Assert-Distribution "$Run/candidate"
 $inputs = Get-Content "$Run/inputs.json" -Raw | ConvertFrom-Json
 $id = [guid]::NewGuid().ToString('N').Substring(0,12)
-$suite = if ($Cleanup) { 'CleanupProfile' } else { 'InteractiveChangeProfile' }
-$sampleFile = if ($Cleanup) { 'cleanup-profile.json' } else { 'change-profile.json' }
+$suite = if ($Cleanup) { 'CleanupProfile' } elseif ($Reads) { 'InteractiveReadProfile' } else { 'InteractiveChangeProfile' }
+$sampleFile = if ($Cleanup) { 'cleanup-profile.json' } elseif ($Reads) { 'read-profile.json' } else { 'change-profile.json' }
 $log = "$Run/profile-$id.log"
 $result = "$Run/profile-$id.json"
 $previousBrowser = $env:ANNPER_BROWSER
@@ -25,7 +27,9 @@ try {
     if ($chrome.VersionInfo.ProductVersion -ne '159.0.8154.113') { throw 'Use the pinned Chrome from Test-Release.ps1.' }
     $env:ANNPER_BROWSER = $chrome.FullName
     $test = 'server/host/src/test/java/dev/mars/annper/acceptance'
-    $runner = Get-FileHash "$test/$suite.java","$test/HubJourneyIT.java","$test/Program.java" | Select-Object -ExpandProperty Hash
+    $files = @("$test/$suite.java","$test/HubJourneyIT.java","$test/Program.java")
+    if ($Reads) { $files += "$test/InteractiveChangeProfile.java" }
+    $runner = Get-FileHash $files | Select-Object -ExpandProperty Hash
     $start = [DateTime]::UtcNow
     Write-Host "Measuring the packaged candidate. Log in $log"
     # The pinned distribution serves its own UI. Only the Java test harness needs compilation.
@@ -50,7 +54,10 @@ try {
         exitCode = $status
         profile = $data
     } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $result
-    if ($Cleanup) {
+    if ($Reads) {
+        Write-Host "Read profile measured $($data.rows) rows in pages of $($data.pageSize). Evidence in $result"
+        if ($status -ne 0 -or $data.rows -ne 10000) { throw "Read profile failed. See $log" }
+    } elseif ($Cleanup) {
         Write-Host "Cleanup profile measured $($data.snapshots[-1].operations) operations. Evidence in $result"
         if ($status -ne 0 -or $data.snapshots[-1].operations -ne 1000) { throw "Cleanup profile failed. See $log" }
     } else {
