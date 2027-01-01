@@ -29,7 +29,42 @@ function editKey(state: State) {
 }
 
 function confirmationKey(state: State) {
-  return JSON.stringify([editKey(state), state.scheduledAt, state.draft?.reviews, state.grants])
+  return JSON.stringify([editKey(state), state.scheduledAt, state.draft?.reviews, state.grants, state.versions, state.impact])
+}
+
+function nextVersion(state: State) {
+  return state.versions.reduce((number, v) => Math.max(number, v.number), 0) + 1
+}
+
+function Impact({ state }: { state: State }) {
+  const { impact } = state
+  if (!impact) return <p>Validate the draft to check changes to user access.</p>
+  return <p>Application users · {impact.addedUsers} added · {impact.removedUsers} removed · {impact.changedUsers} changed</p>
+}
+
+function PublicationDetails({ state, command }: { state: State; command: StudioCommand }) {
+  const { action, version } = command
+  const current = state.versions.find(v => v.state === 'PUBLISHED')
+  const target = state.versions.find(v => v.number === version)
+  if (!action || !['publish','schedule','review','withdraw','rollback'].includes(action)) return null
+  return <>
+    <p className="reference">Operations Hub (ops) · {location.origin}</p>
+    {action === 'withdraw' || action === 'rollback' ? <>
+      <p className="reference">Version {version} · {target?.digest}</p>
+      {action === 'withdraw'
+        ? <p>Stop new work for all users. Admitted work can finish and its status remains available.
+          {state.draft ? ' Keep the saved draft' : ' Copy this version into a new draft'} for fresh review in every area.</p>
+        : <p>Restore version {version}, including its users, roles and permissions.
+          {state.draft ? ' If access changes, this rollback is blocked to protect the saved draft.'
+            : ' Changes to access require Security approval in a new draft.'} Other rollbacks take effect immediately.</p>}
+      {state.scheduledAt && <p>This cancels the scheduled publication and clears all approvals for the saved draft.</p>}
+    </> : <>
+      <p>Draft {state.draft?.generation} · {current ? 'Replaces version ' + current.number : 'No active version'}
+        {version && ' · Next version ' + version}</p>
+      <p>Review scope · {state.draft?.areas.join(', ')}</p>
+      <Impact state={state} />
+    </>}
+  </>
 }
 
 export function Studio() {
@@ -97,7 +132,7 @@ export function Studio() {
     confirm({ title, key: confirmationKey(state), body: { revision: state.revision, generation: state.draft?.generation, digest: state.draft?.digest, ...body } })
   }
   async function execute() {
-    if (!pending || submitting.current) return
+    if (!pending || !state || submitting.current || !reason.trim() || pending.key !== confirmationKey(state)) return
     submitting.current = true
     ++requestId.current
     setBusy(true)
@@ -106,8 +141,9 @@ export function Studio() {
         scheduledAt: pending.body.action === 'schedule' ? new Date(when + 'Z').toISOString() : pending.body.scheduledAt })
       setState(result)
       notifyWindows('studio')
-      inform(pending.body.action === 'rollback' && result.draft
+      inform(pending.body.action === 'rollback' && result.draft && pending.body.revision === result.revision
         ? 'Restored to a draft. Review access changes before publishing.'
+        : pending.body.action === 'withdraw' ? 'Application withdrawn. Review all areas before publishing a new version.'
         : pending.title + ' completed.')
       confirm(undefined)
       fail('')
@@ -123,8 +159,8 @@ export function Studio() {
   }
   return <div className="workbench">
     <div className="toolbar"><h2>Studio</h2><a href="/workspace/">Workspace</a>
-      <Button icon={<ReloadOutlined />} onClick={() => refresh(n => n + 1)}>Refresh</Button>
-      <Button icon={<LogoutOutlined />} onClick={logout}>Sign out</Button></div>
+      <Button icon={<ReloadOutlined aria-hidden />} onClick={() => refresh(n => n + 1)}>Refresh</Button>
+      <Button icon={<LogoutOutlined aria-hidden />} onClick={logout}>Sign out</Button></div>
     {notice && <p role="status" className="notice">{notice}</p>}
     {error && <p role="alert">{error}</p>}
     <section className="card" key={state.subject}>
@@ -148,14 +184,15 @@ export function Studio() {
       <form className="detail" onSubmit={e => { e.preventDefault(); void execute() }}>
         {pending.body.subject && <p>{pending.body.subject} {pending.body.role && titles[pending.body.role]}</p>}
         {selectedGrant && <p>Proposed by {selectedGrant.proposer} · {selectedGrant.proposalReason}</p>}
-        {pending.body.action === 'rollback' && <p>Restore version {pending.body.version}, including its users, roles and
-          permissions. Changes to access require Security approval in a new draft. Other rollbacks take effect immediately.</p>}
-        {pending.body.digest && <p className="reference">Definition {pending.body.digest}</p>}
+        <PublicationDetails state={state} command={pending.body} />
+        {pending.body.digest && <p className="reference">Draft definition {pending.body.digest}</p>}
         {pending.body.action === 'schedule' && <label>Publish at (UTC)
           <input required type="datetime-local" step="1" value={when} onChange={e => setWhen(e.target.value)} /></label>}
         {pending.body.scheduledAt && <p>Scheduled for {pending.body.scheduledAt}</p>}
         <label>Reason<textarea required maxLength={500} value={reason} onChange={e => explain(e.target.value)} /></label>
-        <div className="formActions"><Button type="primary" disabled={!reason.trim()} htmlType="submit" loading={busy}>Confirm</Button></div>
+        {busy && pending.body.action === 'validate' && <p role="status">Validating</p>}
+        <div className="formActions"><Button type="primary" danger={pending.body.action === 'withdraw'}
+          disabled={!reason.trim()} htmlType="submit" loading={busy}>Confirm</Button></div>
       </form>
     </Dialog>}
   </div>
@@ -225,7 +262,10 @@ function Application({ state, request }: { state: State; request: Operation }) {
   }
   const configure = roles.includes('CONFIGURATOR')
   const security = roles.includes('SECURITY')
-  const ready = draft && draft.areas.length > 0 && draft.areas.every(area => draft.reviews.some(r => r.area === area))
+  const ready = draft && !!state.impact && draft.areas.length > 0 && draft.reviews.length === draft.areas.length &&
+    draft.areas.every(area => draft.reviews.some(r => r.area === area)) &&
+    new Set(draft.reviews.map(r => r.reviewer)).size === draft.areas.length &&
+    !draft.reviews.some(r => draft.contributors.includes(r.reviewer) || state.subject === r.reviewer)
   const users = document.policy.users
   return <>
     <div className="section">
@@ -242,12 +282,19 @@ function Application({ state, request }: { state: State; request: Operation }) {
           <Button disabled={dirty} onClick={() => request('Validate draft', { action: 'validate' })}>Validate</Button>
           {state.scheduledAt
             ? <Button disabled={dirty} onClick={() => request('Cancel schedule', { action: 'cancelSchedule', scheduledAt: state.scheduledAt! })}>Cancel schedule</Button>
-            : <Button disabled={!ready || dirty} onClick={() => request('Schedule publication', { action: 'schedule' })}>Schedule</Button>}
-          <Button type="primary" disabled={!ready || dirty || !!state.scheduledAt} onClick={() => request('Publish application', { action: 'publish' })}>Publish</Button>
+            : <Button disabled={!ready || dirty} onClick={() => request('Schedule publication', { action: 'schedule', version: nextVersion(state) })}>Schedule</Button>}
+          <Button type="primary" disabled={!ready || dirty || !!state.scheduledAt}
+            onClick={() => request('Publish application', { action: 'publish', version: nextVersion(state) })}>Publish</Button>
         </>}
       </div>
       {state.scheduledAt && <p role="status">Scheduled for {state.scheduledAt}. Saving changes cancels this schedule.</p>}
       {draft && <p className="reference">Definition {draft.digest}</p>}
+      {draft && !dirty && draft.areas.length > 0 && <div className="toolbar">
+        <span className="status">{!state.impact ? 'Validation required' : ready ? 'Reviewed' : 'In review'}</span>
+        <span>{draft.reviews.length} of {draft.areas.length} approvals</span>
+        {configure && !state.scheduledAt && <span className="quiet">Publication requires a reason and a fresh validation check.</span>}
+        {panel !== 'Review' && <Button onClick={() => select('Review')}>Check approvals</Button>}
+      </div>}
       <div className="tabs" onKeyDown={moveTab}>{['Screens','Roles and users','Connection','Review','Versions'].map(name =>
         <button className="tab" key={name} aria-pressed={panel === name} onClick={() => select(name)}>{name}</button>)}</div>
       {panel === 'Screens' && document.layout && <ScreenDesigner layout={document.layout}
@@ -294,12 +341,13 @@ function Application({ state, request }: { state: State; request: Operation }) {
       </>}
       {panel === 'Review' && <>
         <h3>Required approvals</h3>
+        {draft && (dirty ? <p>Save the draft to update the review scope and access changes.</p> : <Impact state={state} />)}
         {!draft?.areas.length && <p>No changes to review.</p>}
         {draft?.areas.map(area => {
           const signed = draft.reviews.find(r => r.area === area)
           return <div key={area} className="toolbar"><strong>{area}</strong>
             {signed ? <p>{signed.reviewer} · {signed.reason}</p> : <span>Pending</span>}
-            {!signed && !dirty && roles.includes('REVIEW_' + area) && !draft.contributors.includes(state.subject)
+            {!signed && !dirty && state.impact && roles.includes('REVIEW_' + area) && !draft.contributors.includes(state.subject)
               && !draft.reviews.some(r => r.reviewer === state.subject) &&
               <Button onClick={() => request('Approve ' + area, { action: 'review', area })}>Approve</Button>}
           </div>
@@ -312,8 +360,12 @@ function Application({ state, request }: { state: State; request: Operation }) {
         {!state.versions.length && <p>No published versions yet.</p>}
         {state.versions.map(version => <div className="detail" key={version.number}><strong>Version {version.number} · {version.state}</strong>
           <p className="reference">{version.digest}</p>
-          {configure && !draft && version.state === 'SUPERSEDED' &&
-            <Button onClick={() => request('Roll back', { action: 'rollback', version: version.number })}>Roll back</Button>}
+          {configure && version.state === 'PUBLISHED' &&
+            <Button danger disabled={dirty} onClick={() => request('Withdraw application', { action: 'withdraw',
+              version: version.number, scheduledAt: state.scheduledAt ?? undefined })}>Withdraw</Button>}
+          {configure && (!draft || state.scheduledAt) && version.state === 'SUPERSEDED' &&
+            <Button disabled={dirty} onClick={() => request('Roll back', { action: 'rollback', version: version.number,
+              scheduledAt: state.scheduledAt ?? undefined })}>Roll back</Button>}
         </div>)}
       </>}
     </div>
