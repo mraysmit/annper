@@ -123,7 +123,26 @@ public final class HubSchema {
         return compile(node, MODEL);
     }
 
+    /** Server-owned DataClass policies. Zero is an explicit always-refresh decision. */
+    public record CachePolicy(int seconds, boolean writable) {}
+
+    public static CachePolicy cachePolicy(String dataset) {
+        return switch (dataset) {
+            case "orders" -> new CachePolicy(30, true);
+            case "customers" -> new CachePolicy(60, true);
+            case "products", "employees", "regions" -> new CachePolicy(300, false);
+            case "sales" -> new CachePolicy(900, false);
+            case "inventory", "associations" -> new CachePolicy(0, true);
+            default -> throw invalid("/datasets/" + dataset + "/cache");
+        };
+    }
+
     public static Layout compile(ApplicationCatalogue catalogue, JsonNode node) {
+        // Only the registered writable sources participate in receipt-backed generation changes.
+        // ProviderCatalogue.validate verifies projection and receipt capabilities before publication.
+        catalogue.provider().datasets().forEach((id, binding) -> {
+            if (cachePolicy(id).writable() != (binding.target() != null)) throw invalid("/datasets/" + id + "/cache");
+        });
         return compile(node, model(catalogue));
     }
 
