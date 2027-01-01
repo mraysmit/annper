@@ -10,7 +10,7 @@ test('release contracts match the reviewed first slice and its published API', (
   const contracts = load('../../scripts/release/contracts.json');
   const api = load('../../server/host/src/main/openapi/openapi.json');
   assert.deepEqual(contracts, {
-    api: '1.9.0', catalogue: app.version, metadataSchema: '1.1.0', compiler: '1.1.0',
+    api: '1.10.0', catalogue: app.version, metadataSchema: '1.1.0', compiler: '1.1.0',
     policy: '1.0.0', provider: '1.0.0', components: '1.0.0', telemetry: '1.0.0'
   });
   assert.equal(contracts.api, api.info.version);
@@ -19,6 +19,14 @@ test('release contracts match the reviewed first slice and its published API', (
   assert.equal(api.paths['/api/v1/hub/layout'].get.operationId, 'hubLayout');
   assert.equal(api.paths['/api/v1/hub/operations'].get.operationId, 'hubOperations');
   assert.equal(api.paths['/api/v1/hub/{dataset}/rows'].get.operationId, 'hubRows');
+  for (const path of ['/api/v1/hub/layout', '/api/v1/hub/{dataset}/rows']) {
+    const read = api.paths[path].get;
+    assert.ok(read.parameters.some(p => p.name === 'refresh' && p.in === 'query'));
+    assert.ok(read.parameters.some(p => p.name === 'If-None-Match' && p.in === 'header'));
+    assert.ok(read.responses[200].content['application/json']);
+    assert.ok(read.responses[304] && !read.responses[304].content);
+  }
+  assert.ok(api.components.schemas.State.properties.impact);
   assert.equal(api.paths['/api/v1/hub/{dataset}/changes'].post.operationId, 'hubChanges');
   assert.ok(api.paths['/api/v1/hub/{dataset}/rows'].get.parameters.some(p => p.name === 'product'));
   assert.ok(api.paths['/api/v1/hub/{dataset}/rows'].get.parameters.some(p => p.name === 'lookup'));
