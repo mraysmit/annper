@@ -1,18 +1,55 @@
 #Requires -Version 7.4
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Run)
+param([Parameter(Mandatory)][string]$Run, [string]$PreviousRun)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 . "$PSScriptRoot/Distribution.ps1"
 $Run = (Resolve-Path -LiteralPath $Run).Path
-$inputs = Get-Content "$Run/inputs.json" -Raw | ConvertFrom-Json
-$actual = Get-FileHash "$Run/inputs.json","$Run/repeat.sha256","$Run/candidate.sha256" | Select-Object -ExpandProperty Hash
-if (Compare-Object (Get-Content "$Run/verified.sha256") $actual -CaseSensitive -SyncWindow 0) {
-    throw 'The inputs or distributions do not match the verified run.'
+function Read-VerifiedRun([string]$Directory) {
+    $actual = Get-FileHash "$Directory/inputs.json","$Directory/repeat.sha256","$Directory/candidate.sha256" |
+        Select-Object -ExpandProperty Hash
+    if (Compare-Object (Get-Content "$Directory/verified.sha256") $actual -CaseSensitive -SyncWindow 0) {
+        throw 'The inputs or distributions do not match the verified run.'
+    }
+    Assert-Distribution "$Directory/candidate"
+    return Get-Content "$Directory/inputs.json" -Raw | ConvertFrom-Json
 }
-Assert-Distribution "$Run/candidate"
+
+# Check the actual scripts packaged with both programs, including any later migration files.
+function Get-Baseline([string]$Directory, [string]$Program) {
+    $adapters = @(Get-ChildItem "$Directory/candidate/$Program/lib/main" -Filter 'dev.mars.annper.annper-adapters-*.jar')
+    if ($adapters.Count -ne 1) { throw "Unexpected adapters for $Program" }
+    $jar = [IO.Compression.ZipFile]::OpenRead($adapters[0].FullName)
+    try {
+        $scripts = @($jar.Entries | Where-Object FullName -Like 'db/*.sql' | Sort-Object FullName)
+        if ($scripts.Count -ne 3) { throw 'Expected the V1 platform, undo and business scripts.' }
+        foreach ($script in $scripts) {
+            $stream = $script.Open()
+            try { $script.FullName + '=' + (Get-FileHash -InputStream $stream).Hash }
+            finally { $stream.Dispose() }
+        }
+    } finally { $jar.Dispose() }
+}
+
+$inputs = Read-VerifiedRun $Run
 Assert-Distribution "$Run/repeat"
+if ($PreviousRun) {
+    $PreviousRun = (Resolve-Path -LiteralPath $PreviousRun).Path
+    $previous = Read-VerifiedRun $PreviousRun
+    if ([version]$previous.api -ge [version]$inputs.api -or $previous.builder -cne $inputs.builder -or
+            $previous.postgres -cne $inputs.postgres) {
+        throw 'Select an older verified API on the same Java and PostgreSQL images.'
+    }
+    $baseline = Get-Baseline $Run host
+    foreach ($directory in $PreviousRun,$Run) {
+        foreach ($program in 'host','worker') {
+            if (Compare-Object $baseline (Get-Baseline $directory $program) -CaseSensitive) {
+                throw 'Software rollback requires identical packaged database scripts.'
+            }
+        }
+    }
+}
 
 # Every run owns a fresh Compose project. No external networks, named data volumes or fixed ports.
 $project = 'annper-' + [guid]::NewGuid().ToString('N').Substring(0,12)
@@ -21,7 +58,8 @@ $log = "$Run/$project.log"
 $evidence = "$Run/$project.jsonl"
 
 function Invoke-Database([string]$Database, [string]$Sql) {
-    $result = $Sql | docker @compose exec -T $Database psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d $Database
+    $target = if ($Database -eq 'platform') { $env:D1_PLATFORM_DATABASE } else { $Database }
+    $result = $Sql | docker @compose exec -T $Database psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d $target
     return ($result -join "`n").Trim()
 }
 
@@ -54,15 +92,17 @@ function Enable-DatabaseTls([string]$Database) {
     }
 }
 
-function Start-Distribution([string]$Name, [int]$Generation, [string]$Action) {
+function Start-Distribution([string]$Name, [int]$Generation, [string]$Action,
+        [string]$Directory = $Run, [string]$ExpectedApi = $inputs.api) {
     $started = [Diagnostics.Stopwatch]::StartNew()
-    Assert-Distribution "$Run/$Name"
+    Assert-Distribution "$Directory/$Name"
+    $env:D1_DISK = $Directory.Replace('\','/')
     $env:D1_RELEASE = $Name
     Write-Host "Starting $Name (deployment $Generation)"
     docker @compose up -d --no-deps --force-recreate host worker *>> $log
     foreach ($program in 'host','worker') {
         # Verify every mounted byte, from inside each non-root process's read-only filesystem.
-        $hashes = Get-Content "$Run/$Name.sha256" | Where-Object { $_ -match "  $program/" }
+        $hashes = Get-Content "$Directory/$Name.sha256" | Where-Object { $_ -match "  $program/" }
         if (!$hashes) { throw "Empty $program manifest" }
         ($hashes -replace "  $program/",'  ') | docker @compose exec -T $program sh -ec "tr -d '\r' | sha256sum --check --quiet -"
     }
@@ -86,7 +126,7 @@ function Start-Distribution([string]$Name, [int]$Generation, [string]$Action) {
     $healthyMs = $started.ElapsedMilliseconds
     $encrypted = Invoke-Database platform @'
 select count(*) >= 2 and bool_and(s.ssl) from pg_stat_activity a join pg_stat_ssl s using (pid)
-where a.usename='platform_app';
+where a.usename='platform_app' and a.datname=current_database();
 '@
     if ($encrypted -ne 't') { throw 'Missing encrypted platform database sessions.' }
     foreach ($page in 'workspace','studio') {
@@ -94,7 +134,7 @@ where a.usename='platform_app';
         if ($html.Content -notmatch "<title>annper · $page</title>") { throw "Missing $page" }
     }
     $api = Invoke-WebRequest "$endpoint/api/v1/openapi" -Headers @{Accept='application/json'} -SkipHttpErrorCheck -TimeoutSec 5
-    if ($api.StatusCode -ne 200 -or ($api.Content | ConvertFrom-Json).info.version -ne $inputs.api) {
+    if ($api.StatusCode -ne 200 -or ($api.Content | ConvertFrom-Json).info.version -ne $ExpectedApi) {
         throw 'The deployed API version differs from the tested contract.'
     }
 
@@ -131,7 +171,7 @@ select count(*) from daily_order_filter f join workspace_notice n using(applicat
       and n.id='33333333-3333-4333-8333-333333333333';
 '@
     if ($personal -ne '1') { throw 'The saved filter or message acknowledgement was lost.' }
-    Assert-Distribution "$Run/$Name"
+    Assert-Distribution "$Directory/$Name"
     [ordered]@{
         time = [DateTime]::UtcNow.ToString('o')
         deployment = $Generation
@@ -139,21 +179,25 @@ select count(*) from daily_order_filter f join workspace_notice n using(applicat
         healthyMs = $healthyMs
         verifiedMs = $started.ElapsedMilliseconds
         release = $Name
-        manifest = (Get-FileHash "$Run/$Name.sha256").Hash
+        api = $ExpectedApi
+        manifest = (Get-FileHash "$Directory/$Name.sha256").Hash
         health = 'live, ready, well'
         databaseTls = 'verify-full'
+        platformDatabase = $env:D1_PLATFORM_DATABASE
         workerStarts = $Generation
         openApiStatus = $api.StatusCode
         pendingOperations = [int]$platform
         receipts = [int]$business
         preferencesAndAcks = [int]$personal
     } | ConvertTo-Json -Compress | Add-Content $evidence
+    if ($started.Elapsed.TotalSeconds -gt 300) { throw "Deployment $Generation exceeded five minutes." }
 }
 
 $settings = @{
     D1_JAVA = $inputs.builder
     D1_POSTGRES = $inputs.postgres
     D1_DISK = $Run.Replace('\','/')
+    D1_PLATFORM_DATABASE = 'platform'
     D1_TLS = (New-Item -ItemType Directory "$Run/$project-tls").FullName.Replace('\','/')
     D1_RELEASE = 'candidate'
     D1_STORE_PASSWORD = [guid]::NewGuid().ToString('N')
@@ -209,6 +253,32 @@ insert into annper_evidence.changed_row(operation_id,ordinal,row_id,row_version)
         totalRecoveryMs = $recovery.ElapsedMilliseconds
     } | ConvertTo-Json -Compress | Add-Content $evidence
     if ($recovery.Elapsed.TotalSeconds -gt 300) { throw 'Recovery exceeded five minutes (NFR-REL-003).' }
+    if ($PreviousRun) {
+        Start-Distribution candidate 4 softwareRollback $PreviousRun $previous.api
+        Start-Distribution candidate 5 softwareRestore
+    }
+
+    # Restore a consistent snapshot to a new database. Leave the source and business receipts intact.
+    $starts = if ($PreviousRun) { 6 } else { 4 }
+    $snapshot = [Diagnostics.Stopwatch]::StartNew()
+    docker @compose exec -T platform pg_dump -U postgres -d platform -Fc -f /tmp/platform.dump *>> $log
+    $restore = [Diagnostics.Stopwatch]::StartNew()
+    docker @compose stop --timeout 10 host worker *>> $log
+    docker @compose exec -T platform createdb -U postgres -O platform_app restored *>> $log
+    docker @compose exec -T platform pg_restore -U postgres --exit-on-error --single-transaction -d restored /tmp/platform.dump *>> $log
+    $env:D1_PLATFORM_DATABASE = 'restored'
+    Start-Distribution candidate $starts databaseRestore
+    $restore.Stop()
+    $snapshot.Stop()
+    [ordered]@{
+        time = [DateTime]::UtcNow.ToString('o')
+        action = 'snapshotRecovery'
+        totalRecoveryMs = $restore.ElapsedMilliseconds
+        snapshotAgeMs = $snapshot.ElapsedMilliseconds
+    } | ConvertTo-Json -Compress | Add-Content $evidence
+    if ($restore.Elapsed.TotalHours -gt 4 -or $snapshot.Elapsed.TotalMinutes -gt 15) {
+        throw 'Platform restore exceeded the recovery time or snapshot age target.'
+    }
 } finally {
     try {
         docker @compose logs --no-color host worker *>> $log
@@ -219,4 +289,4 @@ insert into annper_evidence.changed_row(operation_id,ordinal,row_id,row_version)
         }
     }
 }
-Write-Host "Startup, restart and configuration rollback passed. Evidence in $evidence"
+Write-Host "Deployment, rollback and platform restore passed. Evidence in $evidence"
