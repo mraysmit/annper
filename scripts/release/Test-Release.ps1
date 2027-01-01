@@ -1,11 +1,12 @@
 #Requires -Version 7.4
 # Run from a full clone. No checkout, staging or reset of the developer's worktree.
 [CmdletBinding()]
-param()
+param([string]$PreviousRun)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
+if ($PreviousRun) { $PreviousRun = (Resolve-Path -LiteralPath $PreviousRun).Path }
 $builder = 'maven:3.9.11-eclipse-temurin-25@sha256:407c4423cec0cf2981055bc2c6c0dc211d9605b6669279b95997f2d1c7e91e2c'
 $postgres = 'postgres@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8'
 $id = [guid]::NewGuid().ToString('N').Substring(0,12)
@@ -105,11 +106,15 @@ try {
     Set-Location $source
     mvn -B -ntp -T 1C clean verify "-Dannper.test.release=$run/candidate" "-Dannper.test.postgres=$postgres" *> "$run/verify.log"
     & ./ui/target/frontend/node/node.exe --test tests/contracts/Test-OperationsHub.mjs *> "$run/contracts.log"
-    foreach ($suite in 'PostgresProviderTest','OperationsHubTest','PostgresStoreTest','WebServerIT','BrowserSignInIT','KeycloakIT','HubJourneyIT','PlatformDatabaseIT','WorkerIT','SettingsIT') {
+    $required = 'PostgresProviderTest','OperationsHubTest','PostgresStoreTest','PostgresStudioTest',
+        'WebServerIT','BrowserSignInIT','KeycloakIT','HubJourneyIT','ScheduledPublicationIT',
+        'HubReadCacheTest','PlatformDatabaseIT','WorkerIT','SettingsIT'
+    foreach ($suite in $required) {
         $reports = Get-ChildItem "server/*/target/*-reports/TEST-*.$suite.xml"
         if (@($reports).Count -ne 1) { throw "Missing test report for $suite" }
         $report = ([xml](Get-Content $reports.FullName -Raw)).testsuite
-        if ([int]$report.tests -lt 1 -or [int]$report.skipped -ne 0) { throw "Incomplete suite $suite" }
+        if ([int]$report.tests -lt 1 -or [int]$report.skipped -ne 0 -or
+            [int]$report.failures -ne 0 -or [int]$report.errors -ne 0) { throw "Incomplete suite $suite" }
         $tested = $report.properties.property | Where-Object name -eq 'annper.test.release'
         if ($tested.value -ne "$run/candidate") { throw "Missing candidate path in $suite" }
     }
@@ -117,7 +122,7 @@ try {
     Assert-Distribution "$run/candidate"
     Get-FileHash "$run/inputs.json","$run/repeat.sha256","$run/candidate.sha256" |
         Select-Object -ExpandProperty Hash | Set-Content "$run/verified.sha256"
-    & "$PSScriptRoot/Test-Deployment.ps1" -Run $run
+    & "$PSScriptRoot/Test-Deployment.ps1" -Run $run -PreviousRun $PreviousRun
 } finally {
     $env:ANNPER_BROWSER = $originalBrowser
     Pop-Location
