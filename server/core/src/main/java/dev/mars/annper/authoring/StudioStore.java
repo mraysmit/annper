@@ -10,6 +10,7 @@ import java.util.function.Function;
 
 /** All decisions and effects of a Studio request share the same grant and publication snapshot. */
 public interface StudioStore {
+    Set<String> ALL_AREAS = Set.of("LAYOUT", "SECURITY", "CONNECTION");
     enum Role { ADMIN, CONFIGURATOR, SECURITY, DATABASE, SUPPORT, INTEGRATION, REVIEW_LAYOUT, REVIEW_SECURITY, REVIEW_CONNECTION }
     record Grant(String subject, Role role, String proposer, String approver, String grantId, String proposalReason) {}
     record Review(String area, String reviewer, String reason) {}
@@ -35,8 +36,10 @@ public interface StudioStore {
         List<Event> history();
         void replace(String content, Set<String> areas, Set<String> contributors);
         void review(String area, String reason);
+        void invalidateReviews(String reference, String reason);
         void publish(String reason);
-        void rollback(int version, String reason);
+        void rollback(int version, String scheduledAt, String reason);
+        void withdraw(int version, String scheduledAt, String reason);
         void audit(String action, String detail, String reason);
     }
 
