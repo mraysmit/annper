@@ -1,5 +1,6 @@
 package dev.mars.annper.definition;
 
+import dev.mars.annper.authoring.StudioStore;
 import dev.mars.annper.authoring.StudioStore.Draft;
 import java.util.HashSet;
 import java.util.Set;
@@ -23,7 +24,7 @@ public final class DefinitionReview {
 
     /** Compare with live rights, including screen switches, active roles and per-user overrides. */
     public static Set<String> required(ApplicationCatalogue catalogue, String published, PolicyDraft.Compiled candidate) {
-        if (published == null) return Set.of("LAYOUT", "SECURITY", "CONNECTION");
+        if (published == null) return StudioStore.ALL_AREAS;
         var areas = edits(HubSchema.JSON.readTree(published), HubSchema.JSON.readTree(candidate.content()));
         var active = PolicyDraft.compileDefinition(catalogue, published);
         if (!active.members().equals(candidate.policy().members())) areas.add("SECURITY");
