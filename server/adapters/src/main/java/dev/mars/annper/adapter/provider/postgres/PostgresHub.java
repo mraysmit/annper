@@ -131,14 +131,20 @@ public final class PostgresHub implements HubQueries, HubTargets {
             if (f.from() != null) { query += " and order_date >= ?"; args.add(f.from()); }
             if (f.hideCancelled()) query += " and status <> 'Cancelled'";
             if (f.search() != null) {
-                query += " and position(lower(?) in lower(owner || ' ' || status || ' O' || id::text)) > 0";
+                query += """
+                         and (position(lower(?) in lower(owner || ' ' || status || ' O' || id::text)) > 0
+                             or customer in (select (r->>'id')::bigint from ops.customers_query() as t(r)
+                                 where r->>'region'=? and position(lower(?) in lower(r->>'name')) > 0))
+                        """;
+                args.add(f.search());
+                args.add(region);
                 args.add(f.search());
             }
         }
         query = "select * from (" + query + ") scoped where id > ?";
         args.add(f.after());
         if (f.id() != null) { query += " and id = ?"; args.add(f.id()); }
-        query += " order by id limit 101";
+        query += " order by id limit " + (PAGE_SIZE + 1);
         try (var connection = source(role).getConnection(); var statement = connection.prepareStatement(query)) {
             statement.setQueryTimeout(15);
             for (int i = 0; i < args.size(); i++) statement.setObject(i + 1, args.get(i));
