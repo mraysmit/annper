@@ -1,6 +1,7 @@
 package dev.mars.annper.host;
 
 import dev.mars.annper.access.SessionStore;
+import dev.mars.annper.api.HubReadCache;
 import dev.mars.annper.startup.Settings;
 import dev.mars.annper.values.Digest;
 import io.quarkus.oidc.AuthorizationCodeTokens;
@@ -32,10 +33,12 @@ public class ServerSessions implements TokenStateManager {
     private final TokenStateManager codec = new DefaultTokenStateManager();
     private final SessionStore store;
     private final Settings settings;
+    private final HubReadCache cache;
 
-    ServerSessions(SessionStore store, Settings settings) {
+    ServerSessions(SessionStore store, Settings settings, HubReadCache cache) {
         this.store = store;
         this.settings = settings;
+        this.cache = cache;
     }
 
     void validate(@Observes StartupEvent event, @ConfigProperty(name = "quarkus.oidc.tenant-enabled") boolean enabled) {
@@ -87,7 +90,9 @@ public class ServerSessions implements TokenStateManager {
                                   OidcRequestContext<Void> request) {
         if (handle == null || !HANDLE.matcher(handle).matches()) return Uni.createFrom().voidItem();
         return request.runBlocking(() -> {
-            store.revoke(Digest.of(handle));
+            var session = Digest.of(handle);
+            store.revoke(session);
+            cache.discard(session);
             return null;
         });
     }
