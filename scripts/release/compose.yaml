@@ -12,7 +12,7 @@ x-runtime: &runtime
 
 x-store: &store
   ANNPER_STORE_ENGINE: postgresql
-  ANNPER_STORE_URL: "jdbc:postgresql://platform:5432/platform?sslmode=verify-full&sslrootcert=/etc/annper/platform.crt"
+  ANNPER_STORE_URL: "jdbc:postgresql://platform:5432/${D1_PLATFORM_DATABASE:-platform}?sslmode=verify-full&sslrootcert=/etc/annper/platform.crt"
   ANNPER_STORE_USERNAME: platform_app
   ANNPER_STORE_PASSWORD: ${D1_STORE_PASSWORD:?}
 
