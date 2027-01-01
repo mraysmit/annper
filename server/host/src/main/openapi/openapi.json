@@ -263,6 +263,23 @@
           }
         }
       },
+      "Impact" : {
+        "type" : "object",
+        "properties" : {
+          "addedUsers" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "removedUsers" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "changedUsers" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
       "Issue" : {
         "type" : "object",
         "required" : [ "path", "code", "message" ],
@@ -663,6 +680,9 @@
           },
           "canPreview" : {
             "type" : "boolean"
+          },
+          "impact" : {
+            "$ref" : "#/components/schemas/Impact"
           }
         }
       },
@@ -732,14 +752,43 @@
           "schema" : {
             "type" : "string"
           }
+        }, {
+          "name" : "refresh",
+          "in" : "query",
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "name" : "If-None-Match",
+          "in" : "header",
+          "schema" : {
+            "type" : "string"
+          }
         } ],
         "responses" : {
           "200" : {
-            "description" : "OK",
+            "description" : "Authorized layout",
+            "headers" : {
+              "ETag" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
             "content" : {
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/Layout"
+                }
+              }
+            }
+          },
+          "304" : {
+            "description" : "Authorized layout unchanged",
+            "headers" : {
+              "ETag" : {
+                "schema" : {
+                  "type" : "string"
                 }
               }
             }
@@ -889,6 +938,12 @@
             "type" : "string"
           }
         }, {
+          "name" : "refresh",
+          "in" : "query",
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
           "name" : "region",
           "in" : "query",
           "schema" : {
@@ -906,14 +961,37 @@
           "schema" : {
             "type" : "string"
           }
+        }, {
+          "name" : "If-None-Match",
+          "in" : "header",
+          "schema" : {
+            "type" : "string"
+          }
         } ],
         "responses" : {
           "200" : {
-            "description" : "OK",
+            "description" : "Authorized page of at most 50 rows",
+            "headers" : {
+              "ETag" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
             "content" : {
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/Page"
+                }
+              }
+            }
+          },
+          "304" : {
+            "description" : "Authorized page unchanged",
+            "headers" : {
+              "ETag" : {
+                "schema" : {
+                  "type" : "string"
                 }
               }
             }
@@ -1361,6 +1439,6 @@
   },
   "info" : {
     "title" : "annper",
-    "version" : "1.9.0"
+    "version" : "1.10.0"
   }
 }
